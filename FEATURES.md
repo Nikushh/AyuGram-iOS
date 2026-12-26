@@ -51,7 +51,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 
 ## Aspetto e personalizzazione
 - [~] Font monospace (patch 0005) e font personalizzato da file .ttf/.otf importato in locale (patch 0014, solo testo messaggi; tutta l'interfaccia da fare)
-- [~] Icone app Premium sbloccate localmente (patch 0005) e icona AyuGram proprietaria nel bundle come icona alternativa (patch 0014, asset generati nel repo via patch binaria)
+- [~] Icone app Premium sbloccate localmente (patch 0005) e icona AyuGram proprietaria come icona alternativa (patch 0014+0017: appiconset, .alticon e registrazione AlternateIcons.plist/iPad, nome AyuGram)
 - [~] Rimozione coda bolle (patch 0005) e raggio bolle personalizzabile a preset 0-24pt (patch 0014; 0 ripristina default Telegram)
 - [~] Citazioni/risposte semplici (patch 0005)
 - [~] Avatar squadrati (patch 0005) e raggio angoli avatar a preset % (patch 0014; superfici PeerAvatar/ComponentFlow e cache da verificare)
@@ -86,7 +86,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Mostra/nascondi pulsanti composer: allegati, comandi, emoji, microfono,
       auto-eliminazione, regalo, editor AI (patch 0010)
 - [~] Popup allegati ed emoji disattivabili e pulsante menu comandi/webapp bot nascondibile (patch 0015; layout mic/allegati da provare)
-- [~] Menu principale configurabile in parte: nascondi schede Contatti/Chiamate/Notizie e pulsante compose (patch 0014, applicato a rebuild root/cambio account); righe Settings/profilo/bot/gruppo/canale/salvati/denaro/notte da fare
+- [~] Menu principale configurabile in parte: nascondi schede Contatti/Chiamate/Notizie e pulsante compose (patch 0014, applicato a rebuild root/cambio account); riga AyuGram in root Impostazioni e nascondi righe Premium/Stars/Business, Supporto/FAQ/Consigli, Denaro (patch 0017); profilo/bot/gruppo/canale/salvati/notte da fare
 - [~] Voci menu contestuale configurabili: voci AyuGram singole e
       nascondi Rispondi/Copia/Traduci/Fissa/Inoltra/Segnala/Seleziona (patch 0009/0012)
 
@@ -135,7 +135,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
    nascosto, pulsante canale, scorciatoie admin, solo emoji/sticker
    propri, GIF loop, riduzione rete, Message Shot media cache/tema,
    merge sticker recenti 100, esenzione Premium proprio.
-   Restano/limiti: righe Settings configurabili, font tutta interfaccia,
+   Restano/limiti: altre righe Settings/menu, font tutta interfaccia,
    SwitchComponent Material, avatar PeerAvatar/ComponentFlow, velocità
    GIF, filtri push e streamer push/lockscreen e ritardo notifiche
    (senza relay/server: limiti espliciti, niente toggle finti).

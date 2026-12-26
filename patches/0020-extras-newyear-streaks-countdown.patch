@@ -1,0 +1,904 @@
+From 2c26c2de774b4266171b17a7fd17fbc81aaa68c7 Mon Sep 17 00:00:00 2001
+From: AyuGram <ayugram@local>
+Date: Sat, 26 Dec 2026 20:32:48 +0000
+Subject: [PATCH] AyuGram extras: New Year mode, countdown Live Activity,
+ streaks widget, swipe threshold, local transcription
+
+---
+ Telegram/Telegram-iOS/Info.plist              |   4 +
+ Telegram/Telegram-iOS/InfoBazel.plist         |   4 +
+ Telegram/WidgetKitWidget/AyuGramWidgets.swift | 120 ++++++++++
+ .../WidgetKitWidget/TodayViewController.swift |   4 +
+ .../Sources/AyuGramNewYearOverlay.swift       | 111 +++++++++
+ .../Sources/ChatListController.swift          |   9 +
+ .../Sources/ItemListRevealMotion.swift        |   5 +-
+ .../Sources/ItemListRevealOptionsNode.swift   |   3 +-
+ .../Sources/SpecialTabBarIcons.swift          |   3 +-
+ .../AyuGram/AyuGramStreaksController.swift    |  78 ++++++
+ .../Sources/AyuGram/AyuGramExtras.swift       | 225 ++++++++++++++++++
+ .../Sources/AyuGram/AyuGramLocalization.swift |  27 +++
+ .../State/Sync/StateReplay+Messages.swift     |   9 +
+ .../Sources/LocalMessageTranscription.swift   |   4 +-
+ .../Sources/AyuGramCountdownManager.swift     |  50 ++++
+ .../Sources/TelegramRootController.swift      |   1 +
+ .../Sources/AyuGramCountdownAttributes.swift  |  17 ++
+ 17 files changed, 669 insertions(+), 5 deletions(-)
+ create mode 100644 Telegram/WidgetKitWidget/AyuGramWidgets.swift
+ create mode 100644 submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
+ create mode 100644 submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
+ create mode 100644 submodules/TelegramCore/Sources/AyuGram/AyuGramExtras.swift
+ create mode 100644 submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
+ create mode 100644 submodules/WidgetItems/Sources/AyuGramCountdownAttributes.swift
+
+diff --git a/Telegram/Telegram-iOS/Info.plist b/Telegram/Telegram-iOS/Info.plist
+index 4c3e4b12..7c15fb9c 100644
+--- a/Telegram/Telegram-iOS/Info.plist
++++ b/Telegram/Telegram-iOS/Info.plist
+@@ -371,5 +371,9 @@
+ 			</dict>
+ 		</dict>
+ 	</array>
++	<key>NSSupportsLiveActivities</key>
++	<true/>
++	<key>NSSpeechRecognitionUsageDescription</key>
++	<string>AyuGram transcribes voice messages on this device.</string>
+ </dict>
+ </plist>
+diff --git a/Telegram/Telegram-iOS/InfoBazel.plist b/Telegram/Telegram-iOS/InfoBazel.plist
+index ae1b92de..95f91cc8 100644
+--- a/Telegram/Telegram-iOS/InfoBazel.plist
++++ b/Telegram/Telegram-iOS/InfoBazel.plist
+@@ -204,5 +204,9 @@
+ 			</dict>
+ 		</dict>
+ 	</array>
++	<key>NSSupportsLiveActivities</key>
++	<true/>
++	<key>NSSpeechRecognitionUsageDescription</key>
++	<string>AyuGram transcribes voice messages on this device.</string>
+ </dict>
+ </plist>
+diff --git a/Telegram/WidgetKitWidget/AyuGramWidgets.swift b/Telegram/WidgetKitWidget/AyuGramWidgets.swift
+new file mode 100644
+index 00000000..09e61251
+--- /dev/null
++++ b/Telegram/WidgetKitWidget/AyuGramWidgets.swift
+@@ -0,0 +1,120 @@
++#if arch(arm64) || arch(x86_64)
++import SwiftUI
++import WidgetKit
++import WidgetItems
++#if canImport(ActivityKit)
++import ActivityKit
++#endif
++
++/// AyuGram streaks widget (Home Screen + Lock Screen): who to message
++/// today to keep streaks alive. Data is a local snapshot JSON written
++/// by the app into the shared app group; no server involved.
++struct AyuGramStreakEntry: TimelineEntry {
++    let date: Date
++    let rows: [(name: String, length: Int, needsToday: Bool)]
++}
++
++struct AyuGramStreakProvider: TimelineProvider {
++    func placeholder(in context: Context) -> AyuGramStreakEntry {
++        return AyuGramStreakEntry(date: Date(), rows: [("AyuGram", 7, true)])
++    }
++    func getSnapshot(in context: Context, completion: @escaping (AyuGramStreakEntry) -> Void) {
++        completion(load())
++    }
++    func getTimeline(in context: Context, completion: @escaping (Timeline<AyuGramStreakEntry>) -> Void) {
++        let next = Calendar.current.date(byAdding: .hour, value: 1, to: Date()) ?? Date()
++        completion(Timeline(entries: [load()], policy: .after(next)))
++    }
++    private func load() -> AyuGramStreakEntry {
++        guard let bundleId = Bundle.main.bundleIdentifier,
++              let dot = bundleId.range(of: ".", options: [.backwards]) else {
++            return AyuGramStreakEntry(date: Date(), rows: [])
++        }
++        let base = String(bundleId[..<dot.lowerBound])
++        guard let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(base)") else {
++            return AyuGramStreakEntry(date: Date(), rows: [])
++        }
++        let url = groupURL.appendingPathComponent("telegram-data/ayugram-streaks.json")
++        guard let data = try? Data(contentsOf: url),
++              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              let rawRows = object["rows"] as? [[String: Any]] else {
++            return AyuGramStreakEntry(date: Date(), rows: [])
++        }
++        let rows = rawRows.compactMap { row -> (String, Int, Bool)? in
++            guard let name = row["name"] as? String, let length = row["length"] as? Int else { return nil }
++            return (name, length, row["needsToday"] as? Bool ?? false)
++        }
++        return AyuGramStreakEntry(date: Date(), rows: rows)
++    }
++}
++
++struct AyuGramStreakView: View {
++    var entry: AyuGramStreakEntry
++    @Environment(\.widgetFamily) var family
++    var body: some View {
++        VStack(alignment: .leading, spacing: 4) {
++            Text("🔥 AyuGram Streaks").font(.headline)
++            if entry.rows.isEmpty {
++                Text("—").font(.subheadline)
++            } else {
++                ForEach(Array(entry.rows.prefix(family == .accessoryRectangular ? 2 : 5).enumerated()), id: \.offset) { _, row in
++                    HStack {
++                        Text(row.name).lineLimit(1)
++                        Spacer()
++                        Text(row.needsToday ? "🔥\(row.length) •" : "🔥\(row.length)")
++                    }.font(.subheadline)
++                }
++            }
++        }
++        .padding(8)
++    }
++}
++
++@available(iOSApplicationExtension 14.0, iOS 14.0, *)
++struct AyuGramStreaksWidget: Widget {
++    var body: some WidgetConfiguration {
++        StaticConfiguration(kind: "AyuGramStreaksWidget", provider: AyuGramStreakProvider()) { entry in
++            AyuGramStreakView(entry: entry)
++        }
++        .configurationDisplayName("AyuGram Streaks")
++        .description("Who to message today to keep your streaks.")
++        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
++    }
++}
++
++#if canImport(ActivityKit)
++@available(iOSApplicationExtension 16.1, iOS 16.1, *)
++struct AyuGramCountdownLiveActivity: Widget {
++    var body: some WidgetConfiguration {
++        ActivityConfiguration(for: AyuGramCountdownAttributes.self) { context in
++            HStack {
++                Text("🎆 \(context.attributes.title)")
++                Spacer()
++                Text(timerInterval: Date()...Date(timeIntervalSince1970: context.state.targetTimestamp), countsDown: true)
++                    .monospacedDigit()
++            }
++            .padding()
++            .activityBackgroundTint(Color.black.opacity(0.6))
++            .activitySystemActionForegroundColor(Color.white)
++        } dynamicIsland: { context in
++            DynamicIsland {
++                DynamicIslandExpandedRegion(.leading) { Text("🎆") }
++                DynamicIslandExpandedRegion(.center) { Text(context.attributes.title) }
++                DynamicIslandExpandedRegion(.trailing) {
++                    Text(timerInterval: Date()...Date(timeIntervalSince1970: context.state.targetTimestamp), countsDown: true)
++                        .monospacedDigit()
++                }
++            } compactLeading: {
++                Text("🎆")
++            } compactTrailing: {
++                Text(timerInterval: Date()...Date(timeIntervalSince1970: context.state.targetTimestamp), countsDown: true)
++                    .monospacedDigit()
++                    .frame(width: 48)
++            } minimal: {
++                Text("🎆")
++            }
++        }
++    }
++}
++#endif
++#endif
+diff --git a/Telegram/WidgetKitWidget/TodayViewController.swift b/Telegram/WidgetKitWidget/TodayViewController.swift
+index 467276b7..7e384d43 100644
+--- a/Telegram/WidgetKitWidget/TodayViewController.swift
++++ b/Telegram/WidgetKitWidget/TodayViewController.swift
+@@ -948,6 +948,10 @@ struct AllWidgets: WidgetBundle {
+    var body: some Widget {
+         Static_Widget()
+         Static_AvatarsWidget()
++        AyuGramStreaksWidget()
++        if #available(iOSApplicationExtension 16.1, iOS 16.1, *) {
++            AyuGramCountdownLiveActivity()
++        }
+    }
+ }
+ 
+diff --git a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
+new file mode 100644
+index 00000000..ffb7646e
+--- /dev/null
++++ b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
+@@ -0,0 +1,111 @@
++import UIKit
++import TelegramCore
++
++/// AyuGram New Year mode overlay for the chat list: frosted-glass
++/// aurora borealis band above the chats, snow on shake. Non-interactive
++/// (touches pass through), removed entirely when the toggle is off.
++final class AyuGramNewYearOverlayView: UIView {
++    private let auroraLayers: [CAGradientLayer] = (0..<3).map { _ in CAGradientLayer() }
++    private var snowLayer: CAEmitterLayer?
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.isUserInteractionEnabled = false
++        self.backgroundColor = .clear
++        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
++        blur.frame = bounds
++        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++        blur.alpha = 0.35
++        self.addSubview(blur)
++        let colors: [[CGColor]] = [
++            [UIColor.systemGreen.withAlphaComponent(0.0).cgColor, UIColor.systemGreen.withAlphaComponent(0.45).cgColor, UIColor.systemTeal.withAlphaComponent(0.0).cgColor],
++            [UIColor.systemPurple.withAlphaComponent(0.0).cgColor, UIColor.systemPurple.withAlphaComponent(0.35).cgColor, UIColor.systemBlue.withAlphaComponent(0.0).cgColor],
++            [UIColor.systemPink.withAlphaComponent(0.0).cgColor, UIColor.systemPink.withAlphaComponent(0.25).cgColor, UIColor.clear.cgColor],
++        ]
++        for (index, layer) in auroraLayers.enumerated() {
++            layer.colors = colors[index]
++            layer.startPoint = CGPoint(x: 0, y: 0.5)
++            layer.endPoint = CGPoint(x: 1, y: 0.5)
++            layer.cornerRadius = 40
++            self.layer.addSublayer(layer)
++            let wave = CABasicAnimation(keyPath: "transform.translation.x")
++            wave.fromValue = -30.0 - Double(index) * 15.0
++            wave.toValue = 30.0 + Double(index) * 15.0
++            wave.duration = 6.0 + Double(index) * 2.0
++            wave.autoreverses = true
++            wave.repeatCount = .infinity
++            wave.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
++            layer.add(wave, forKey: "aurora")
++        }
++    }
++
++    required init?(coder: NSCoder) { return nil }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        for (index, layer) in auroraLayers.enumerated() {
++            layer.frame = CGRect(x: -40, y: CGFloat(index) * 26, width: bounds.width + 80, height: 70)
++        }
++        snowLayer?.emitterPosition = CGPoint(x: bounds.width / 2, y: -10)
++        snowLayer?.emitterSize = CGSize(width: bounds.width, height: 1)
++    }
++
++    func snowBurst() {
++        snowLayer?.removeFromSuperlayer()
++        let emitter = CAEmitterLayer()
++        emitter.emitterShape = .line
++        emitter.emitterPosition = CGPoint(x: bounds.width / 2, y: -10)
++        emitter.emitterSize = CGSize(width: bounds.width, height: 1)
++        let cell = CAEmitterCell()
++        cell.birthRate = 60
++        cell.lifetime = 6
++        cell.velocity = 55
++        cell.velocityRange = 30
++        cell.yAcceleration = 18
++        cell.emissionLongitude = .pi
++        cell.emissionRange = 0.35
++        cell.spin = 1.2
++        cell.spinRange = 2
++        cell.scale = 0.5
++        cell.scaleRange = 0.35
++        cell.alphaSpeed = -0.12
++        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10))
++        cell.contents = renderer.image { context in
++            UIColor.white.withAlphaComponent(0.95).setFill()
++            context.cgContext.fillEllipse(in: CGRect(x: 1, y: 1, width: 8, height: 8))
++        }.cgImage
++        emitter.emitterCells = [cell]
++        self.layer.addSublayer(emitter)
++        snowLayer = emitter
++        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak emitter] in
++            emitter?.birthRate = 0
++        }
++        DispatchQueue.main.asyncAfter(deadline: .now() + 11) { [weak self, weak emitter] in
++            emitter?.removeFromSuperlayer()
++            if self?.snowLayer === emitter { self?.snowLayer = nil }
++        }
++    }
++}
++
++extension ChatListControllerImpl {
++    var ayuGramNewYearOverlay: AyuGramNewYearOverlayView? {
++        return self.displayNode.view.subviews.first(where: { $0 is AyuGramNewYearOverlayView }) as? AyuGramNewYearOverlayView
++    }
++
++    func ayuGramUpdateNewYearOverlay() {
++        let enabled = AyuGramSettings.bool(accountPeerId: self.context.account.peerId, setting: .newYearMode)
++        if enabled {
++            if ayuGramNewYearOverlay == nil {
++                let overlay = AyuGramNewYearOverlayView(frame: .zero)
++                self.displayNode.view.addSubview(overlay)
++            }
++            if let overlay = ayuGramNewYearOverlay {
++                let safeTop = self.displayNode.view.safeAreaInsets.top
++                overlay.frame = CGRect(x: 0, y: safeTop, width: self.displayNode.view.bounds.width, height: 150)
++                self.displayNode.view.bringSubviewToFront(overlay)
++            }
++        } else {
++            ayuGramNewYearOverlay?.removeFromSuperview()
++        }
++    }
++}
+diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
+index 62c609c8..81329d2e 100644
+--- a/submodules/ChatListUI/Sources/ChatListController.swift
++++ b/submodules/ChatListUI/Sources/ChatListController.swift
+@@ -2238,6 +2238,14 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+         }
+     }
+     
++    public override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
++        super.motionEnded(motion, with: event)
++        if motion == .motionShake {
++            self.ayuGramUpdateNewYearOverlay()
++            self.ayuGramNewYearOverlay?.snowBurst()
++        }
++    }
++
+     public override func displayNodeDidLoad() {
+         super.displayNodeDidLoad()
+         
+@@ -2259,6 +2267,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+     
+     override public func viewDidAppear(_ animated: Bool) {
+         super.viewDidAppear(animated)
++        self.ayuGramUpdateNewYearOverlay()
+         if case .chatList(.root) = self.location, !self.previewing, !self.isSideList {
+             self.isOnScreenForListViews = true
+             if self.inForegroundDisposable == nil {
+diff --git a/submodules/ItemListUI/Sources/ItemListRevealMotion.swift b/submodules/ItemListUI/Sources/ItemListRevealMotion.swift
+index 17ece1c9..107b3519 100644
+--- a/submodules/ItemListUI/Sources/ItemListRevealMotion.swift
++++ b/submodules/ItemListUI/Sources/ItemListRevealMotion.swift
+@@ -50,6 +50,7 @@ struct ItemListRevealMotionParameters {
+     var sideInset: Double = 0
+     var count: Int = 0
+     var isDestructive = false
++    var ayuThresholdFraction: Double = 0
+     var displayScale: Double = 2
+ 
+     var openDistance: Double {
+@@ -57,7 +58,9 @@ struct ItemListRevealMotionParameters {
+     }
+ 
+     var confirmationDistance: Double {
+-        let distance = self.isDestructive ? max(self.openDistance, self.width - 29) : min(self.width, max(self.openDistance + 20, self.width * 0.525))
++        // AyuGram accidental-swipe prevention: configurable commit threshold.
++        let fraction = self.ayuThresholdFraction > 0 ? self.ayuThresholdFraction : 0.525
++        let distance = self.isDestructive ? max(self.openDistance, self.width - 29, self.width * fraction) : min(self.width, max(self.openDistance + 20, self.width * fraction))
+         let scale = max(1, self.displayScale)
+         return (distance * scale).rounded() / scale
+     }
+diff --git a/submodules/ItemListUI/Sources/ItemListRevealOptionsNode.swift b/submodules/ItemListUI/Sources/ItemListRevealOptionsNode.swift
+index 86cb0f2d..58729281 100644
+--- a/submodules/ItemListUI/Sources/ItemListRevealOptionsNode.swift
++++ b/submodules/ItemListUI/Sources/ItemListRevealOptionsNode.swift
+@@ -3,6 +3,7 @@ import UIKit
+ import AsyncDisplayKit
+ import Display
+ import ManagedAnimationNode
++import TelegramCore
+ 
+ public enum ItemListRevealOptionIcon: Equatable {
+     case none
+@@ -749,7 +750,7 @@ public final class ItemListRevealOptionsNode: ASDisplayNode {
+ 
+     func motionParameters(width: CGFloat, sideInset: CGFloat, displayScale: CGFloat) -> ItemListRevealMotionParameters {
+         let metrics = self.layoutMetrics(for: self.bounds.size)
+-        return ItemListRevealMotionParameters(width: Double(width), buttonWidth: Double(metrics.shapeSize.width), spacing: Double(spacing), edgeInset: Double(edgeInset), sideInset: Double(abs(sideInset)), count: self.options.count, isDestructive: (self.isLeft ? self.options.first : self.options.last)?.isDestructive ?? false, displayScale: Double(displayScale))
++        return ItemListRevealMotionParameters(width: Double(width), buttonWidth: Double(metrics.shapeSize.width), spacing: Double(spacing), edgeInset: Double(edgeInset), sideInset: Double(abs(sideInset)), count: self.options.count, isDestructive: (self.isLeft ? self.options.first : self.options.last)?.isDestructive ?? false, displayScale: Double(displayScale), ayuThresholdFraction: AyuGramSettings.globalBool(setting: .preventAccidentalSwipes) ? Double(AyuGramSettings.globalIntValue(key: "swipeThresholdPercent", defaultValue: 50)) / 100.0 : 0)
+     }
+ 
+     func render(motion: ItemListRevealMotion) {
+diff --git a/submodules/PresentationDataUtils/Sources/SpecialTabBarIcons.swift b/submodules/PresentationDataUtils/Sources/SpecialTabBarIcons.swift
+index 795da5bc..1eaa7185 100644
+--- a/submodules/PresentationDataUtils/Sources/SpecialTabBarIcons.swift
++++ b/submodules/PresentationDataUtils/Sources/SpecialTabBarIcons.swift
+@@ -1,5 +1,6 @@
+ import Foundation
++import TelegramCore
+ 
+ public func useSpecialTabBarIcons() -> Bool {
+-    return (Date(timeIntervalSince1970: 1608800400)...Date(timeIntervalSince1970: 1609545600)).contains(Date())
++    return AyuGramSettings.globalBool(setting: .newYearMode) || (Date(timeIntervalSince1970: 1608800400)...Date(timeIntervalSince1970: 1609545600)).contains(Date())
+ }
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
+new file mode 100644
+index 00000000..07ca7ce4
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
+@@ -0,0 +1,78 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import AccountContext
++import AlertUI
++
++private enum AyuGramStreakEntry: ItemListNodeEntry {
++    case header(String)
++    case row(Int, String, String, Bool)
++    case footer(String)
++    var section: ItemListSectionId { return 0 }
++    var stableId: Int32 {
++        switch self {
++        case .header: return 0
++        case let .row(index, _, _, _): return Int32(index + 1)
++        case .footer: return 9999
++        }
++    }
++    static func <(lhs: AyuGramStreakEntry, rhs: AyuGramStreakEntry) -> Bool { return lhs.stableId < rhs.stableId }
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        switch self {
++        case let .header(text):
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
++        case let .row(index, title, label, canRestore):
++            let restore = arguments as! (Int) -> Void
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
++                if canRestore { restore(index) }
++            })
++        case let .footer(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        }
++    }
++}
++
++public func ayuGramStreaksController(context: AccountContext) -> ViewController {
++    let accountPeerId = context.account.peerId
++    let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
++    var counter = 0
++    weak var weakController: ViewController?
++    let restore: (Int) -> Void = { index in
++        let rows = AyuGramStreaks.rows(accountPeerId: accountPeerId)
++        guard rows.indices.contains(index), rows[index].canRestore else { return }
++        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        weakController?.present(textAlertController(context: context, title: nil, text: strings.t("streaks.restoreConfirm"), actions: [
++            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
++            TextAlertAction(type: .defaultAction, title: strings.t("streaks.restore"), action: {
++                _ = AyuGramStreaks.restore(accountPeerId: accountPeerId, peerId: PeerId(rows[index].peerId))
++                counter += 1; refresh.set(counter)
++            })
++        ]), in: .window(.root))
++    }
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
++    |> deliverOnMainQueue
++    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        var presentationData = presentationData
++        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
++        let rows = AyuGramStreaks.rows(accountPeerId: accountPeerId)
++        var entries: [AyuGramStreakEntry] = [.header(strings.t("streaks.title"))]
++        for (index, row) in rows.enumerated() {
++            let label = row.canRestore ? strings.t("streaks.restore") : (row.needsMessageToday ? strings.t("streaks.today") : "")
++            entries.append(.row(index, "🔥 \(row.length) • \(row.name)", label, row.canRestore))
++        }
++        if rows.isEmpty { entries.append(.footer(strings.t("streaks.empty"))) }
++        entries.append(.footer(strings.t("footer.streaks")))
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("streaks.title")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
++        return (controllerState, (listState, restore))
++    }
++    let controller = ItemListController(context: context, state: signal)
++    weakController = controller
++    return controller
++}
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramExtras.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramExtras.swift
+new file mode 100644
+index 00000000..8966dfb6
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramExtras.swift
+@@ -0,0 +1,225 @@
++import Foundation
++import Postbox
++
++/// AyuGram extras (patch 0020): streaks and New Year countdown dates.
++/// Everything is local: no server, no relay, no telemetry.
++
++// MARK: - Streaks
++
++/// A streak is consecutive local days with messages in both directions
++/// in a private chat. Recorded from message replay (incoming) and from
++/// the same replay for own messages sent from any device (outgoing
++/// cloud messages). Stored per account in Application Support JSON,
++/// written atomically; a snapshot JSON is mirrored to the app group
++/// for the Home/Lock Screen widget.
++public enum AyuGramStreaks {
++    public struct PeerStreak: Codable {
++        public var peerId: Int64
++        public var name: String
++        public var incomingDays: [String] = []
++        public var outgoingDays: [String] = []
++        public var restoredDays: [String] = []
++        public var lastRestoreDay: String?
++    }
++
++    private static let lock = NSLock()
++
++    private static func dayKey(_ date: Date) -> String {
++        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
++        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
++    }
++
++    private static func fileURL(accountId: Int64) -> URL? {
++        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
++        let dir = base.appendingPathComponent("AyuGram", isDirectory: true)
++        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
++        return dir.appendingPathComponent("streaks-\(accountId).json")
++    }
++
++    private static func load(accountId: Int64) -> [String: PeerStreak] {
++        guard let url = fileURL(accountId: accountId), let data = try? Data(contentsOf: url),
++              let decoded = try? JSONDecoder().decode([String: PeerStreak].self, from: data) else { return [:] }
++        return decoded
++    }
++
++    private static func save(accountId: Int64, _ store: [String: PeerStreak]) {
++        guard let data = try? JSONEncoder().encode(store), let url = fileURL(accountId: accountId) else { return }
++        try? data.write(to: url, options: [.atomic])
++        writeWidgetSnapshot(accountId: accountId, store: store)
++    }
++
++    public static func setEnabled(accountPeerId: PeerId, enabled: Bool) {
++        if enabled {
++            lock.lock(); defer { lock.unlock() }
++            writeWidgetSnapshot(accountId: accountPeerId.toInt64(), store: load(accountId: accountPeerId.toInt64()))
++        }
++    }
++
++    /// Record one private-chat message. Called from replay for cloud
++    /// messages; bot/group/channel chats are ignored by the caller.
++    public static func record(accountPeerId: PeerId, peerId: PeerId, peerName: String, incoming: Bool, timestamp: Int32) {
++        guard AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .streaksEnabled) else { return }
++        lock.lock(); defer { lock.unlock() }
++        let accountId = accountPeerId.toInt64()
++        var store = load(accountId: accountId)
++        let key = "\(peerId.toInt64())"
++        var entry = store[key] ?? PeerStreak(peerId: peerId.toInt64(), name: peerName)
++        if !peerName.isEmpty { entry.name = peerName }
++        let day = dayKey(Date(timeIntervalSince1970: TimeInterval(timestamp)))
++        if incoming {
++            if !entry.incomingDays.contains(day) { entry.incomingDays.append(day) }
++        } else {
++            if !entry.outgoingDays.contains(day) { entry.outgoingDays.append(day) }
++        }
++        // Keep the store bounded to roughly two years of days.
++        entry.incomingDays = Array(entry.incomingDays.suffix(800))
++        entry.outgoingDays = Array(entry.outgoingDays.suffix(800))
++        store[key] = entry
++        save(accountId: accountId, store)
++    }
++
++    private static func mutualDays(_ entry: PeerStreak) -> Set<String> {
++        return Set(entry.incomingDays).intersection(Set(entry.outgoingDays)).union(Set(entry.restoredDays))
++    }
++
++    /// Current streak length in days, counting today if already mutual,
++    /// otherwise up to yesterday (today is still recoverable).
++    public static func streakLength(_ entry: PeerStreak, now: Date = Date()) -> Int {
++        let mutual = mutualDays(entry)
++        var length = 0
++        var day = Calendar.current.startOfDay(for: now)
++        if !mutual.contains(dayKey(day)) {
++            day = Calendar.current.date(byAdding: .day, value: -1, to: day) ?? day
++        }
++        while mutual.contains(dayKey(day)) {
++            length += 1
++            guard let prev = Calendar.current.date(byAdding: .day, value: -1, to: day) else { break }
++            day = prev
++        }
++        return length
++    }
++
++    public struct Row {
++        public var peerId: Int64
++        public var name: String
++        public var length: Int
++        public var needsMessageToday: Bool
++        public var canRestore: Bool
++    }
++
++    public static func rows(accountPeerId: PeerId, now: Date = Date()) -> [Row] {
++        lock.lock(); defer { lock.unlock() }
++        let store = load(accountId: accountPeerId.toInt64())
++        let today = dayKey(now)
++        let yesterday = dayKey(Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
++        let dayBefore = dayKey(Calendar.current.date(byAdding: .day, value: -2, to: now) ?? now)
++        return store.values.map { entry in
++            let mutual = mutualDays(entry)
++            let length = streakLength(entry, now: now)
++            // Ended yesterday (missed yesterday, had the day before):
++            // restorable in chat until midnight tonight, once.
++            let canRestore = AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .streakRestoreEnabled)
++                && !mutual.contains(yesterday) && mutual.contains(dayBefore)
++                && entry.lastRestoreDay != today
++            return Row(peerId: entry.peerId, name: entry.name, length: length,
++                       needsMessageToday: length > 0 && !mutual.contains(today),
++                       canRestore: canRestore)
++        }.filter { $0.length > 0 || $0.canRestore }
++         .sorted { $0.length > $1.length }
++    }
++
++    /// Restore a streak that ended yesterday; valid until local midnight.
++    @discardableResult
++    public static func restore(accountPeerId: PeerId, peerId: PeerId, now: Date = Date()) -> Bool {
++        lock.lock(); defer { lock.unlock() }
++        let accountId = accountPeerId.toInt64()
++        var store = load(accountId: accountId)
++        let key = "\(peerId.toInt64())"
++        guard var entry = store[key] else { return false }
++        let yesterday = dayKey(Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
++        if !entry.restoredDays.contains(yesterday) { entry.restoredDays.append(yesterday) }
++        entry.lastRestoreDay = dayKey(now)
++        store[key] = entry
++        save(accountId: accountId, store)
++        return true
++    }
++
++    /// Snapshot for the widget extension, in the shared app group.
++    private static func writeWidgetSnapshot(accountId: Int64, store: [String: PeerStreak]) {
++        guard let bundleId = Bundle.main.bundleIdentifier,
++              let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(bundleId)") else { return }
++        let dir = groupURL.appendingPathComponent("telegram-data", isDirectory: true)
++        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
++        let rows = store.values.map { entry -> [String: Any] in
++            return ["peerId": entry.peerId, "name": entry.name, "length": streakLength(entry),
++                    "needsToday": streakLength(entry) > 0 && !mutualDays(entry).contains(dayKey(Date()))]
++        }.filter { ($0["length"] as? Int ?? 0) > 0 }
++         .sorted { ($0["length"] as? Int ?? 0) > ($1["length"] as? Int ?? 0) }
++        if let data = try? JSONSerialization.data(withJSONObject: ["updatedAt": Int(Date().timeIntervalSince1970), "rows": rows]) {
++            try? data.write(to: dir.appendingPathComponent("ayugram-streaks.json"), options: [.atomic])
++        }
++    }
++}
++
++// MARK: - Countdown dates
++
++public enum AyuGramCountdown {
++    public enum Kind: String {
++        case newYear, lunarNewYear, nowruz
++    }
++
++    /// Next local-midnight target for each enabled countdown kind.
++    /// Lunar New Year uses the Chinese calendar; Nowruz is approximated
++    /// as March 20 local (the equinox day varies by year/timezone).
++    public static func target(kind: Kind, now: Date = Date()) -> Date {
++        let calendar = Calendar.current
++        switch kind {
++        case .newYear:
++            let year = calendar.component(.year, from: now)
++            var comps = DateComponents(); comps.year = year + 1; comps.month = 1; comps.day = 1
++            return calendar.date(from: comps) ?? now
++        case .nowruz:
++            let year = calendar.component(.year, from: now)
++            var comps = DateComponents(); comps.year = year; comps.month = 3; comps.day = 20
++            var date = calendar.date(from: comps) ?? now
++            if date <= now { comps.year = year + 1; date = calendar.date(from: comps) ?? date }
++            return date
++        case .lunarNewYear:
++            var chinese = Calendar(identifier: .chinese)
++            chinese.timeZone = calendar.timeZone
++            var comps = chinese.dateComponents([.year], from: now)
++            comps.month = 1; comps.day = 1
++            var date = chinese.date(from: comps) ?? now
++            if date <= now {
++                comps.year = (comps.year ?? 0) + 1
++                date = chinese.date(from: comps) ?? date
++            }
++            return calendar.startOfDay(for: date)
++        }
++    }
++
++    public static func enabledKinds(accountPeerId: PeerId) -> [Kind] {
++        var kinds: [Kind] = []
++        if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .newYearCountdown) { kinds.append(.newYear) }
++        if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .lunarNewYearCountdown) { kinds.append(.lunarNewYear) }
++        if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .nowruzCountdown) { kinds.append(.nowruz) }
++        return kinds
++    }
++
++    /// The countdown whose last hour is running now, if any.
++    public static func activeCountdown(accountPeerId: PeerId, now: Date = Date()) -> (Kind, Date)? {
++        for kind in enabledKinds(accountPeerId: accountPeerId) {
++            let target = target(kind: kind, now: now)
++            if target.timeIntervalSince(now) <= 3600 && target > now {
++                return (kind, target)
++            }
++        }
++        return nil
++    }
++
++    /// Hook for the UI layer (Live Activity start/update lives there,
++    /// where ActivityKit is available). Kept as a no-op in core.
++    public static func refresh(accountPeerId: PeerId) {
++        AyuGramSettings.bumpUIVersion()
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+index fd58655e..0ceeecbe 100644
+--- a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+@@ -21,6 +21,15 @@ public struct AyuGramStrings {
+         return (t(key) + " " + (Self.en[key] ?? "") + " " + key).lowercased()
+     }
+     static let it: [String: String] = [
++        "streaks.title": "Streak",
++        "streaks.today": "Scrivi oggi",
++        "streaks.restore": "Ripristina",
++        "streaks.restoreConfirm": "Ripristinare la streak finita ieri? Vale fino a mezzanotte.",
++        "streaks.empty": "Nessuna streak attiva.",
++        "footer.streaks": "Streak locali: giorni con messaggi in entrambe le direzioni in chat private. Widget Home/Lock Screen dai widget AyuGram.",
++        "countdown.newYear": "Capodanno",
++        "countdown.lunarNewYear": "Capodanno lunare",
++        "countdown.nowruz": "Nowruz",
+         "menu.history": "Cronologia AyuGram",
+         "menu.details": "Dettagli messaggio (AyuGram)",
+         "menu.hide": "Nascondi messaggio (AyuGram)",
+@@ -233,6 +242,15 @@ public struct AyuGramStrings {
+         "confirm.cancel": "Annulla",
+     ]
+     static let en: [String: String] = [
++        "streaks.title": "Streaks",
++        "streaks.today": "Message today",
++        "streaks.restore": "Restore",
++        "streaks.restoreConfirm": "Restore the streak that ended yesterday? Valid until midnight.",
++        "streaks.empty": "No active streaks.",
++        "footer.streaks": "Local streaks: days with messages both ways in private chats. Home/Lock Screen widget from AyuGram widgets.",
++        "countdown.newYear": "New Year",
++        "countdown.lunarNewYear": "Lunar New Year",
++        "countdown.nowruz": "Nowruz",
+         "menu.history": "AyuGram History",
+         "menu.details": "Message details (AyuGram)",
+         "menu.hide": "Hide message (AyuGram)",
+@@ -445,6 +463,15 @@ public struct AyuGramStrings {
+         "confirm.cancel": "Cancel",
+     ]
+     static let ru: [String: String] = [
++        "streaks.title": "Серии",
++        "streaks.today": "Написать сегодня",
++        "streaks.restore": "Восстановить",
++        "streaks.restoreConfirm": "Восстановить серию, закончившуюся вчера? Действует до полуночи.",
++        "streaks.empty": "Нет активных серий.",
++        "footer.streaks": "Локальные серии: дни с сообщениями в обе стороны в личных чатах. Виджет на главном экране/экране блокировки.",
++        "countdown.newYear": "Новый год",
++        "countdown.lunarNewYear": "Лунный Новый год",
++        "countdown.nowruz": "Новруз",
+         "menu.history": "История AyuGram",
+         "menu.details": "Сведения о сообщении (AyuGram)",
+         "menu.hide": "Скрыть сообщение (AyuGram)",
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+index 8d07f2fe..083e3afa 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+@@ -130,6 +130,15 @@ extension ReplayContext {
+ 
+         let _ = transaction.addMessages(messages, location: location)
+         if atTheTop {
++            // AyuGram streaks: private non-bot chats only, both directions.
++            if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .streaksEnabled) {
++                for message in messages {
++                    guard case let .Id(id) = message.id, id.namespace == Namespaces.Message.Cloud,
++                          id.peerId.namespace == Namespaces.Peer.CloudUser, id.peerId != accountPeerId,
++                          let peer = transaction.getPeer(id.peerId) as? TelegramUser, peer.botInfo == nil else { continue }
++                    AyuGramStreaks.record(accountPeerId: accountPeerId, peerId: id.peerId, peerName: peer.nameOrPhone, incoming: message.flags.contains(.Incoming), timestamp: message.timestamp)
++                }
++            }
+             for message in messages {
+                 let chatPeerId = message.id.peerId
+                 if let authorId = message.authorId {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift b/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
+index a44c6f5f..b3fc2e97 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageLocalTranscription/Sources/LocalMessageTranscription.swift
+@@ -31,7 +31,7 @@ public final class LocalMessageTranscription {
+     /// queue.
+     public static func isEnabled(context: AccountContext, peerId: EnginePeer.Id) -> Bool {
+         return LocalMessageTranscriptionGate.isEnabled(
+-            setting: ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium),
++            setting: AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .localTranscriptionEnabled) || ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium),
+             isSecretChat: peerId.namespace == Namespaces.Peer.SecretChat,
+             killswitchValue: context.getAppConfigValue(ChatInputDictationModels.killswitchKey),
+             speechToTextAllows: ChatInputDictationModels.speechToTextAllows(context: context),
+@@ -106,7 +106,7 @@ public final class LocalMessageTranscription {
+     /// (or a secret chat) says now (`LocalTranscriptionWay.remakes`; the server's way needs `serverAllowed`).
+     /// Main queue (`failedRemakes`).
+     public static func makesAnew(_ message: EngineMessage, context: AccountContext, serverAllowed: @autoclosure () -> Bool) -> Bool {
+-        let switchSaysDevice = ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium) || message.id.peerId.namespace == Namespaces.Peer.SecretChat
++        let switchSaysDevice = AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .localTranscriptionEnabled) || ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium) || message.id.peerId.namespace == Namespaces.Peer.SecretChat
+         return LocalTranscriptionWay.remakes(madeOnDevice: LocalMessageTranscription.isMadeOnDevice(message), switchSaysDevice: switchSaysDevice, deviceRuns: LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId), fitsOnDevice: LocalMessageTranscription.fitsOnDevice(message), failedOnDeviceBefore: LocalMessageTranscription.shared.failedRemakes.contains(message.id), serverAllowed: serverAllowed())
+     }
+ 
+diff --git a/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift b/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
+new file mode 100644
+index 00000000..d789ed7c
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
+@@ -0,0 +1,50 @@
++import Foundation
++import TelegramCore
++import WidgetItems
++#if canImport(ActivityKit)
++import ActivityKit
++#endif
++
++/// Starts the AyuGram countdown Live Activity (Dynamic Island) during
++/// the last hour before local midnight for each enabled countdown
++/// (New Year / Lunar New Year / Nowruz). Local only; iOS may refuse
++/// Live Activities if the user disabled them for the app.
++public final class AyuGramCountdownManager {
++    public static let shared = AyuGramCountdownManager()
++    private var timer: Timer?
++    private var accountPeerId: PeerId?
++
++    public func refresh(accountPeerId: PeerId) {
++        self.accountPeerId = accountPeerId
++        self.check()
++        if self.timer == nil {
++            self.timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
++                guard let self, let accountPeerId = self.accountPeerId else { return }
++                self.check(accountPeerId: accountPeerId)
++            }
++        }
++    }
++
++    private func check(accountPeerId: PeerId? = nil) {
++        guard let accountPeerId = accountPeerId ?? self.accountPeerId else { return }
++        #if canImport(ActivityKit)
++        if #available(iOS 16.1, *) {
++            let active = AyuGramCountdown.activeCountdown(accountPeerId: accountPeerId)
++            let existing = Activity<AyuGramCountdownAttributes>.activities
++            if let (kind, target) = active {
++                if existing.isEmpty, ActivityAuthorizationInfo().areActivitiesEnabled {
++                    let strings = AyuGramStrings(languageCode: AyuGramSettings.telegramLanguageCode)
++                    let title = strings.t("countdown.\(kind.rawValue)")
++                    let attributes = AyuGramCountdownAttributes(title: title)
++                    let state = AyuGramCountdownAttributes.ContentState(targetTimestamp: target.timeIntervalSince1970)
++                    _ = try? Activity.request(attributes: attributes, content: .init(state: state, staleDate: target), pushType: nil)
++                }
++            } else {
++                for activity in existing {
++                    Task { await activity.end(nil, dismissalPolicy: .immediate) }
++                }
++            }
++        }
++        #endif
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index 2af7eeb4..e8b5fae2 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -279,6 +279,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         self.accountSettingsController = accountSettingsController
+         self.rootTabController = tabBarController
+         self.pushViewController(tabBarController, animated: false)
++        AyuGramCountdownManager.shared.refresh(accountPeerId: self.context.account.peerId)
+     }
+         
+     public func updateRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
+diff --git a/submodules/WidgetItems/Sources/AyuGramCountdownAttributes.swift b/submodules/WidgetItems/Sources/AyuGramCountdownAttributes.swift
+new file mode 100644
+index 00000000..6d3c8369
+--- /dev/null
++++ b/submodules/WidgetItems/Sources/AyuGramCountdownAttributes.swift
+@@ -0,0 +1,17 @@
++import Foundation
++#if canImport(ActivityKit)
++import ActivityKit
++
++/// AyuGram New Year countdown Live Activity (Dynamic Island).
++/// Shared between the app (starts it in the last hour before local
++/// midnight) and the widget extension (renders it).
++@available(iOS 16.1, *)
++public struct AyuGramCountdownAttributes: ActivityAttributes {
++    public struct ContentState: Codable, Hashable {
++        public var targetTimestamp: Double
++        public init(targetTimestamp: Double) { self.targetTimestamp = targetTimestamp }
++    }
++    public var title: String
++    public init(title: String) { self.title = title }
++}
++#endif
+-- 
+2.43.0
+

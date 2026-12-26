@@ -1,0 +1,194 @@
+From 62888704e8219c78fd10121582717592806d3780 Mon Sep 17 00:00:00 2001
+From: AyuGram <ayugram@local>
+Date: Sat, 26 Dec 2026 20:33:30 +0000
+Subject: [PATCH] AyuGram sign-in QR/flag/transitions and profile/gifts fixes
+
+---
+ .../AuthorizationSequenceController.swift     |  2 +-
+ ...tionSequencePhoneEntryControllerNode.swift | 19 +++++++++++++++++
+ .../Sources/CountryFlagAnimation.swift        |  8 ++++++-
+ .../Sources/AyuGram/AyuGramLocalization.swift |  3 +++
+ .../Sources/PeerInfoHeaderNode.swift          |  9 +++++++-
+ .../Sources/GiftsListView.swift               | 21 ++++++++++++++++++-
+ 6 files changed, 58 insertions(+), 4 deletions(-)
+
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift
+index 51a2637a..6262dadc 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift
+@@ -1393,7 +1393,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
+     
+     override public func setViewControllers(_ viewControllers: [UIViewController], animated: Bool) {
+         let wasEmpty = self.viewControllers.isEmpty
+-        super.setViewControllers(viewControllers, animated: animated)
++        super.setViewControllers(viewControllers, animated: animated && AyuGramSettings.globalBool(setting: .signInSmoothTransitions))
+         if wasEmpty {
+             if self.topViewController is AuthorizationSequenceSplashController {
+             } else {
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+index 47bf5e3c..c66bd8dc 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -323,6 +323,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+     private let proceedNode: SolidRoundedButtonNode
+     
+     private var qrNode: ASImageNode?
++    private let qrButtonNode = ASButtonNode()
+     private let exportTokenDisposable = MetaDisposable()
+     private let tokenEventsDisposable = MetaDisposable()
+     var accountUpdated: ((UnauthorizedAccount) -> Void)?
+@@ -446,6 +447,11 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         self.addSubnode(self.phoneAndCountryNode)
+         self.addSubnode(self.contactSyncNode)
+         self.addSubnode(self.proceedNode)
++        if AyuGramSettings.globalBool(setting: .signInQrEnabled), self.account != nil {
++            self.qrButtonNode.setTitle(AyuGramStrings(languageCode: self.strings.primaryComponent.languageCode).t("signIn.qr"), with: Font.regular(17.0), with: self.theme.list.itemAccentColor, for: [])
++            self.qrButtonNode.addTarget(self, action: #selector(self.debugQrTap(_:)), forControlEvents: .touchUpInside)
++            self.addSubnode(self.qrButtonNode)
++        }
+         self.addSubnode(self.animationNode)
+         self.addSubnode(self.managedAnimationNode)
+         self.contactSyncNode.isHidden = true
+@@ -679,6 +685,13 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         }
+         
+         transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
++        self.qrButtonNode.frame = CGRect(origin: CGPoint(x: buttonFrame.minX, y: buttonFrame.minY - 48.0), size: CGSize(width: buttonFrame.width, height: 40.0))
++        if let qrNode = self.qrNode {
++            qrNode.frame = CGRect(origin: CGPoint(x: floor((layout.size.width - 220.0) / 2.0), y: insets.top + 90.0), size: CGSize(width: 220.0, height: 220.0))
++            qrNode.backgroundColor = .white
++            qrNode.cornerRadius = 16.0
++            qrNode.clipsToBounds = true
++        }
+         
+         self.animationNode.updateLayout(size: animationSize)
+         
+@@ -726,6 +739,12 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+     }
+     
+     @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {
++        if self.qrNode != nil {
++            self.qrNode?.removeFromSupernode()
++            self.qrNode = nil
++            self.exportTokenDisposable.set(nil)
++            return
++        }
+         if self.qrNode == nil {
+             let qrNode = ASImageNode()
+             qrNode.frame = CGRect(origin: CGPoint(x: 16.0, y: 64.0 + 16.0), size: CGSize(width: 200.0, height: 200.0))
+diff --git a/submodules/CountrySelectionUI/Sources/CountryFlagAnimation.swift b/submodules/CountrySelectionUI/Sources/CountryFlagAnimation.swift
+index 37a88041..4d39c2db 100644
+--- a/submodules/CountrySelectionUI/Sources/CountryFlagAnimation.swift
++++ b/submodules/CountrySelectionUI/Sources/CountryFlagAnimation.swift
+@@ -5,6 +5,7 @@ import AsyncDisplayKit
+ import Display
+ import AnimatedStickerNode
+ import TelegramAnimatedStickerNode
++import TelegramCore
+ 
+ public let anonymousNumbersCountryId = "FT"
+ private let anonymousNumbersFlagAnimationName = "GramDiamond"
+@@ -121,7 +122,12 @@ open class CountryButtonNode: ASButtonNode {
+     }()
+ 
+     public func setCountryTitle(countryId: String, name: String, font: UIFont, color: UIColor) {
+-        self.setAttributedTitle(countryFlagAndNameAttributedString(countryId: countryId, name: name, font: font, textColor: color), for: [])
++        // AyuGram: tap-the-flag country picker can be turned off (name only).
++        if AyuGramSettings.globalBool(setting: .signInCountryFlagEnabled) {
++            self.setAttributedTitle(countryFlagAndNameAttributedString(countryId: countryId, name: name, font: font, textColor: color), for: [])
++        } else {
++            self.setTitle(name, with: font, with: color, for: [])
++        }
+         // The title begins with the flag's placeholder; VoiceOver reads the country's name.
+         self.accessibilityLabel = name
+         self.accessibilityTraits = .button
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+index 0ceeecbe..3a281b2f 100644
+--- a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+@@ -21,6 +21,7 @@ public struct AyuGramStrings {
+         return (t(key) + " " + (Self.en[key] ?? "") + " " + key).lowercased()
+     }
+     static let it: [String: String] = [
++        "signIn.qr": "Accedi con codice QR",
+         "streaks.title": "Streak",
+         "streaks.today": "Scrivi oggi",
+         "streaks.restore": "Ripristina",
+@@ -242,6 +243,7 @@ public struct AyuGramStrings {
+         "confirm.cancel": "Annulla",
+     ]
+     static let en: [String: String] = [
++        "signIn.qr": "Log in with QR code",
+         "streaks.title": "Streaks",
+         "streaks.today": "Message today",
+         "streaks.restore": "Restore",
+@@ -463,6 +465,7 @@ public struct AyuGramStrings {
+         "confirm.cancel": "Cancel",
+     ]
+     static let ru: [String: String] = [
++        "signIn.qr": "Войти по QR-коду",
+         "streaks.title": "Серии",
+         "streaks.today": "Написать сегодня",
+         "streaks.restore": "Восстановить",
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+index e0f1b153..b436f841 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+@@ -2474,7 +2474,14 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         
+         navigationTransition.updateAlpha(node: self.buttonsContainerNode, alpha: backgroundBannerAlpha)
+         
+-        let bannerInset: CGFloat = 3.0
++        // AyuGram: channel/profile background must not bleed past rounded corners.
++        let bannerInset: CGFloat = AyuGramSettings.globalBool(setting: .channelBackgroundClippingFix) ? 0.0 : 3.0
++        if AyuGramSettings.globalBool(setting: .channelBackgroundClippingFix) {
++            self.backgroundBannerView.layer.cornerRadius = 38.0
++            self.backgroundBannerView.layer.cornerCurve = .continuous
++            self.backgroundBannerView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
++            self.backgroundBannerView.layer.masksToBounds = true
++        }
+         let bannerFrame = CGRect(origin: CGPoint(x: -bannerInset, y: -2000.0 + apparentBackgroundHeight), size: CGSize(width: width + bannerInset * 2.0, height: 2000.0))
+         
+         if additive {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
+index 08011565..d9099412 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoVisualMediaPaneNode/Sources/GiftsListView.swift
+@@ -184,6 +184,12 @@ final class GiftsListView: UIView {
+                     }
+                     
+                     for item in stateItems {
++                        // AyuGram gap fix: reference-less (regular) gifts were dropped
++                        // from the reordered list, leaving holes after reordering.
++                        if item.reference == nil, AyuGramSettings.globalBool(setting: .giftsRearrangeGapFix) {
++                            fixedStateItems.append(item)
++                            continue
++                        }
+                         if let reference = item.reference, !seenIds.contains(reference) {
+                             var item = item
+                             if self.reorderedPinnedReferences?.contains(reference) == true, !item.pinnedToTop {
+@@ -197,7 +203,20 @@ final class GiftsListView: UIView {
+                 self.starsProducts = stateItems
+                 self.pinnedReferences = Array(stateItems.filter { $0.pinnedToTop }.compactMap { $0.reference })
+             } else {
+-                self.starsProducts = state.filteredGifts
++                if AyuGramSettings.globalBool(setting: .giftsRegularVisualFix) {
++                    // AyuGram: regular (non-unique, not yet upgraded) gifts must
++                    // stay visible even when the filtered list omits them.
++                    var merged = state.filteredGifts
++                    let present = Set(merged.compactMap { $0.reference })
++                    for item in state.gifts where item.reference == nil || !present.contains(item.reference!) {
++                        if case .generic = item.gift {
++                            merged.append(item)
++                        }
++                    }
++                    self.starsProducts = merged
++                } else {
++                    self.starsProducts = state.filteredGifts
++                }
+                 self.pinnedReferences = Array(state.gifts.filter { $0.pinnedToTop }.compactMap { $0.reference })
+             }
+             
+-- 
+2.43.0
+

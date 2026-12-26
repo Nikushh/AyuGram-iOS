@@ -1,0 +1,1856 @@
+From a5c0bcf2dce0b62c983f05f893d6233054963389 Mon Sep 17 00:00:00 2001
+From: AyuGram <ayugram@local>
+Date: Sat, 26 Dec 2026 20:30:05 +0000
+Subject: [PATCH] AyuGram history categories, redesigned searchable localized
+ settings
+
+---
+ .../AyuGram/AyuGramHistoryController.swift    |  58 +-
+ .../AyuGram/AyuGramSettingsController.swift   | 663 +++++++-----------
+ .../Sources/AyuGram/AyuGramLocalization.swift | 659 +++++++++++++++++
+ .../Sources/AyuGram/AyuGramSettings.swift     |  68 +-
+ .../State/Sync/StateReplay+Messages.swift     |  56 +-
+ .../ChatMessageDateAndStatusNode.swift        |   2 +-
+ .../StringForMessageTimestampStatus.swift     |   4 +-
+ .../Chat/ChatControllerPaidMessage.swift      |  12 +-
+ .../ChatInterfaceStateContextMenus.swift      |  20 +-
+ 9 files changed, 1065 insertions(+), 477 deletions(-)
+ create mode 100644 submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
+index 610f0cbd..df06de69 100644
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
+@@ -13,7 +13,7 @@ import AlertUI
+ private enum AyuGramHistoryEntry: ItemListNodeEntry {
+     case header(Int, String)
+     case text(Int, String)
+-    case deleteSaved
++    case deleteSaved(String)
+     case footer(String)
+ 
+     var section: ItemListSectionId {
+@@ -52,9 +52,9 @@ private enum AyuGramHistoryEntry: ItemListNodeEntry {
+             return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], sectionId: self.section, style: .blocks, action: {
+                 UIPasteboard.general.string = text
+             })
+-        case .deleteSaved:
++        case let .deleteSaved(title):
+             let deleteSaved = arguments as! () -> Void
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: "Elimina cronologia salvata di questo messaggio", label: "", sectionId: self.section, style: .blocks, action: {
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                 deleteSaved()
+             })
+         case let .footer(text):
+@@ -63,8 +63,9 @@ private enum AyuGramHistoryEntry: ItemListNodeEntry {
+     }
+ }
+ 
+-private func ayuGramDateString(_ timestamp: Int32) -> String {
++private func ayuGramDateString(_ timestamp: Int32, languageCode: String) -> String {
+     let formatter = DateFormatter()
++    formatter.locale = Locale(identifier: languageCode)
+     formatter.dateStyle = .medium
+     formatter.timeStyle = .medium
+     return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
+@@ -74,7 +75,7 @@ public func ayuGramHistoryController(context: AccountContext, messageId: Message
+     weak var weakController: ViewController?
+     let deleteSaved: () -> Void = {
+         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+-        weakController?.present(textAlertController(context: context, title: nil, text: "Eliminare definitivamente la cronologia salvata di questo messaggio? Se era un messaggio eliminato conservato, sparirà anche dalla chat.", actions: [
++        weakController?.present(textAlertController(context: context, title: nil, text: AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode).t("history.deleteConfirm"), actions: [
+             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+             TextAlertAction(type: .defaultDestructiveAction, title: presentationData.strings.Common_Delete, action: {
+                 AyuGramHistoryStore.remove(accountPeerId: context.account.peerId, messageId: messageId)
+@@ -95,38 +96,33 @@ public func ayuGramHistoryController(context: AccountContext, messageId: Message
+         ]), in: .window(.root))
+     }
+     let versions = AyuGramHistoryStore.versions(accountPeerId: context.account.peerId, messageId: messageId)
+-    var entries: [AyuGramHistoryEntry] = []
+-    for (index, version) in versions.enumerated().reversed() {
+-        let kindText = version.kind == .deleted ? "ELIMINATO" : "VERSIONE PRECEDENTE"
+-        var header = "\(kindText) • \(ayuGramDateString(version.recordedAt))"
+-        if let authorName = version.authorName, !authorName.isEmpty {
+-            header += " • \(authorName)"
+-        }
+-        entries.append(.header(index, header))
+-        var body = version.text
+-        if !version.mediaSummary.isEmpty {
+-            let mediaText = "[Media: \(version.mediaSummary.joined(separator: ", "))]"
+-            body = body.isEmpty ? mediaText : body + "\n" + mediaText
+-        }
+-        if body.isEmpty {
+-            body = "(nessun testo)"
+-        }
+-        entries.append(.text(index, body))
+-    }
+-    if entries.isEmpty {
+-        entries.append(.footer("Nessuna cronologia salvata per questo messaggio su questo iPhone."))
+-    } else {
+-        entries.append(.deleteSaved)
+-        entries.append(.footer("Tocca una versione per copiarla. La cronologia salvata resta su questo iPhone anche chiudendo l'app e non viene mai cancellata in automatico: la elimini solo tu da qui o dalle impostazioni AyuGram."))
+-    }
+-
+     let signal = context.sharedContext.presentationData
+     |> deliverOnMainQueue
+     |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
++        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        var entries: [AyuGramHistoryEntry] = []
++        for (index, version) in versions.enumerated().reversed() {
++            let kindText = version.kind == .deleted ? strings.t("history.deleted").uppercased() : strings.t("history.previous").uppercased()
++            var header = "\(kindText) • \(ayuGramDateString(version.recordedAt, languageCode: strings.languageCode))"
++            if let authorName = version.authorName, !authorName.isEmpty { header += " • \(authorName)" }
++            entries.append(.header(index, header))
++            var body = version.text
++            if !version.mediaSummary.isEmpty {
++                let mediaText = "[Media: \(version.mediaSummary.joined(separator: ", "))]"
++                body = body.isEmpty ? mediaText : body + "\n" + mediaText
++            }
++            entries.append(.text(index, body.isEmpty ? strings.t("history.noText") : body))
++        }
++        if entries.isEmpty {
++            entries.append(.footer(strings.t("history.empty")))
++        } else {
++            entries.append(.deleteSaved(strings.t("history.deleteOne")))
++            entries.append(.footer(strings.t("history.footer")))
++        }
+         let updatedTheme = presentationData.theme.withModalBlocksBackground()
+         presentationData = presentationData.withUpdated(theme: updatedTheme)
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Cronologia AyuGram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("history.title")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
+         return (controllerState, (listState, deleteSaved))
+     }
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+index da87d93d..37998765 100644
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+@@ -11,490 +11,323 @@ import TelegramUIPreferences
+ import AlertUI
+ import Postbox
+ 
+-/// AyuGram settings screen (iOS rewrite). All values are stored locally per
+-/// account through `AyuGramSettings`; nothing leaves the device.
++/// AyuGram settings, rebuilt (patch 0019): ordered categories, feature
++/// search at the top, and every string localized to the language chosen
++/// in Telegram (AyuGramStrings). Stored values are unchanged: the same
++/// AyuGramSetting keys as before, so nothing is lost in the redesign.
+ private final class AyuGramSettingsArguments {
+     let update: (AyuGramSetting, Bool) -> Void
+-    let openFilterEditor: () -> Void
++    let searchUpdated: (String) -> Void
++    let action: (Int) -> Void
+     let deleteFilter: (Int) -> Void
+     let toggleFilter: (Int, Bool) -> Void
+-    let clearShadowBan: () -> Void
+-    let clearHiddenMessages: () -> Void
+-    let clearSavedHistory: () -> Void
+-    let updateDeletedMark: (String) -> Void
+-    let updateEditedMark: (String) -> Void
+-    let quickToggle: (AyuGramSetting) -> Void
+-    let cycleValue: (Int) -> Void
+-
+-    init(update: @escaping (AyuGramSetting, Bool) -> Void, openFilterEditor: @escaping () -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, clearShadowBan: @escaping () -> Void, clearHiddenMessages: @escaping () -> Void, clearSavedHistory: @escaping () -> Void, updateDeletedMark: @escaping (String) -> Void, updateEditedMark: @escaping (String) -> Void, quickToggle: @escaping (AyuGramSetting) -> Void, cycleValue: @escaping (Int) -> Void) {
+-        self.update = update
+-        self.openFilterEditor = openFilterEditor
+-        self.deleteFilter = deleteFilter
+-        self.toggleFilter = toggleFilter
+-        self.clearShadowBan = clearShadowBan
+-        self.clearHiddenMessages = clearHiddenMessages
+-        self.clearSavedHistory = clearSavedHistory
+-        self.updateDeletedMark = updateDeletedMark
+-        self.updateEditedMark = updateEditedMark
+-        self.quickToggle = quickToggle
+-        self.cycleValue = cycleValue
++    let updateMark: (String, Bool) -> Void
++    init(update: @escaping (AyuGramSetting, Bool) -> Void, searchUpdated: @escaping (String) -> Void, action: @escaping (Int) -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, updateMark: @escaping (String, Bool) -> Void) {
++        self.update = update; self.searchUpdated = searchUpdated; self.action = action
++        self.deleteFilter = deleteFilter; self.toggleFilter = toggleFilter; self.updateMark = updateMark
+     }
+ }
+ 
+-private struct AyuGramRow {
+-    let setting: AyuGramSetting
+-    let title: String
+-    var enabled: Bool = true
+-}
+-
+-private enum AyuGramSection: Int32 {
+-    case ghost
+-    case history
+-    case filters
+-    case appearance
+-    case chat
+-    case other
++private enum AyuGramCategory: Int32, CaseIterable {
++    case ghost, history, forward, appearance, chat, composer, media, system, premium, translator, streamer, extra, data
++    var key: String { return "category.\(String(describing: self))" }
++    var settings: [AyuGramSetting] {
++        switch self {
++        case .ghost: return [.ghostModeEnabled, .useGlobalGhostMode, .sendReadMessages, .sendReadStories, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory, .lockGhostOptions]
++        case .history: return [.saveDeletedMessages, .saveEditedHistory, .saveHistoryPrivateChats, .saveHistoryForBots, .saveHistoryGroups, .saveHistorySupergroups, .saveHistoryChannels, .saveHistoryBlockedUsers, .saveHistoryOwnMessages, .translucentDeletedMessages]
++        case .forward: return [.ayuForwardEnabled, .hideCopyRestrictions, .liftScreenshotRestrictions]
++        case .appearance: return [.removeBubbleTails, .monospaceMessageFont, .customFontEnabled, .unlockPremiumAppIcons, .disableChatWallpapers, .hideSimilarChannels, .hideStoryRings, .disableStories, .simpleQuotes, .squareAvatars, .materialSwitches, .adaptiveCoverColor, .improvedLinkPreviews]
++        case .chat: return [.showPeerIdInProfile, .showMessageSeconds, .showForwardCount, .zalgoFilterEnabled, .hideReactionsInPrivateChats, .hideReactionsInGroups, .hideReactionsInChannels, .disableWelcomeSticker, .confirmStickerSend, .confirmGifSend, .confirmVoiceSend, .hideQuickShare, .messageShotEnabled, .contextMenuDetails, .contextMenuHideMessage, .contextMenuRepeatMessage, .contextMenuAddFilter, .contextMenuShadowBan, .contextMenuUserMessages, .contextMenuReactionsPanel, .adminShortcuts, .messageInfoIcons, .filtersEnabled, .filtersEnabledInChats, .filtersOutsideChats]
++        case .composer: return [.hideComposerAttachButton, .hideComposerEmojiButton, .hideComposerMicButton, .hideComposerCommandsButton, .hideComposerGiftButton, .hideComposerAIButton, .hideComposerAutodeleteButton, .disableAttachmentPopup, .disableEmojiPopup, .hideBotCommandsMenuButton, .hideMenuReply, .hideMenuCopy, .hideMenuTranslate, .hideMenuPin, .hideMenuForward, .hideMenuReport, .hideMenuSelect, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .hideSettingsPaymentRows, .hideSettingsSupportRows, .hideSettingsWalletRow, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp]
++        case .media: return [.gifSeekControls, .gifLoop, .onlyOwnEmojiStickers, .recentStickers100]
++        case .system: return [.hideSponsoredMessages, .disableLinkWarning, .hideUnreadBadges, .hideTabBadges, .hideChatRowBadges, .hideAllChatsFolder, .hideInternalBadges, .disableCrashReporting, .reduceNetworkActivity]
++        case .premium: return [.localPremium, .hideOthersPremium]
++        case .translator: return [.translatorEnabled]
++        case .streamer: return [.streamerMode]
++        case .extra: return [.newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .streakRestoreEnabled, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix]
++        case .data: return []
++        }
++    }
+ }
+ 
+ private enum AyuGramEntry: ItemListNodeEntry {
+-    case header(AyuGramSection, String)
+-    case toggle(AyuGramSection, AyuGramRow, Bool)
+-    case footer(AyuGramSection, String)
+-    case markInput(AyuGramSection, String, String, Bool)
++    case search(String, String)
++    case header(AyuGramCategory, String)
++    case toggle(AyuGramCategory, AyuGramSetting, String, Bool, Bool)
++    case disclosure(AyuGramCategory, String, String, Int)
++    case markInput(String, String, String, Bool)
+     case filterRow(Int, String, Bool)
+-    case disclosure(AyuGramSection, String, String, Int)
++    case footer(AyuGramCategory, String)
++    case empty(String)
+ 
+     var section: ItemListSectionId {
+         switch self {
+-        case let .header(section, _), let .toggle(section, _, _), let .footer(section, _), let .markInput(section, _, _, _), let .disclosure(section, _, _, _):
+-            return section.rawValue
+-        case .filterRow:
+-            return AyuGramSection.filters.rawValue
++        case .search: return 0
++        case let .header(c, _), let .toggle(c, _, _, _, _), let .disclosure(c, _, _, _), let .footer(c, _): return c.rawValue + 1
++        case .markInput: return AyuGramCategory.history.rawValue + 1
++        case .filterRow: return AyuGramCategory.chat.rawValue + 1
++        case .empty: return 99
+         }
+     }
+-
+     var stableId: Int32 {
+         switch self {
+-        case let .header(section, _):
+-            return section.rawValue * 1000
+-        case let .toggle(section, row, _):
+-            let index = AyuGramSetting.allCases.firstIndex(of: row.setting) ?? 0
+-            return section.rawValue * 1000 + 1 + Int32(index)
+-        case let .markInput(section, _, _, isDeleted):
+-            return section.rawValue * 1000 + (isDeleted ? 500 : 501)
+-        case let .filterRow(index, _, _):
+-            return AyuGramSection.filters.rawValue * 1000 + 100 + Int32(index)
+-        case let .disclosure(section, _, _, index):
+-            return section.rawValue * 1000 + 600 + Int32(index)
+-        case let .footer(section, _):
+-            return section.rawValue * 1000 + 999
++        case .search: return 1
++        case let .header(c, _): return (c.rawValue + 1) * 10000
++        case let .toggle(c, setting, _, _, _): return (c.rawValue + 1) * 10000 + 1 + Int32(AyuGramSetting.allCases.firstIndex(of: setting) ?? 0)
++        case let .disclosure(c, _, _, index): return (c.rawValue + 1) * 10000 + 5000 + Int32(index)
++        case let .markInput(_, _, _, isDeleted): return (AyuGramCategory.history.rawValue + 1) * 10000 + (isDeleted ? 4000 : 4001)
++        case let .filterRow(index, _, _): return (AyuGramCategory.chat.rawValue + 1) * 10000 + 3000 + Int32(index)
++        case let .footer(c, _): return (c.rawValue + 1) * 10000 + 9999
++        case .empty: return 990000
+         }
+     }
+-
+-    static func <(lhs: AyuGramEntry, rhs: AyuGramEntry) -> Bool {
+-        return lhs.stableId < rhs.stableId
+-    }
++    static func <(lhs: AyuGramEntry, rhs: AyuGramEntry) -> Bool { return lhs.stableId < rhs.stableId }
+ 
+     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+         let arguments = arguments as! AyuGramSettingsArguments
+         switch self {
++        case let .search(text, placeholder):
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: "🔍"), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.searchUpdated(value) }, action: {})
+         case let .header(_, text):
+-            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+-        case let .toggle(_, row, value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: row.title, value: value, enabled: row.enabled, displayLocked: !row.enabled, sectionId: self.section, style: .blocks, updated: { value in
+-                arguments.update(row.setting, value)
+-            })
+-        case let .footer(_, text):
+-            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+-        case let .markInput(_, title, text, isDeleted):
+-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: isDeleted ? "eliminato" : "modificato", type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in
+-                if isDeleted {
+-                    arguments.updateDeletedMark(value)
+-                } else {
+-                    arguments.updateEditedMark(value)
+-                }
+-            }, action: {})
+-        case let .filterRow(index, pattern, enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: pattern, value: enabled, sectionId: self.section, style: .blocks, updated: { value in
+-                arguments.toggleFilter(index, value)
+-            })
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
++        case let .toggle(_, setting, title, value, enabled):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, displayLocked: !enabled, sectionId: self.section, style: .blocks, updated: { value in arguments.update(setting, value) })
+         case let .disclosure(_, title, label, index):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+-                if index == 0 {
+-                    arguments.openFilterEditor()
+-                } else if index == 1 {
+-                    arguments.clearShadowBan()
+-                } else if index == 2 {
+-                    arguments.clearHiddenMessages()
+-                } else if index == 5 {
+-                    arguments.clearSavedHistory()
+-                } else if index == 3 {
+-                    arguments.quickToggle(.ghostModeEnabled)
+-                } else if index == 4 {
+-                    arguments.quickToggle(.streamerMode)
+-                } else if index >= 10 && index <= 15 {
+-                    arguments.cycleValue(index)
+-                } else {
+-                    arguments.deleteFilter(index - 100)
+-                }
+-            })
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
++        case let .markInput(title, text, placeholder, isDeleted):
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.updateMark(value, isDeleted) }, action: {})
++        case let .filterRow(index, pattern, enabled):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: pattern, value: enabled, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleFilter(index, value) })
++        case let .footer(_, text), let .empty(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+         }
+     }
+ }
+ 
+-private func ayuGramEntries(accountPeerId: PeerId) -> [AyuGramEntry] {
++// Action indices: 0 new filter, 1 clear shadow ban, 2 restore hidden,
++// 3 quick ghost, 4 quick streamer, 5 delete saved history,
++// 10 bubble radius, 11 avatar radius, 12 chat width, 13 import font,
++// 14 channel button, 15 message shot theme, 16 swipe threshold,
++// 17 streaks list, 100+ delete filter.
++private func ayuGramEntries(accountPeerId: PeerId, strings: AyuGramStrings, query: String) -> [AyuGramEntry] {
+     let accountId = accountPeerId.toInt64()
+-    func value(_ setting: AyuGramSetting) -> Bool {
+-        return AyuGramSettings.bool(accountId: accountId, setting: setting)
+-    }
+-    var entries: [AyuGramEntry] = []
+-    entries.append(.header(.ghost, "GHOST MODE"))
+-    let ghostRows: [AyuGramRow] = [
+-        AyuGramRow(setting: .ghostModeEnabled, title: "Ghost Mode"),
+-        AyuGramRow(setting: .useGlobalGhostMode, title: "Ghost Mode globale (tutti gli account)"),
+-        AyuGramRow(setting: .sendReadMessages, title: "Invia \"letto\" messaggi"),
+-        AyuGramRow(setting: .sendReadStories, title: "Invia \"visto\" storie"),
+-        AyuGramRow(setting: .sendOnlinePackets, title: "Invia stato online"),
+-        AyuGramRow(setting: .sendTypingActivity, title: "Invia sta scrivendo / registrando"),
+-        AyuGramRow(setting: .sendUploadProgress, title: "Invia progresso upload"),
+-        AyuGramRow(setting: .markReadAfterAction, title: "Segna letto dopo un'azione"),
+-        AyuGramRow(setting: .ghostSendOfflineAfterOnline, title: "Invia offline dopo essere stato online"),
+-        AyuGramRow(setting: .ghostUseScheduledMessages, title: "Invia tramite messaggi programmati (12s)"),
+-        AyuGramRow(setting: .silentInGhostMode, title: "Invio senza suono in Ghost Mode"),
+-        AyuGramRow(setting: .silentAlways, title: "Invio senza suono sempre"),
+-        AyuGramRow(setting: .suggestGhostBeforeStory, title: "Suggerisci Ghost prima di una storia"),
+-        AyuGramRow(setting: .lockGhostOptions, title: "Blocca opzioni Ghost (lock)"),
+-    ]
+-    let ghostLocked = value(.lockGhostOptions)
+-    for var row in ghostRows {
+-        if ghostLocked && row.setting != .lockGhostOptions {
+-            row.enabled = false
++    func value(_ s: AyuGramSetting) -> Bool { return AyuGramSettings.bool(accountId: accountId, setting: s) }
++    let q = query.trimmingCharacters(in: .whitespaces).lowercased()
++    func matches(_ key: String) -> Bool { return q.isEmpty || strings.searchText(key).contains(q) }
++    var entries: [AyuGramEntry] = [.search(query, strings.t("search.placeholder"))]
++    var anyMatch = false
++    for category in AyuGramCategory.allCases {
++        var rows: [AyuGramEntry] = []
++        let ghostLocked = value(.lockGhostOptions)
++        for setting in category.settings where matches(setting.rawValue) {
++            let enabled = !(category == .ghost && ghostLocked && setting != .lockGhostOptions)
++            rows.append(.toggle(category, setting, strings.t(setting.rawValue), value(setting), enabled))
++        }
++        func disclosure(_ key: String, _ label: String, _ index: Int) {
++            if matches(key) { rows.append(.disclosure(category, strings.t(key), label, index)) }
++        }
++        switch category {
++        case .ghost:
++            disclosure("action.quickGhost", strings.t(value(.ghostModeEnabled) ? "action.on" : "action.off"), 3)
++        case .history:
++            if matches("mark.deletedTitle") { rows.append(.markInput(strings.t("mark.deletedTitle"), AyuGramSettings.deletedMarkText(accountPeerId: accountPeerId, languageCode: strings.languageCode), strings.t("mark.deleted"), true)) }
++            if matches("mark.editedTitle") { rows.append(.markInput(strings.t("mark.editedTitle"), AyuGramSettings.editedMarkText(accountPeerId: accountPeerId, languageCode: strings.languageCode), strings.t("mark.edited"), false)) }
++        case .appearance:
++            disclosure("action.bubbleRadius", "\(AyuGramSettings.globalIntValue(key: "bubbleCornerRadius", defaultValue: 0)) pt", 10)
++            disclosure("action.avatarRadius", AyuGramSettings.avatarCornerRadiusPercent < 0 ? strings.t("action.default") : "\(AyuGramSettings.avatarCornerRadiusPercent)%", 11)
++            disclosure("action.chatWidth", "\(AyuGramSettings.chatWidthPercent)%", 12)
++            disclosure("action.importFont", AyuGramSettings.customFontName(accountId: accountId) ?? strings.t("action.none"), 13)
++        case .chat:
++            let channelModes = ["channel.default", "channel.mute", "channel.discussion", "channel.hidden"]
++            disclosure("action.channelButton", strings.t(channelModes[min(3, max(0, AyuGramSettings.intValue(accountId: accountId, key: "channelBottomButtonMode", defaultValue: 0)))]), 14)
++            disclosure("action.messageShotTheme", strings.t(["theme.app", "theme.light", "theme.dark"][min(2, max(0, AyuGramSettings.intValue(accountId: accountId, key: "messageShotTheme", defaultValue: 0)))]), 15)
++            if q.isEmpty || "regex filter filtro фильтр".contains(q) {
++                for (index, filter) in AyuGramSettings.regexFilters(accountPeerId: accountPeerId).enumerated() {
++                    rows.append(.filterRow(index, filter.pattern, filter.enabled))
++                    rows.append(.disclosure(category, "\(strings.t("action.deleteFilter")): \(filter.pattern)", "", 100 + index))
++                }
++            }
++            disclosure("action.newFilter", "", 0)
++        case .extra:
++            disclosure("action.swipeThreshold", "\(AyuGramSettings.intValue(accountId: accountId, key: "swipeThresholdPercent", defaultValue: 50))%", 16)
++            disclosure("action.streaks", "", 17)
++        case .streamer:
++            disclosure("action.quickStreamer", strings.t(value(.streamerMode) ? "action.on" : "action.off"), 4)
++        case .data:
++            let saved = AyuGramHistoryStore.savedMessageCount(accountPeerId: accountPeerId)
++            disclosure("action.deleteAllHistory", saved == 0 ? strings.t("action.empty") : "\(saved)", 5)
++            let shadow = AyuGramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId).count
++            disclosure("action.clearShadowBan", shadow == 0 ? strings.t("action.empty") : "\(shadow)", 1)
++            let hidden = AyuGramSettings.hiddenMessageKeys(accountPeerId: accountPeerId).count
++            disclosure("action.restoreHidden", hidden == 0 ? strings.t("action.none") : "\(hidden)", 2)
++        default:
++            break
++        }
++        if !rows.isEmpty {
++            anyMatch = true
++            entries.append(.header(category, strings.t(category.key)))
++            entries.append(contentsOf: rows)
++            if q.isEmpty, let footer = ["ghost": "footer.ghost", "history": "footer.history", "forward": "footer.forward", "appearance": "footer.appearance", "chat": "footer.chat", "system": "footer.system", "premium": "footer.premium", "translator": "footer.translator", "streamer": "footer.streamer", "extra": "footer.extra", "data": "footer.data"][String(describing: category)] {
++                entries.append(.footer(category, strings.t(footer)))
++            }
+         }
+-        entries.append(.toggle(.ghost, row, value(row.setting)))
+-    }
+-    entries.append(.disclosure(.ghost, "Toggle rapido Ghost Mode", value(.ghostModeEnabled) ? "Attiva" : "Disattiva", 3))
+-    entries.append(.footer(.ghost, "Con Ghost Mode attiva, gli invii disattivati qui sopra non vengono mandati a Telegram. Le chat restano lette solo sul tuo iPhone."))
+-
+-    entries.append(.header(.history, "CRONOLOGIA E ANTI-RECALL"))
+-    let historyRows: [AyuGramRow] = [
+-        AyuGramRow(setting: .saveDeletedMessages, title: "Conserva messaggi eliminati"),
+-        AyuGramRow(setting: .saveEditedHistory, title: "Cronologia versioni dei modificati"),
+-        AyuGramRow(setting: .saveHistoryForBots, title: "Salva anche per i bot"),
+-        AyuGramRow(setting: .translucentDeletedMessages, title: "Eliminati semi-trasparenti"),
+-        AyuGramRow(setting: .hideMessagesFromBlockedUsers, title: "Non conservare da utenti bloccati")
+-    ]
+-    for row in historyRows {
+-        entries.append(.toggle(.history, row, value(row.setting)))
+-    }
+-    entries.append(.markInput(.history, "Marchio eliminati", AyuGramSettings.deletedMarkText(accountPeerId: accountPeerId), true))
+-    entries.append(.markInput(.history, "Marchio modificati", AyuGramSettings.editedMarkText(accountPeerId: accountPeerId), false))
+-    let savedHistoryCount = AyuGramHistoryStore.savedMessageCount(accountPeerId: accountPeerId)
+-    entries.append(.disclosure(.history, "Elimina tutta la cronologia salvata", savedHistoryCount == 0 ? "Vuota" : "\(savedHistoryCount) messaggi", 5))
+-    entries.append(.footer(.history, "Vale per i messaggi già scaricati su questo iPhone. I messaggi eliminati conservati e le versioni precedenti restano salvati anche chiudendo l'app e non vengono mai cancellati in automatico: li elimini solo tu, dal singolo messaggio o da qui. Tieni premuto un messaggio eliminato/modificato e apri \"Cronologia AyuGram\" per le versioni."))
+-
+-    entries.append(.header(.filters, "FILTRI E SHADOW BAN"))
+-    let filterRows: [AyuGramRow] = [
+-        AyuGramRow(setting: .filtersEnabled, title: "Filtri regex attivi"),
+-        AyuGramRow(setting: .filtersEnabledInChats, title: "Filtri anche fuori dai canali")
+-    ]
+-    for row in filterRows {
+-        entries.append(.toggle(.filters, row, value(row.setting)))
+-    }
+-    let filters = AyuGramSettings.regexFilters(accountPeerId: accountPeerId)
+-    for (index, filter) in filters.enumerated() {
+-        entries.append(.filterRow(index, filter.pattern, filter.enabled))
+-        entries.append(.disclosure(.filters, "Elimina filtro: \(filter.pattern)", "", 100 + index))
+-    }
+-    entries.append(.disclosure(.filters, "Nuovo filtro regex", "", 0))
+-    let shadowCount = AyuGramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId).count
+-    entries.append(.disclosure(.filters, "Svuota shadow ban locale", shadowCount == 0 ? "Vuoto" : "\(shadowCount)", 1))
+-    entries.append(.footer(.filters, "I filtri nascondono solo la vista: i messaggi restano salvati e ricompaiono rimuovendo il filtro. Lo shadow ban si attiva dal menu di un messaggio."))
+-
+-    entries.append(.header(.appearance, "ASPETTO"))
+-    let appearanceRows: [AyuGramRow] = [
+-        AyuGramRow(setting: .removeBubbleTails, title: "Rimuovi coda bolle messaggi"),
+-        AyuGramRow(setting: .monospaceMessageFont, title: "Font monospace nei messaggi"),
+-        AyuGramRow(setting: .unlockPremiumAppIcons, title: "Sblocca icone app Premium"),
+-        AyuGramRow(setting: .disableChatWallpapers, title: "Disattiva sfondi/temi delle chat"),
+-        AyuGramRow(setting: .hideSimilarChannels, title: "Nascondi canali simili"),
+-        AyuGramRow(setting: .hideStoryRings, title: "Nascondi anelli storie sugli avatar"),
+-        AyuGramRow(setting: .simpleQuotes, title: "Citazioni semplici senza colori"),
+-        AyuGramRow(setting: .squareAvatars, title: "Avatar con angoli arrotondati"),
+-        AyuGramRow(setting: .materialSwitches, title: "Switch stile Material"),
+-        AyuGramRow(setting: .customFontEnabled, title: "Font personalizzato da file"),
+-        AyuGramRow(setting: .adaptiveCoverColor, title: "Colore copertina adattivo"),
+-        AyuGramRow(setting: .improvedLinkPreviews, title: "Anteprime link migliorate"),
+-        AyuGramRow(setting: .hideContactsTab, title: "Nascondi scheda Contatti"),
+-        AyuGramRow(setting: .hideCallsTab, title: "Nascondi scheda Chiamate"),
+-        AyuGramRow(setting: .hideNewsTab, title: "Nascondi scheda Notizie"),
+-        AyuGramRow(setting: .hideComposeButton, title: "Nascondi pulsante nuovo messaggio")
+-    ]
+-    for row in appearanceRows {
+-        entries.append(.toggle(.appearance, row, value(row.setting)))
+-    }
+-    entries.append(.disclosure(.appearance, "Raggio bolle messaggi", "\(AyuGramSettings.globalIntValue(key: "bubbleCornerRadius", defaultValue: 0)) pt (0 = predefinito)", 10))
+-    entries.append(.disclosure(.appearance, "Raggio angoli avatar", AyuGramSettings.avatarCornerRadiusPercent < 0 ? "Predefinito" : "\(AyuGramSettings.avatarCornerRadiusPercent)%", 11))
+-    entries.append(.disclosure(.appearance, "Larghezza chat iPad", "\(AyuGramSettings.chatWidthPercent)%", 12))
+-    entries.append(.disclosure(.appearance, "Importa font personalizzato (.ttf/.otf)", AyuGramSettings.customFontName(accountId: accountId) ?? "Nessuno", 13))
+-    entries.append(.footer(.appearance, "Raggio bolle e icona app si scelgono già in Impostazioni \u2192 Aspetto di Telegram. Alcune voci valgono per tutto il dispositivo e possono richiedere di riaprire la chat."))
+-
+-    entries.append(.header(.chat, "CHAT E MESSAGGI"))
+-    let chatRows: [AyuGramRow] = [
+-        AyuGramRow(setting: .showPeerIdInProfile, title: "Mostra ID peer nel profilo"),
+-        AyuGramRow(setting: .showMessageSeconds, title: "Secondi nell'orario dei messaggi"),
+-        AyuGramRow(setting: .showForwardCount, title: "Conteggio inoltri nei canali"),
+-        AyuGramRow(setting: .zalgoFilterEnabled, title: "Filtro Zalgo"),
+-        AyuGramRow(setting: .hideReactionsInPrivateChats, title: "Nascondi reazioni nelle chat private"),
+-        AyuGramRow(setting: .hideReactionsInGroups, title: "Nascondi reazioni nei gruppi"),
+-        AyuGramRow(setting: .hideReactionsInChannels, title: "Nascondi reazioni nei canali"),
+-        AyuGramRow(setting: .disableWelcomeSticker, title: "Disattiva sticker di benvenuto"),
+-        AyuGramRow(setting: .confirmStickerSend, title: "Conferma prima di inviare sticker"),
+-        AyuGramRow(setting: .confirmGifSend, title: "Conferma prima di inviare GIF"),
+-        AyuGramRow(setting: .confirmVoiceSend, title: "Conferma prima di inviare vocali/video rotondi"),
+-        AyuGramRow(setting: .hideQuickShare, title: "Nascondi condivisione rapida"),
+-        AyuGramRow(setting: .messageShotEnabled, title: "Message Shot nel menu messaggio"),
+-        AyuGramRow(setting: .contextMenuDetails, title: "Menu: dettagli messaggio"),
+-        AyuGramRow(setting: .contextMenuHideMessage, title: "Menu: nascondi messaggio"),
+-        AyuGramRow(setting: .contextMenuRepeatMessage, title: "Menu: ripeti messaggio"),
+-        AyuGramRow(setting: .contextMenuAddFilter, title: "Menu: aggiungi filtro"),
+-        AyuGramRow(setting: .contextMenuShadowBan, title: "Menu: nascondi autore (shadow ban)"),
+-        AyuGramRow(setting: .hideComposerAttachButton, title: "Nascondi pulsante allegati"),
+-        AyuGramRow(setting: .hideComposerEmojiButton, title: "Nascondi pulsante emoji"),
+-        AyuGramRow(setting: .hideComposerMicButton, title: "Nascondi pulsante microfono"),
+-        AyuGramRow(setting: .hideComposerCommandsButton, title: "Nascondi pulsante comandi bot"),
+-        AyuGramRow(setting: .hideComposerGiftButton, title: "Nascondi pulsante regalo"),
+-        AyuGramRow(setting: .hideComposerAIButton, title: "Nascondi pulsante editor AI"),
+-        AyuGramRow(setting: .hideComposerAutodeleteButton, title: "Nascondi pulsante auto-eliminazione"),
+-        AyuGramRow(setting: .contextMenuUserMessages, title: "Menu: messaggi di questo utente"),
+-        AyuGramRow(setting: .contextMenuReactionsPanel, title: "Menu: reazioni/visualizzazioni"),
+-        AyuGramRow(setting: .hideMenuReply, title: "Nascondi voce Rispondi"),
+-        AyuGramRow(setting: .hideMenuCopy, title: "Nascondi voce Copia"),
+-        AyuGramRow(setting: .hideMenuTranslate, title: "Nascondi voce Traduci"),
+-        AyuGramRow(setting: .hideMenuPin, title: "Nascondi voce Fissa"),
+-        AyuGramRow(setting: .hideMenuForward, title: "Nascondi voce Inoltra"),
+-        AyuGramRow(setting: .hideMenuReport, title: "Nascondi voce Segnala"),
+-        AyuGramRow(setting: .hideMenuSelect, title: "Nascondi voce Seleziona"),
+-        AyuGramRow(setting: .adminShortcuts, title: "Scorciatoie admin rapide"),
+-        AyuGramRow(setting: .messageInfoIcons, title: "Icone info messaggio"),
+-        AyuGramRow(setting: .disableAttachmentPopup, title: "Disattiva popup allegati"),
+-        AyuGramRow(setting: .disableEmojiPopup, title: "Disattiva popup emoji"),
+-        AyuGramRow(setting: .hideBotCommandsMenuButton, title: "Nascondi pulsante menu comandi/webapp bot"),
+-        AyuGramRow(setting: .onlyOwnEmojiStickers, title: "Solo emoji/sticker aggiunti da me"),
+-        AyuGramRow(setting: .gifLoop, title: "GIF in loop continuo")
+-    ]
+-    for row in chatRows {
+-        entries.append(.toggle(.chat, row, value(row.setting)))
+-    }
+-    entries.append(.disclosure(.chat, "Pulsante inferiore canale", ["Predefinito", "Muto/riattiva", "Discussione", "Nascosto"][min(3, max(0, AyuGramSettings.intValue(accountId: accountId, key: "channelBottomButtonMode", defaultValue: 0)))], 14))
+-    entries.append(.disclosure(.chat, "Tema Message Shot", ["Come app", "Chiaro", "Scuro"][min(2, max(0, AyuGramSettings.intValue(accountId: accountId, key: "messageShotTheme", defaultValue: 0)))], 15))
+-    let hiddenCount = AyuGramSettings.hiddenMessageKeys(accountPeerId: accountPeerId).count
+-    entries.append(.disclosure(.chat, "Mostra di nuovo i messaggi nascosti", hiddenCount == 0 ? "Nessuno" : "\(hiddenCount)", 2))
+-    entries.append(.footer(.chat, "Nascondi un messaggio dal suo menu contestuale; resta salvato e puoi farlo ricomparire da qui. Dettagli messaggio e cronologia sono nel menu contestuale."))
+-
+-    entries.append(.header(.other, "ALTRO"))
+-    let otherRows: [AyuGramRow] = [
+-        AyuGramRow(setting: .ayuForwardEnabled, title: "AyuForward (inoltro da chat ristrette)"),
+-        AyuGramRow(setting: .hideCopyRestrictions, title: "Rimuovi restrizioni copia/salvataggio"),
+-        AyuGramRow(setting: .hideSponsoredMessages, title: "Nascondi messaggi sponsorizzati"),
+-        AyuGramRow(setting: .disableStories, title: "Nascondi storie"),
+-        AyuGramRow(setting: .streamerMode, title: "Streamer mode"),
+-        AyuGramRow(setting: .translatorEnabled, title: "Traduttore messaggi/chat"),
+-        AyuGramRow(setting: .disableLinkWarning, title: "Disattiva avviso link nascosti"),
+-        AyuGramRow(setting: .hideUnreadBadges, title: "Nascondi badge non letti sull'icona"),
+-        AyuGramRow(setting: .localPremium, title: "Premium locale (solo interfaccia)"),
+-        AyuGramRow(setting: .liftScreenshotRestrictions, title: "Screenshot/salvataggio da chat ristrette"),
+-        AyuGramRow(setting: .gifSeekControls, title: "Controlli seek per le GIF"),
+-        AyuGramRow(setting: .filtersOutsideChats, title: "Filtri anche fuori dalle chat"),
+-        AyuGramRow(setting: .hideAllChatsFolder, title: "Nascondi cartella Tutte le chat"),
+-        AyuGramRow(setting: .hideInternalBadges, title: "Nascondi badge interni cartelle"),
+-        AyuGramRow(setting: .disableCrashReporting, title: "Disattiva segnalazione crash"),
+-        AyuGramRow(setting: .recentStickers100, title: "Sticker recenti fino a 100"),
+-        AyuGramRow(setting: .hideOthersPremium, title: "Nascondi stati Premium altrui"),
+-        AyuGramRow(setting: .webViewFullHeight, title: "Webview bot a tutto schermo"),
+-        AyuGramRow(setting: .webViewWide, title: "Webview bot più larga"),
+-        AyuGramRow(setting: .webViewAndroidSpoof, title: "Webview spoofata come Android"),
+-        AyuGramRow(setting: .autoOpenBotWebApp, title: "Apri automaticamente webapp bot"),
+-        AyuGramRow(setting: .reduceNetworkActivity, title: "Riduzione attività di rete"),
+-        AyuGramRow(setting: .hideTabBadges, title: "Nascondi badge schede"),
+-        AyuGramRow(setting: .hideChatRowBadges, title: "Nascondi badge righe chat"),
+-        AyuGramRow(setting: .hideSettingsPaymentRows, title: "Nascondi righe Premium/Stars/Business in Impostazioni"),
+-        AyuGramRow(setting: .hideSettingsSupportRows, title: "Nascondi righe Supporto/FAQ/Consigli in Impostazioni"),
+-        AyuGramRow(setting: .hideSettingsWalletRow, title: "Nascondi riga Denaro in Impostazioni")
+-    ]
+-    for row in otherRows {
+-        entries.append(.toggle(.other, row, value(row.setting)))
+     }
+-    entries.append(.disclosure(.other, "Toggle rapido Streamer mode", value(.streamerMode) ? "Attiva" : "Disattiva", 4))
+-    entries.append(.footer(.other, "Premium locale sblocca solo interfaccia e limiti lato client: il server Telegram continua ad applicare i limiti veri (emoji Premium, upload grandi, trascrizione, ecc.). Screenshot mai sbloccati in chat segrete, view-once o contenuti a pagamento. AyuGram iOS non ufficiale. Nessun server AyuGram, nessuna telemetria: le impostazioni restano sul dispositivo."))
++    if !anyMatch { entries.append(.empty(strings.t("search.empty"))) }
+     return entries
+ }
+ 
+ public func ayuGramSettingsController(context: AccountContext) -> ViewController {
+     let accountPeerId = context.account.peerId
+-    AyuGramSettings.registerOwnAccount(accountId: accountPeerId.toInt64())
+     let accountId = accountPeerId.toInt64()
++    AyuGramSettings.registerOwnAccount(accountId: accountId)
+     let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
+     var refreshCounter = 0
+-    func bump() {
+-        refreshCounter += 1
+-        refresh.set(refreshCounter)
+-    }
++    var query = ""
++    func bump() { refreshCounter += 1; refresh.set(refreshCounter) }
+     weak var weakController: ViewController?
+     let arguments = AyuGramSettingsArguments(update: { setting, value in
+         AyuGramSettings.setBool(accountId: accountId, setting: setting, value: value)
+-        if setting == .translatorEnabled {
+-            ayuGramApplyTranslatorSetting(context: context, enabled: value)
++        if setting == .translatorEnabled { ayuGramApplyTranslatorSetting(context: context, enabled: value) }
++        if setting == .streaksEnabled { AyuGramStreaks.setEnabled(accountPeerId: accountPeerId, enabled: value) }
++        if setting == .newYearCountdown || setting == .lunarNewYearCountdown || setting == .nowruzCountdown {
++            AyuGramCountdown.refresh(accountPeerId: accountPeerId)
+         }
+         if setting == .removeBubbleTails || setting == .monospaceMessageFont || setting == .customFontEnabled {
+             let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
+                 var current = current
+-                if setting == .removeBubbleTails {
+-                    current.chatBubbleSettings.hasTails = !value
+-                }
+-                if setting == .monospaceMessageFont {
+-                    current.chatBubbleSettings.monospaceMessageFont = value
+-                }
+-                if setting == .customFontEnabled {
+-                    current.chatBubbleSettings.customMessageFontName = value ? AyuGramSettings.customFontName(accountId: accountId) : nil
+-                }
++                if setting == .removeBubbleTails { current.chatBubbleSettings.hasTails = !value }
++                if setting == .monospaceMessageFont { current.chatBubbleSettings.monospaceMessageFont = value }
++                if setting == .customFontEnabled { current.chatBubbleSettings.customMessageFontName = value ? AyuGramSettings.customFontName(accountId: accountId) : nil }
+                 return current
+             }).startStandalone()
+         }
+         bump()
+-    }, openFilterEditor: {
+-        weakController?.push(ayuGramFilterEditorController(context: context, initialPattern: ""))
+-    }, deleteFilter: { index in
+-        var filters = AyuGramSettings.regexFilters(accountPeerId: accountPeerId)
+-        if filters.indices.contains(index) {
+-            filters.remove(at: index)
+-            AyuGramSettings.setRegexFilters(accountPeerId: accountPeerId, filters: filters)
+-        }
+-        bump()
+-    }, toggleFilter: { index, enabled in
+-        var filters = AyuGramSettings.regexFilters(accountPeerId: accountPeerId)
+-        if filters.indices.contains(index) {
+-            filters[index].enabled = enabled
+-            AyuGramSettings.setRegexFilters(accountPeerId: accountPeerId, filters: filters)
+-        }
+-        bump()
+-    }, clearShadowBan: {
+-        for peerId in AyuGramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId) {
+-            AyuGramSettings.setShadowBanned(accountPeerId: accountPeerId, peerId: PeerId(peerId), banned: false)
+-        }
+-        bump()
+-    }, clearHiddenMessages: {
+-        AyuGramSettings.clearHiddenMessages(accountPeerId: accountPeerId)
+-        bump()
+-    }, clearSavedHistory: {
+-        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+-        weakController?.present(textAlertController(context: context, title: nil, text: "Eliminare definitivamente tutta la cronologia salvata (messaggi eliminati conservati e versioni precedenti) di questo account? I messaggi eliminati conservati spariranno anche dalle chat.", actions: [
+-            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+-            TextAlertAction(type: .defaultDestructiveAction, title: presentationData.strings.Common_Delete, action: {
+-                let savedKeys = AyuGramHistoryStore.savedMessageKeys(accountPeerId: accountPeerId)
+-                let _ = context.account.postbox.transaction { transaction -> Void in
+-                    for key in savedKeys {
+-                        let parts = key.split(separator: ":")
+-                        guard parts.count == 3, let peerIdValue = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) else {
+-                            continue
+-                        }
+-                        let messageId = MessageId(peerId: PeerId(peerIdValue), namespace: namespace, id: id)
+-                        if let message = transaction.getMessage(messageId) {
+-                            if message.ayuGramHistoryAttribute?.deletedAt != nil {
+-                                transaction.deleteMessages([messageId], forEachMedia: nil)
+-                            } else if message.ayuGramHistoryAttribute != nil {
+-                                transaction.updateMessage(messageId) { current -> PostboxUpdateMessage in
+-                                    let attributes = current.attributes.filter { !($0 is AyuGramHistoryAttribute) }
+-                                    return .update(StoreMessage(updating: current, attributes: attributes, tags: current.tags))
+-                                }
+-                            }
+-                        }
+-                    }
+-                }.startStandalone()
+-                AyuGramHistoryStore.clearAll(accountPeerId: accountPeerId)
+-                bump()
+-            })
+-        ]), in: .window(.root))
+-    }, updateDeletedMark: { value in
+-        AyuGramSettings.setDeletedMarkText(accountId: accountId, value: value)
+-    }, updateEditedMark: { value in
+-        AyuGramSettings.setEditedMarkText(accountId: accountId, value: value)
+-    }, quickToggle: { setting in
+-        let current = AyuGramSettings.bool(accountId: accountId, setting: setting)
+-        AyuGramSettings.setBool(accountId: accountId, setting: setting, value: !current)
+-        bump()
+-    }, cycleValue: { index in
+-        // Tap cycles through preset values; no fake sliders.
++    }, searchUpdated: { value in query = value; bump() }, action: { index in
+         switch index {
+-        case 10:
+-            let values = [0, 4, 8, 12, 16, 20, 24]
+-            let current = AyuGramSettings.globalIntValue(key: "bubbleCornerRadius", defaultValue: 0)
+-            let next = values.first(where: { $0 > current }) ?? values[0]
+-            AyuGramSettings.setIntValue(accountId: accountId, key: "bubbleCornerRadius", value: next)
+-            let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
+-                var current = current
+-                if next > 0 {
+-                    current.chatBubbleSettings.mainRadius = Int32(next)
+-                    current.chatBubbleSettings.auxiliaryRadius = Int32(max(2, next / 2))
+-                } else {
+-                    // Back to Telegram defaults.
+-                    current.chatBubbleSettings.mainRadius = 16
+-                    current.chatBubbleSettings.auxiliaryRadius = 8
+-                }
+-                return current
+-            }).startStandalone()
+-        case 11:
+-            let values = [-1, 0, 25, 50, 75, 100]
+-            let current = AyuGramSettings.avatarCornerRadiusPercent
+-            let next = values.first(where: { $0 > current }) ?? values[0]
+-            AyuGramSettings.setIntValue(accountId: accountId, key: "avatarCornerRadiusPercent", value: next)
+-        case 12:
+-            let values = [50, 75, 100, 125, 150, 200]
+-            let current = AyuGramSettings.chatWidthPercent
+-            let next = values.first(where: { $0 > current }) ?? values[0]
+-            AyuGramSettings.setIntValue(accountId: accountId, key: "chatWidthPercent", value: next)
+-        case 13:
+-            ayuGramImportCustomFont(accountId: accountId, presenter: weakController, completion: {
+-                let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
+-                    var current = current
+-                    current.chatBubbleSettings.customMessageFontName = AyuGramSettings.customFontName(accountId: accountId)
+-                    return current
+-                }).startStandalone()
+-                bump()
+-            })
+-        case 14:
+-            let current = AyuGramSettings.intValue(accountId: accountId, key: "channelBottomButtonMode", defaultValue: 0)
+-            AyuGramSettings.setIntValue(accountId: accountId, key: "channelBottomButtonMode", value: (current + 1) % 4)
+-        case 15:
+-            let current = AyuGramSettings.intValue(accountId: accountId, key: "messageShotTheme", defaultValue: 0)
+-            AyuGramSettings.setIntValue(accountId: accountId, key: "messageShotTheme", value: (current + 1) % 3)
++        case 0:
++            weakController?.push(ayuGramFilterEditorController(context: context, initialPattern: ""))
++        case 1:
++            for peerId in AyuGramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId) { AyuGramSettings.setShadowBanned(accountPeerId: accountPeerId, peerId: PeerId(peerId), banned: false) }
++            bump()
++        case 2:
++            AyuGramSettings.clearHiddenMessages(accountPeerId: accountPeerId); bump()
++        case 3, 4:
++            let setting: AyuGramSetting = index == 3 ? .ghostModeEnabled : .streamerMode
++            AyuGramSettings.setBool(accountId: accountId, setting: setting, value: !AyuGramSettings.bool(accountId: accountId, setting: setting)); bump()
++        case 5:
++            ayuGramClearSavedHistory(context: context, accountPeerId: accountPeerId, presenter: weakController, completion: bump)
++        case 17:
++            weakController?.push(ayuGramStreaksController(context: context))
++        case 10...16:
++            ayuGramCycleValue(context: context, accountId: accountId, index: index, presenter: weakController, completion: bump)
+         default:
+-            break
++            if index >= 100 {
++                var filters = AyuGramSettings.regexFilters(accountPeerId: accountPeerId)
++                if filters.indices.contains(index - 100) { filters.remove(at: index - 100); AyuGramSettings.setRegexFilters(accountPeerId: accountPeerId, filters: filters) }
++                bump()
++            }
+         }
++    }, deleteFilter: { _ in }, toggleFilter: { index, enabled in
++        var filters = AyuGramSettings.regexFilters(accountPeerId: accountPeerId)
++        if filters.indices.contains(index) { filters[index].enabled = enabled; AyuGramSettings.setRegexFilters(accountPeerId: accountPeerId, filters: filters) }
+         bump()
++    }, updateMark: { value, isDeleted in
++        if isDeleted { AyuGramSettings.setDeletedMarkText(accountId: accountId, value: value) } else { AyuGramSettings.setEditedMarkText(accountId: accountId, value: value) }
+     })
+ 
+-    let signal = combineLatest(queue: .mainQueue(),
+-        context.sharedContext.presentationData,
+-        refresh.get()
+-    )
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
+     |> deliverOnMainQueue
+     |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+-        let updatedTheme = presentationData.theme.withModalBlocksBackground()
+-        presentationData = presentationData.withUpdated(theme: updatedTheme)
++        AyuGramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
++        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("AyuGram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ayuGramEntries(accountPeerId: accountPeerId), style: .blocks, animateChanges: true)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ayuGramEntries(accountPeerId: accountPeerId, strings: strings, query: query), style: .blocks, animateChanges: true)
+         return (controllerState, (listState, arguments))
+     }
+-
+     let controller = ItemListController(context: context, state: signal)
+     weakController = controller
+     return controller
+ }
+ 
+-/// AyuGram translator toggle mirrors Telegram's own translation settings
+-/// (Telegram server provider / Apple on-device where available). No new
+-/// third-party translation service is introduced.
++private func ayuGramClearSavedHistory(context: AccountContext, accountPeerId: PeerId, presenter: ViewController?, completion: @escaping () -> Void) {
++    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    presenter?.present(textAlertController(context: context, title: nil, text: strings.t("action.deleteAllHistory") + "?", actions: [
++        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
++        TextAlertAction(type: .defaultDestructiveAction, title: presentationData.strings.Common_Delete, action: {
++            let savedKeys = AyuGramHistoryStore.savedMessageKeys(accountPeerId: accountPeerId)
++            let _ = context.account.postbox.transaction { transaction -> Void in
++                for key in savedKeys {
++                    let parts = key.split(separator: ":")
++                    guard parts.count == 3, let peerIdValue = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) else { continue }
++                    let messageId = MessageId(peerId: PeerId(peerIdValue), namespace: namespace, id: id)
++                    if let message = transaction.getMessage(messageId) {
++                        if message.ayuGramHistoryAttribute?.deletedAt != nil {
++                            transaction.deleteMessages([messageId], forEachMedia: nil)
++                        } else if message.ayuGramHistoryAttribute != nil {
++                            transaction.updateMessage(messageId) { current -> PostboxUpdateMessage in
++                                return .update(StoreMessage(updating: current, attributes: current.attributes.filter { !($0 is AyuGramHistoryAttribute) }, tags: current.tags))
++                            }
++                        }
++                    }
++                }
++            }.startStandalone()
++            AyuGramHistoryStore.clearAll(accountPeerId: accountPeerId)
++            completion()
++        })
++    ]), in: .window(.root))
++}
++
++private func ayuGramCycleValue(context: AccountContext, accountId: Int64, index: Int, presenter: ViewController?, completion: @escaping () -> Void) {
++    switch index {
++    case 10:
++        let values = [0, 4, 8, 12, 16, 20, 24]
++        let current = AyuGramSettings.globalIntValue(key: "bubbleCornerRadius", defaultValue: 0)
++        let next = values.first(where: { $0 > current }) ?? values[0]
++        AyuGramSettings.setIntValue(accountId: accountId, key: "bubbleCornerRadius", value: next)
++        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
++            var current = current
++            current.chatBubbleSettings.mainRadius = Int32(next > 0 ? next : 16)
++            current.chatBubbleSettings.auxiliaryRadius = Int32(next > 0 ? max(2, next / 2) : 8)
++            return current
++        }).startStandalone()
++    case 11:
++        let values = [-1, 0, 25, 50, 75, 100]
++        let current = AyuGramSettings.avatarCornerRadiusPercent
++        AyuGramSettings.setIntValue(accountId: accountId, key: "avatarCornerRadiusPercent", value: values.first(where: { $0 > current }) ?? values[0])
++    case 12:
++        let values = [50, 75, 100, 125, 150, 200]
++        let current = AyuGramSettings.chatWidthPercent
++        AyuGramSettings.setIntValue(accountId: accountId, key: "chatWidthPercent", value: values.first(where: { $0 > current }) ?? values[0])
++    case 13:
++        ayuGramImportCustomFont(accountId: accountId, presenter: presenter, completion: {
++            let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
++                var current = current
++                current.chatBubbleSettings.customMessageFontName = AyuGramSettings.customFontName(accountId: accountId)
++                return current
++            }).startStandalone()
++            completion()
++        })
++        return
++    case 14:
++        let current = AyuGramSettings.intValue(accountId: accountId, key: "channelBottomButtonMode", defaultValue: 0)
++        AyuGramSettings.setIntValue(accountId: accountId, key: "channelBottomButtonMode", value: (current + 1) % 4)
++    case 15:
++        let current = AyuGramSettings.intValue(accountId: accountId, key: "messageShotTheme", defaultValue: 0)
++        AyuGramSettings.setIntValue(accountId: accountId, key: "messageShotTheme", value: (current + 1) % 3)
++    case 16:
++        let values = [30, 50, 70, 90]
++        let current = AyuGramSettings.intValue(accountId: accountId, key: "swipeThresholdPercent", defaultValue: 50)
++        AyuGramSettings.setIntValue(accountId: accountId, key: "swipeThresholdPercent", value: values.first(where: { $0 > current }) ?? values[0])
++    default:
++        break
++    }
++    completion()
++}
++
++/// AyuGram translator toggle mirrors Telegram's own translation settings.
+ func ayuGramApplyTranslatorSetting(context: AccountContext, enabled: Bool) {
+     let _ = updateTranslationSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
+         return current.withUpdatedShowTranslate(enabled).withUpdatedTranslateChats(enabled)
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+new file mode 100644
+index 00000000..fd58655e
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+@@ -0,0 +1,659 @@
++import Foundation
++
++/// AyuGram localization keyed to the language chosen in Telegram
++/// (`presentationData.strings.primaryComponent.languageCode`), not the
++/// iPhone language. Italian, English and Russian are complete; every
++/// other Telegram language falls back to English until translated.
++/// Add a language by adding one dictionary below with the same keys.
++public struct AyuGramStrings {
++    public let languageCode: String
++    public init(languageCode: String) { self.languageCode = languageCode.lowercased() }
++    public func t(_ key: String) -> String {
++        let base = String(languageCode.split(separator: "-").first ?? "en")
++        switch base {
++        case "it": return Self.it[key] ?? Self.en[key] ?? key
++        case "ru": return Self.ru[key] ?? Self.en[key] ?? key
++        default: return Self.en[key] ?? key
++        }
++    }
++    /// Search haystack: active language plus English keywords.
++    public func searchText(_ key: String) -> String {
++        return (t(key) + " " + (Self.en[key] ?? "") + " " + key).lowercased()
++    }
++    static let it: [String: String] = [
++        "menu.history": "Cronologia AyuGram",
++        "menu.details": "Dettagli messaggio (AyuGram)",
++        "menu.hide": "Nascondi messaggio (AyuGram)",
++        "menu.repeat": "Ripeti messaggio (AyuGram)",
++        "menu.userMessages": "Messaggi di questo utente (AyuGram)",
++        "menu.addFilter": "Aggiungi filtro AyuGram",
++        "menu.shadowBan": "Nascondi autore ovunque (AyuGram)",
++        "menu.unshadowBan": "Mostra di nuovo autore (AyuGram)",
++        "menu.reactions": "Reazioni",
++        "menu.views": "Visualizzazioni",
++        "menu.forwards": "Inoltri",
++        "history.deleteOne": "Elimina cronologia salvata di questo messaggio",
++        "history.deleteConfirm": "Eliminare definitivamente la cronologia salvata di questo messaggio?",
++        "history.empty": "Nessuna cronologia salvata per questo messaggio.",
++        "history.footer": "Tocca una versione per copiarla. Resta anche chiudendo l’app; eliminazione solo manuale.",
++        "history.noText": "(nessun testo)",
++        "confirm.sticker": "Inviare questo sticker?",
++        "confirm.gif": "Inviare questa GIF?",
++        "confirm.voice": "Inviare questo vocale/video rotondo?",
++        "confirm.sendButton": "Invia",
++        "adaptiveCoverColor": "Colore copertina adattivo",
++        "adminShortcuts": "Scorciatoie admin rapide",
++        "autoOpenBotWebApp": "Apri automaticamente webapp bot",
++        "ayuForwardEnabled": "AyuForward (inoltro da chat ristrette)",
++        "channelBackgroundClippingFix": "Correggi sfondo canale negli angoli profilo",
++        "confirmGifSend": "Conferma prima di inviare GIF",
++        "confirmStickerSend": "Conferma prima di inviare sticker",
++        "confirmVoiceSend": "Conferma prima di inviare vocali/video rotondi",
++        "contextMenuAddFilter": "Menu: aggiungi filtro",
++        "contextMenuDetails": "Menu: dettagli messaggio",
++        "contextMenuHideMessage": "Menu: nascondi messaggio",
++        "contextMenuReactionsPanel": "Menu: reazioni/visualizzazioni",
++        "contextMenuRepeatMessage": "Menu: ripeti messaggio",
++        "contextMenuShadowBan": "Menu: nascondi autore (shadow ban)",
++        "contextMenuUserMessages": "Menu: messaggi di questo utente",
++        "customFontEnabled": "Font personalizzato da file",
++        "disableAttachmentPopup": "Disattiva popup allegati",
++        "disableChatWallpapers": "Disattiva sfondi/temi delle chat",
++        "disableCrashReporting": "Disattiva segnalazione crash",
++        "disableEmojiPopup": "Disattiva popup emoji",
++        "disableLinkWarning": "Disattiva avviso link nascosti",
++        "disableStories": "Nascondi storie",
++        "disableWelcomeSticker": "Disattiva sticker di benvenuto",
++        "filtersEnabled": "Filtri regex attivi",
++        "filtersEnabledInChats": "Filtri anche fuori dai canali",
++        "filtersOutsideChats": "Filtri anche fuori dalle chat",
++        "ghostModeEnabled": "Ghost Mode",
++        "ghostSendOfflineAfterOnline": "Invia offline dopo essere stato online",
++        "ghostUseScheduledMessages": "Invia tramite messaggi programmati (12s)",
++        "gifLoop": "GIF in loop continuo",
++        "gifSeekControls": "Controlli seek per le GIF",
++        "giftsRearrangeGapFix": "Correggi spazi dopo riordino regali",
++        "giftsRegularVisualFix": "Mostra regali visivi normali non potenziati",
++        "hideAllChatsFolder": "Nascondi cartella Tutte le chat",
++        "hideBotCommandsMenuButton": "Nascondi pulsante menu comandi/webapp bot",
++        "hideCallsTab": "Nascondi scheda Chiamate",
++        "hideChatRowBadges": "Nascondi badge righe chat",
++        "hideComposeButton": "Nascondi pulsante nuovo messaggio",
++        "hideComposerAIButton": "Nascondi pulsante editor AI",
++        "hideComposerAttachButton": "Nascondi pulsante allegati",
++        "hideComposerAutodeleteButton": "Nascondi pulsante auto-eliminazione",
++        "hideComposerCommandsButton": "Nascondi pulsante comandi bot",
++        "hideComposerEmojiButton": "Nascondi pulsante emoji",
++        "hideComposerGiftButton": "Nascondi pulsante regalo",
++        "hideComposerMicButton": "Nascondi pulsante microfono",
++        "hideContactsTab": "Nascondi scheda Contatti",
++        "hideCopyRestrictions": "Rimuovi restrizioni copia/salvataggio",
++        "hideInternalBadges": "Nascondi badge interni cartelle",
++        "hideMenuCopy": "Nascondi voce Copia",
++        "hideMenuForward": "Nascondi voce Inoltra",
++        "hideMenuPin": "Nascondi voce Fissa",
++        "hideMenuReply": "Nascondi voce Rispondi",
++        "hideMenuReport": "Nascondi voce Segnala",
++        "hideMenuSelect": "Nascondi voce Seleziona",
++        "hideMenuTranslate": "Nascondi voce Traduci",
++        "hideMessagesFromBlockedUsers": "Non conservare da utenti bloccati",
++        "hideNewsTab": "Nascondi scheda Notizie",
++        "hideOthersPremium": "Nascondi stati Premium altrui",
++        "hideQuickShare": "Nascondi condivisione rapida",
++        "hideReactionsInChannels": "Nascondi reazioni nei canali",
++        "hideReactionsInGroups": "Nascondi reazioni nei gruppi",
++        "hideReactionsInPrivateChats": "Nascondi reazioni nelle chat private",
++        "hideSettingsPaymentRows": "Nascondi righe Premium/Stars/Business in Impostazioni",
++        "hideSettingsSupportRows": "Nascondi righe Supporto/FAQ/Consigli in Impostazioni",
++        "hideSettingsWalletRow": "Nascondi riga Denaro in Impostazioni",
++        "hideSimilarChannels": "Nascondi canali simili",
++        "hideSponsoredMessages": "Nascondi messaggi sponsorizzati",
++        "hideStoryRings": "Nascondi anelli storie sugli avatar",
++        "hideTabBadges": "Nascondi badge schede",
++        "hideUnreadBadges": "Nascondi badge non letti sull'icona",
++        "improvedLinkPreviews": "Anteprime link migliorate",
++        "liftScreenshotRestrictions": "Screenshot/salvataggio da chat ristrette",
++        "localPremium": "Premium locale (solo interfaccia)",
++        "localTranscriptionEnabled": "Trascrizione vocali sul dispositivo",
++        "lockGhostOptions": "Blocca opzioni Ghost (lock)",
++        "lunarNewYearCountdown": "Countdown Capodanno lunare",
++        "markReadAfterAction": "Segna letto dopo un'azione",
++        "materialSwitches": "Switch stile Material",
++        "messageInfoIcons": "Icone info messaggio",
++        "messageShotEnabled": "Message Shot nel menu messaggio",
++        "monospaceMessageFont": "Font monospace nei messaggi",
++        "newYearCountdown": "Countdown Capodanno (Dynamic Island)",
++        "newYearMode": "Modalità Capodanno",
++        "nowruzCountdown": "Countdown Nowruz",
++        "onlyOwnEmojiStickers": "Solo emoji/sticker aggiunti da me",
++        "preventAccidentalSwipes": "Previeni swipe accidentali",
++        "recentStickers100": "Sticker recenti fino a 100",
++        "reduceNetworkActivity": "Riduzione attività di rete",
++        "removeBubbleTails": "Rimuovi coda bolle messaggi",
++        "saveDeletedMessages": "Conserva messaggi eliminati",
++        "saveEditedHistory": "Cronologia versioni dei modificati",
++        "saveHistoryBlockedUsers": "Salva da utenti bloccati",
++        "saveHistoryChannels": "Salva da canali",
++        "saveHistoryForBots": "Salva da bot",
++        "saveHistoryGroups": "Salva da gruppi",
++        "saveHistoryOwnMessages": "Salva i miei messaggi",
++        "saveHistoryPrivateChats": "Salva da chat private",
++        "saveHistorySupergroups": "Salva da supergruppi",
++        "sendOnlinePackets": "Invia stato online",
++        "sendReadMessages": "Invia \"letto\" messaggi",
++        "sendReadStories": "Invia \"visto\" storie",
++        "sendSilentMessages": "Invio senza suono",
++        "sendTypingActivity": "Invia sta scrivendo / registrando",
++        "sendUploadProgress": "Invia progresso upload",
++        "showForwardCount": "Conteggio inoltri nei canali",
++        "showMessageSeconds": "Secondi nell'orario dei messaggi",
++        "showPeerIdInProfile": "Mostra ID peer nel profilo",
++        "signInCountryFlagEnabled": "Bandiera per scegliere il paese",
++        "signInQrEnabled": "Accesso con codice QR",
++        "signInSmoothTransitions": "Transizioni fluide di accesso",
++        "silentAlways": "Invio senza suono sempre",
++        "silentInGhostMode": "Invio senza suono in Ghost Mode",
++        "simpleQuotes": "Citazioni semplici senza colori",
++        "squareAvatars": "Avatar con angoli arrotondati",
++        "streakRestoreEnabled": "Ripristino streak entro mezzanotte",
++        "streaksEnabled": "Streak (serie giornaliere)",
++        "streamerMode": "Streamer mode",
++        "suggestGhostBeforeStory": "Suggerisci Ghost prima di una storia",
++        "translatorEnabled": "Traduttore messaggi/chat",
++        "translucentDeletedMessages": "Eliminati semi-trasparenti",
++        "unlockPremiumAppIcons": "Sblocca icone app Premium",
++        "useGlobalGhostMode": "Ghost Mode globale (tutti gli account)",
++        "webViewAndroidSpoof": "Webview spoofata come Android",
++        "webViewFullHeight": "Webview bot a tutto schermo",
++        "webViewWide": "Webview bot più larga",
++        "zalgoFilterEnabled": "Filtro Zalgo",
++        "category.ghost": "Ghost Mode",
++        "category.history": "Cronologia",
++        "category.forward": "Inoltro e restrizioni",
++        "category.appearance": "Aspetto",
++        "category.chat": "Chat e messaggi",
++        "category.composer": "Barra di scrittura e menu",
++        "category.media": "Media",
++        "category.system": "Notifiche e sistema",
++        "category.premium": "Premium",
++        "category.translator": "Traduttore",
++        "category.streamer": "Streamer mode",
++        "category.extra": "Extra",
++        "category.data": "Dati e cache",
++        "search.placeholder": "Cerca una funzione",
++        "search.empty": "Nessuna funzione trovata",
++        "mark.deleted": "eliminato",
++        "mark.edited": "modificato",
++        "mark.deletedTitle": "Marchio eliminati",
++        "mark.editedTitle": "Marchio modificati",
++        "action.quickGhost": "Toggle rapido Ghost Mode",
++        "action.quickStreamer": "Toggle rapido Streamer mode",
++        "action.on": "Attiva",
++        "action.off": "Disattiva",
++        "action.empty": "Vuoto",
++        "action.none": "Nessuno",
++        "action.default": "Predefinito",
++        "action.deleteAllHistory": "Elimina tutta la cronologia salvata",
++        "action.newFilter": "Nuovo filtro regex",
++        "action.deleteFilter": "Elimina filtro",
++        "action.clearShadowBan": "Svuota shadow ban locale",
++        "action.restoreHidden": "Mostra di nuovo i messaggi nascosti",
++        "action.bubbleRadius": "Raggio bolle messaggi",
++        "action.avatarRadius": "Raggio angoli avatar",
++        "action.chatWidth": "Larghezza chat iPad",
++        "action.importFont": "Importa font personalizzato (.ttf/.otf)",
++        "action.channelButton": "Pulsante inferiore canale",
++        "action.messageShotTheme": "Tema Message Shot",
++        "action.swipeThreshold": "Soglia swipe chat",
++        "action.streaks": "Streak: chi messaggiare oggi",
++        "channel.default": "Predefinito",
++        "channel.mute": "Muto/riattiva",
++        "channel.discussion": "Discussione",
++        "channel.hidden": "Nascosto",
++        "theme.app": "Come app",
++        "theme.light": "Chiaro",
++        "theme.dark": "Scuro",
++        "footer.ghost": "Con Ghost Mode attiva, gli invii disattivati qui sopra non vengono mandati a Telegram.",
++        "footer.history": "Se una categoria è disattivata, eliminati/modificati di quella categoria non vengono salvati in cache, store o marker e si comportano come Telegram normale. Disattivare non cancella già salvati: eliminazione solo manuale. I salvati restano anche chiudendo l’app, senza cancellazione automatica.",
++        "footer.forward": "Secret, view-once e contenuti a pagamento restano esclusi/bloccati.",
++        "footer.appearance": "Alcune voci valgono per tutto il dispositivo e possono richiedere di riaprire la chat.",
++        "footer.chat": "Filtri e shadow ban nascondono solo la vista locale.",
++        "footer.system": "La riduzione rete limita solo l’avvio degli auto-download: download manuali e streaming non vengono mai bloccati o riavviati.",
++        "footer.premium": "Premium locale sblocca solo interfaccia e limiti lato client; il server applica i limiti veri.",
++        "footer.translator": "Usa traduzione Telegram/Apple esistente; nessun nuovo servizio terzo.",
++        "footer.streamer": "Push/lockscreen senza relay restano un limite iOS.",
++        "footer.extra": "Countdown Dynamic Island e widget richiedono estensioni: vedi limiti in FEATURES. Trascrizione solo sul dispositivo quando il modello lingua è disponibile.",
++        "footer.data": "Nessun server AyuGram, nessuna telemetria: impostazioni e cronologia restano sul dispositivo. Lo storage cronologia cresce finché non elimini manualmente.",
++        "history.title": "Cronologia AyuGram",
++        "history.deleted": "Messaggio eliminato",
++        "history.previous": "Versione precedente",
++        "history.copy": "Copia",
++        "history.deleteSaved": "Elimina cronologia salvata",
++        "confirm.send": "Inviare?",
++        "confirm.cancel": "Annulla",
++    ]
++    static let en: [String: String] = [
++        "menu.history": "AyuGram History",
++        "menu.details": "Message details (AyuGram)",
++        "menu.hide": "Hide message (AyuGram)",
++        "menu.repeat": "Repeat message (AyuGram)",
++        "menu.userMessages": "Messages from this user (AyuGram)",
++        "menu.addFilter": "Add AyuGram filter",
++        "menu.shadowBan": "Hide author everywhere (AyuGram)",
++        "menu.unshadowBan": "Show author again (AyuGram)",
++        "menu.reactions": "Reactions",
++        "menu.views": "Views",
++        "menu.forwards": "Forwards",
++        "history.deleteOne": "Delete saved history for this message",
++        "history.deleteConfirm": "Permanently delete saved history for this message?",
++        "history.empty": "No saved history for this message.",
++        "history.footer": "Tap a version to copy it. It survives app close; deletion is manual only.",
++        "history.noText": "(no text)",
++        "confirm.sticker": "Send this sticker?",
++        "confirm.gif": "Send this GIF?",
++        "confirm.voice": "Send this voice/round video?",
++        "confirm.sendButton": "Send",
++        "adaptiveCoverColor": "Adaptive cover color",
++        "adminShortcuts": "Quick admin shortcuts",
++        "autoOpenBotWebApp": "Auto-open bot web apps",
++        "ayuForwardEnabled": "AyuForward (forward from restricted chats)",
++        "channelBackgroundClippingFix": "Fix channel background profile corners",
++        "confirmGifSend": "Confirm before sending GIFs",
++        "confirmStickerSend": "Confirm before sending stickers",
++        "confirmVoiceSend": "Confirm before sending voice/round video",
++        "contextMenuAddFilter": "Menu: add filter",
++        "contextMenuDetails": "Menu: message details",
++        "contextMenuHideMessage": "Menu: hide message",
++        "contextMenuReactionsPanel": "Menu: reactions/views",
++        "contextMenuRepeatMessage": "Menu: repeat message",
++        "contextMenuShadowBan": "Menu: hide author (shadow ban)",
++        "contextMenuUserMessages": "Menu: messages from this user",
++        "customFontEnabled": "Custom font from file",
++        "disableAttachmentPopup": "Disable attachment popup",
++        "disableChatWallpapers": "Disable chat wallpapers/themes",
++        "disableCrashReporting": "Disable crash reporting",
++        "disableEmojiPopup": "Disable emoji popup",
++        "disableLinkWarning": "Disable hidden-link warning",
++        "disableStories": "Hide stories",
++        "disableWelcomeSticker": "Disable welcome sticker",
++        "filtersEnabled": "Regex filters enabled",
++        "filtersEnabledInChats": "Filters outside channels too",
++        "filtersOutsideChats": "Filters outside chats too",
++        "ghostModeEnabled": "Ghost Mode",
++        "ghostSendOfflineAfterOnline": "Send offline after being online",
++        "ghostUseScheduledMessages": "Send via scheduled messages (12s)",
++        "gifLoop": "Loop GIFs continuously",
++        "gifSeekControls": "GIF seek controls",
++        "giftsRearrangeGapFix": "Fix gaps after rearranging gifts",
++        "giftsRegularVisualFix": "Show regular visual gifts before upgrade",
++        "hideAllChatsFolder": "Hide All Chats folder",
++        "hideBotCommandsMenuButton": "Hide bot commands/web app menu button",
++        "hideCallsTab": "Hide Calls tab",
++        "hideChatRowBadges": "Hide chat row badges",
++        "hideComposeButton": "Hide new message button",
++        "hideComposerAIButton": "Hide AI editor button",
++        "hideComposerAttachButton": "Hide attach button",
++        "hideComposerAutodeleteButton": "Hide auto-delete button",
++        "hideComposerCommandsButton": "Hide bot commands button",
++        "hideComposerEmojiButton": "Hide emoji button",
++        "hideComposerGiftButton": "Hide gift button",
++        "hideComposerMicButton": "Hide microphone button",
++        "hideContactsTab": "Hide Contacts tab",
++        "hideCopyRestrictions": "Remove copy/save restrictions",
++        "hideInternalBadges": "Hide internal folder badges",
++        "hideMenuCopy": "Hide Copy item",
++        "hideMenuForward": "Hide Forward item",
++        "hideMenuPin": "Hide Pin item",
++        "hideMenuReply": "Hide Reply item",
++        "hideMenuReport": "Hide Report item",
++        "hideMenuSelect": "Hide Select item",
++        "hideMenuTranslate": "Hide Translate item",
++        "hideMessagesFromBlockedUsers": "Do not keep from blocked users",
++        "hideNewsTab": "Hide News tab",
++        "hideOthersPremium": "Hide other users’ Premium status",
++        "hideQuickShare": "Hide quick share",
++        "hideReactionsInChannels": "Hide reactions in channels",
++        "hideReactionsInGroups": "Hide reactions in groups",
++        "hideReactionsInPrivateChats": "Hide reactions in private chats",
++        "hideSettingsPaymentRows": "Hide Premium/Stars/Business rows in Settings",
++        "hideSettingsSupportRows": "Hide Support/FAQ/Tips rows in Settings",
++        "hideSettingsWalletRow": "Hide Money row in Settings",
++        "hideSimilarChannels": "Hide similar channels",
++        "hideSponsoredMessages": "Hide sponsored messages",
++        "hideStoryRings": "Hide story rings on avatars",
++        "hideTabBadges": "Hide tab badges",
++        "hideUnreadBadges": "Hide unread badge on app icon",
++        "improvedLinkPreviews": "Improved link previews",
++        "liftScreenshotRestrictions": "Screenshots/saving from restricted chats",
++        "localPremium": "Local Premium (interface only)",
++        "localTranscriptionEnabled": "On-device voice transcription",
++        "lockGhostOptions": "Lock Ghost options",
++        "lunarNewYearCountdown": "Lunar New Year countdown",
++        "markReadAfterAction": "Mark read after an action",
++        "materialSwitches": "Material-style switches",
++        "messageInfoIcons": "Message info icons",
++        "messageShotEnabled": "Message Shot in message menu",
++        "monospaceMessageFont": "Monospace message font",
++        "newYearCountdown": "New Year countdown (Dynamic Island)",
++        "newYearMode": "New Year mode",
++        "nowruzCountdown": "Nowruz countdown",
++        "onlyOwnEmojiStickers": "Only emoji/stickers added by me",
++        "preventAccidentalSwipes": "Prevent accidental swipes",
++        "recentStickers100": "Recent stickers up to 100",
++        "reduceNetworkActivity": "Reduce network activity",
++        "removeBubbleTails": "Remove message bubble tails",
++        "saveDeletedMessages": "Keep deleted messages",
++        "saveEditedHistory": "Edited message version history",
++        "saveHistoryBlockedUsers": "Save from blocked users",
++        "saveHistoryChannels": "Save from channels",
++        "saveHistoryForBots": "Save from bots",
++        "saveHistoryGroups": "Save from groups",
++        "saveHistoryOwnMessages": "Save my own messages",
++        "saveHistoryPrivateChats": "Save from private chats",
++        "saveHistorySupergroups": "Save from supergroups",
++        "sendOnlinePackets": "Send online status",
++        "sendReadMessages": "Send message read receipts",
++        "sendReadStories": "Send story seen receipts",
++        "sendSilentMessages": "Silent sending",
++        "sendTypingActivity": "Send typing / recording activity",
++        "sendUploadProgress": "Send upload progress",
++        "showForwardCount": "Forward count in channels",
++        "showMessageSeconds": "Seconds in message timestamps",
++        "showPeerIdInProfile": "Show peer ID in profile",
++        "signInCountryFlagEnabled": "Flag to choose country",
++        "signInQrEnabled": "Sign in with QR code",
++        "signInSmoothTransitions": "Smooth sign-in transitions",
++        "silentAlways": "Always send silently",
++        "silentInGhostMode": "Silent sending in Ghost Mode",
++        "simpleQuotes": "Simple quotes without colors",
++        "squareAvatars": "Avatars with rounded corners",
++        "streakRestoreEnabled": "Restore streak until midnight",
++        "streaksEnabled": "Streaks",
++        "streamerMode": "Streamer mode",
++        "suggestGhostBeforeStory": "Suggest Ghost before a story",
++        "translatorEnabled": "Message/chat translator",
++        "translucentDeletedMessages": "Translucent deleted messages",
++        "unlockPremiumAppIcons": "Unlock Premium app icons",
++        "useGlobalGhostMode": "Global Ghost Mode (all accounts)",
++        "webViewAndroidSpoof": "Spoof web view as Android",
++        "webViewFullHeight": "Bot web view full screen",
++        "webViewWide": "Wider bot web view",
++        "zalgoFilterEnabled": "Zalgo filter",
++        "category.ghost": "Ghost Mode",
++        "category.history": "History",
++        "category.forward": "Forward & restrictions",
++        "category.appearance": "Appearance",
++        "category.chat": "Chats & messages",
++        "category.composer": "Composer & menus",
++        "category.media": "Media",
++        "category.system": "Notifications & system",
++        "category.premium": "Premium",
++        "category.translator": "Translator",
++        "category.streamer": "Streamer mode",
++        "category.extra": "Extras",
++        "category.data": "Data & cache",
++        "search.placeholder": "Search a feature",
++        "search.empty": "No features found",
++        "mark.deleted": "deleted",
++        "mark.edited": "edited",
++        "mark.deletedTitle": "Deleted mark",
++        "mark.editedTitle": "Edited mark",
++        "action.quickGhost": "Quick Ghost Mode toggle",
++        "action.quickStreamer": "Quick Streamer mode toggle",
++        "action.on": "On",
++        "action.off": "Off",
++        "action.empty": "Empty",
++        "action.none": "None",
++        "action.default": "Default",
++        "action.deleteAllHistory": "Delete all saved history",
++        "action.newFilter": "New regex filter",
++        "action.deleteFilter": "Delete filter",
++        "action.clearShadowBan": "Clear local shadow ban",
++        "action.restoreHidden": "Show hidden messages again",
++        "action.bubbleRadius": "Message bubble radius",
++        "action.avatarRadius": "Avatar corner radius",
++        "action.chatWidth": "iPad chat width",
++        "action.importFont": "Import custom font (.ttf/.otf)",
++        "action.channelButton": "Channel bottom button",
++        "action.messageShotTheme": "Message Shot theme",
++        "action.swipeThreshold": "Chat swipe threshold",
++        "action.streaks": "Streaks: who to message today",
++        "channel.default": "Default",
++        "channel.mute": "Mute/unmute",
++        "channel.discussion": "Discussion",
++        "channel.hidden": "Hidden",
++        "theme.app": "Follow app",
++        "theme.light": "Light",
++        "theme.dark": "Dark",
++        "footer.ghost": "With Ghost Mode on, disabled sends above are not sent to Telegram.",
++        "footer.history": "If a category is off, deleted/edited messages in it are not saved to cache, store or markers and behave like stock Telegram. Turning it off does not erase already-saved history: deletion is manual only. Saved history survives app close, with no automatic deletion.",
++        "footer.forward": "Secret, view-once and paid content stay excluded/blocked.",
++        "footer.appearance": "Some items apply device-wide and may require reopening the chat.",
++        "footer.chat": "Filters and shadow ban only hide the local view.",
++        "footer.system": "Network reduction only limits starting auto-downloads: manual downloads and streaming are never blocked or restarted.",
++        "footer.premium": "Local Premium only unlocks interface/client limits; the server still applies real limits.",
++        "footer.translator": "Uses existing Telegram/Apple translation; no new third-party service.",
++        "footer.streamer": "Push/lock screen without a relay remains an iOS limit.",
++        "footer.extra": "Dynamic Island countdown and widgets need extensions: see limits in FEATURES. Transcription is on-device only when the language model is available.",
++        "footer.data": "No AyuGram server, no telemetry: settings and history stay on device. History storage grows until you delete manually.",
++        "history.title": "AyuGram History",
++        "history.deleted": "Deleted message",
++        "history.previous": "Previous version",
++        "history.copy": "Copy",
++        "history.deleteSaved": "Delete saved history",
++        "confirm.send": "Send?",
++        "confirm.cancel": "Cancel",
++    ]
++    static let ru: [String: String] = [
++        "menu.history": "История AyuGram",
++        "menu.details": "Сведения о сообщении (AyuGram)",
++        "menu.hide": "Скрыть сообщение (AyuGram)",
++        "menu.repeat": "Повторить сообщение (AyuGram)",
++        "menu.userMessages": "Сообщения этого пользователя (AyuGram)",
++        "menu.addFilter": "Добавить фильтр AyuGram",
++        "menu.shadowBan": "Скрыть автора везде (AyuGram)",
++        "menu.unshadowBan": "Снова показать автора (AyuGram)",
++        "menu.reactions": "Реакции",
++        "menu.views": "Просмотры",
++        "menu.forwards": "Пересылки",
++        "history.deleteOne": "Удалить сохранённую историю этого сообщения",
++        "history.deleteConfirm": "Навсегда удалить сохранённую историю этого сообщения?",
++        "history.empty": "Нет сохранённой истории для этого сообщения.",
++        "history.footer": "Нажмите версию, чтобы скопировать. Остаётся после закрытия приложения; удаление только вручную.",
++        "history.noText": "(нет текста)",
++        "confirm.sticker": "Отправить этот стикер?",
++        "confirm.gif": "Отправить эту GIF?",
++        "confirm.voice": "Отправить это голосовое/видеосообщение?",
++        "confirm.sendButton": "Отправить",
++        "adaptiveCoverColor": "Адаптивный цвет обложки",
++        "adminShortcuts": "Быстрые ярлыки администратора",
++        "autoOpenBotWebApp": "Автооткрытие веб-приложений ботов",
++        "ayuForwardEnabled": "AyuForward (пересылка из ограниченных чатов)",
++        "channelBackgroundClippingFix": "Исправить углы фона канала в профиле",
++        "confirmGifSend": "Подтверждать отправку GIF",
++        "confirmStickerSend": "Подтверждать отправку стикеров",
++        "confirmVoiceSend": "Подтверждать голосовые/видеосообщения",
++        "contextMenuAddFilter": "Меню: добавить фильтр",
++        "contextMenuDetails": "Меню: сведения о сообщении",
++        "contextMenuHideMessage": "Меню: скрыть сообщение",
++        "contextMenuReactionsPanel": "Меню: реакции/просмотры",
++        "contextMenuRepeatMessage": "Меню: повторить сообщение",
++        "contextMenuShadowBan": "Меню: скрыть автора (shadow ban)",
++        "contextMenuUserMessages": "Меню: сообщения этого пользователя",
++        "customFontEnabled": "Пользовательский шрифт из файла",
++        "disableAttachmentPopup": "Отключить всплывающие вложения",
++        "disableChatWallpapers": "Отключить фоны/темы чатов",
++        "disableCrashReporting": "Отключить отчёты о сбоях",
++        "disableEmojiPopup": "Отключить всплывающие эмодзи",
++        "disableLinkWarning": "Отключить предупреждение о скрытых ссылках",
++        "disableStories": "Скрывать истории",
++        "disableWelcomeSticker": "Отключить приветственный стикер",
++        "filtersEnabled": "Regex-фильтры включены",
++        "filtersEnabledInChats": "Фильтры и вне каналов",
++        "filtersOutsideChats": "Фильтры и вне чатов",
++        "ghostModeEnabled": "Режим призрака",
++        "ghostSendOfflineAfterOnline": "Уходить в офлайн после онлайна",
++        "ghostUseScheduledMessages": "Отправлять отложенными сообщениями (12 с)",
++        "gifLoop": "Зацикливать GIF",
++        "gifSeekControls": "Управление перемоткой GIF",
++        "giftsRearrangeGapFix": "Исправить пробелы после перестановки подарков",
++        "giftsRegularVisualFix": "Показывать обычные визуальные подарки до улучшения",
++        "hideAllChatsFolder": "Скрыть папку «Все чаты»",
++        "hideBotCommandsMenuButton": "Скрыть кнопку команд/веб-приложения бота",
++        "hideCallsTab": "Скрыть вкладку «Звонки»",
++        "hideChatRowBadges": "Скрыть бейджи строк чатов",
++        "hideComposeButton": "Скрыть кнопку нового сообщения",
++        "hideComposerAIButton": "Скрыть кнопку ИИ-редактора",
++        "hideComposerAttachButton": "Скрыть кнопку вложений",
++        "hideComposerAutodeleteButton": "Скрыть кнопку автоудаления",
++        "hideComposerCommandsButton": "Скрыть кнопку команд бота",
++        "hideComposerEmojiButton": "Скрыть кнопку эмодзи",
++        "hideComposerGiftButton": "Скрыть кнопку подарка",
++        "hideComposerMicButton": "Скрыть кнопку микрофона",
++        "hideContactsTab": "Скрыть вкладку «Контакты»",
++        "hideCopyRestrictions": "Снять ограничения копирования/сохранения",
++        "hideInternalBadges": "Скрыть внутренние бейджи папок",
++        "hideMenuCopy": "Скрыть пункт «Копировать»",
++        "hideMenuForward": "Скрыть пункт «Переслать»",
++        "hideMenuPin": "Скрыть пункт «Закрепить»",
++        "hideMenuReply": "Скрыть пункт «Ответить»",
++        "hideMenuReport": "Скрыть пункт «Пожаловаться»",
++        "hideMenuSelect": "Скрыть пункт «Выбрать»",
++        "hideMenuTranslate": "Скрыть пункт «Перевести»",
++        "hideMessagesFromBlockedUsers": "Не сохранять от заблокированных",
++        "hideNewsTab": "Скрыть вкладку «Новости»",
++        "hideOthersPremium": "Скрывать Premium-статус других",
++        "hideQuickShare": "Скрыть быструю отправку",
++        "hideReactionsInChannels": "Скрывать реакции в каналах",
++        "hideReactionsInGroups": "Скрывать реакции в группах",
++        "hideReactionsInPrivateChats": "Скрывать реакции в личных чатах",
++        "hideSettingsPaymentRows": "Скрыть строки Premium/Stars/Business",
++        "hideSettingsSupportRows": "Скрыть строки поддержки/FAQ/советов",
++        "hideSettingsWalletRow": "Скрыть строку «Деньги»",
++        "hideSimilarChannels": "Скрывать похожие каналы",
++        "hideSponsoredMessages": "Скрывать спонсорские сообщения",
++        "hideStoryRings": "Скрывать кольца историй на аватарах",
++        "hideTabBadges": "Скрыть бейджи вкладок",
++        "hideUnreadBadges": "Скрыть бейдж непрочитанных на иконке",
++        "improvedLinkPreviews": "Улучшенные превью ссылок",
++        "liftScreenshotRestrictions": "Скриншоты/сохранение из ограниченных чатов",
++        "localPremium": "Локальный Premium (только интерфейс)",
++        "localTranscriptionEnabled": "Расшифровка голосовых на устройстве",
++        "lockGhostOptions": "Заблокировать настройки призрака",
++        "lunarNewYearCountdown": "Обратный отсчёт лунного Нового года",
++        "markReadAfterAction": "Отмечать прочитанным после действия",
++        "materialSwitches": "Переключатели в стиле Material",
++        "messageInfoIcons": "Иконки информации о сообщении",
++        "messageShotEnabled": "Message Shot в меню сообщения",
++        "monospaceMessageFont": "Моноширинный шрифт сообщений",
++        "newYearCountdown": "Обратный отсчёт Нового года (Dynamic Island)",
++        "newYearMode": "Новогодний режим",
++        "nowruzCountdown": "Обратный отсчёт Навруза",
++        "onlyOwnEmojiStickers": "Только мои эмодзи/стикеры",
++        "preventAccidentalSwipes": "Предотвращать случайные свайпы",
++        "recentStickers100": "Недавние стикеры до 100",
++        "reduceNetworkActivity": "Снизить сетевую активность",
++        "removeBubbleTails": "Убрать хвостики пузырей сообщений",
++        "saveDeletedMessages": "Сохранять удалённые сообщения",
++        "saveEditedHistory": "История версий изменённых сообщений",
++        "saveHistoryBlockedUsers": "Сохранять от заблокированных пользователей",
++        "saveHistoryChannels": "Сохранять из каналов",
++        "saveHistoryForBots": "Сохранять от ботов",
++        "saveHistoryGroups": "Сохранять из групп",
++        "saveHistoryOwnMessages": "Сохранять мои сообщения",
++        "saveHistoryPrivateChats": "Сохранять из личных чатов",
++        "saveHistorySupergroups": "Сохранять из супергрупп",
++        "sendOnlinePackets": "Отправлять статус «в сети»",
++        "sendReadMessages": "Отправлять отметку о прочтении",
++        "sendReadStories": "Отправлять просмотр историй",
++        "sendSilentMessages": "Беззвучная отправка",
++        "sendTypingActivity": "Отправлять «печатает / записывает»",
++        "sendUploadProgress": "Отправлять прогресс загрузки",
++        "showForwardCount": "Число пересылок в каналах",
++        "showMessageSeconds": "Секунды во времени сообщений",
++        "showPeerIdInProfile": "Показывать ID в профиле",
++        "signInCountryFlagEnabled": "Флаг для выбора страны",
++        "signInQrEnabled": "Вход по QR-коду",
++        "signInSmoothTransitions": "Плавные переходы при входе",
++        "silentAlways": "Всегда отправлять без звука",
++        "silentInGhostMode": "Беззвучная отправка в режиме призрака",
++        "simpleQuotes": "Простые цитаты без цветов",
++        "squareAvatars": "Аватары со скруглёнными углами",
++        "streakRestoreEnabled": "Восстановление серии до полуночи",
++        "streaksEnabled": "Серии (стрики)",
++        "streamerMode": "Режим стримера",
++        "suggestGhostBeforeStory": "Предлагать режим призрака перед историей",
++        "translatorEnabled": "Переводчик сообщений/чатов",
++        "translucentDeletedMessages": "Полупрозрачные удалённые сообщения",
++        "unlockPremiumAppIcons": "Разблокировать Premium-иконки",
++        "useGlobalGhostMode": "Глобальный режим призрака (все аккаунты)",
++        "webViewAndroidSpoof": "Маскировать веб-приложение под Android",
++        "webViewFullHeight": "Веб-приложение бота на весь экран",
++        "webViewWide": "Широкое веб-приложение бота",
++        "zalgoFilterEnabled": "Фильтр Zalgo",
++        "category.ghost": "Режим призрака",
++        "category.history": "История",
++        "category.forward": "Пересылка и ограничения",
++        "category.appearance": "Внешний вид",
++        "category.chat": "Чаты и сообщения",
++        "category.composer": "Поле ввода и меню",
++        "category.media": "Медиа",
++        "category.system": "Уведомления и система",
++        "category.premium": "Premium",
++        "category.translator": "Переводчик",
++        "category.streamer": "Режим стримера",
++        "category.extra": "Дополнительно",
++        "category.data": "Данные и кэш",
++        "search.placeholder": "Найти функцию",
++        "search.empty": "Функции не найдены",
++        "mark.deleted": "удалено",
++        "mark.edited": "изменено",
++        "mark.deletedTitle": "Метка удалённых",
++        "mark.editedTitle": "Метка изменённых",
++        "action.quickGhost": "Быстрый переключатель режима призрака",
++        "action.quickStreamer": "Быстрый переключатель режима стримера",
++        "action.on": "Вкл.",
++        "action.off": "Выкл.",
++        "action.empty": "Пусто",
++        "action.none": "Нет",
++        "action.default": "По умолчанию",
++        "action.deleteAllHistory": "Удалить всю сохранённую историю",
++        "action.newFilter": "Новый regex-фильтр",
++        "action.deleteFilter": "Удалить фильтр",
++        "action.clearShadowBan": "Очистить локальный shadow ban",
++        "action.restoreHidden": "Снова показать скрытые сообщения",
++        "action.bubbleRadius": "Радиус пузырей сообщений",
++        "action.avatarRadius": "Радиус углов аватара",
++        "action.chatWidth": "Ширина чата на iPad",
++        "action.importFont": "Импорт шрифта (.ttf/.otf)",
++        "action.channelButton": "Нижняя кнопка канала",
++        "action.messageShotTheme": "Тема Message Shot",
++        "action.swipeThreshold": "Порог свайпа чата",
++        "action.streaks": "Серии: кому написать сегодня",
++        "channel.default": "По умолчанию",
++        "channel.mute": "Без звука/со звуком",
++        "channel.discussion": "Обсуждение",
++        "channel.hidden": "Скрыта",
++        "theme.app": "Как в приложении",
++        "theme.light": "Светлая",
++        "theme.dark": "Тёмная",
++        "footer.ghost": "В режиме призрака отключённые отправки выше не передаются Telegram.",
++        "footer.history": "Если категория выключена, удалённые/изменённые сообщения из неё не сохраняются в кэш, хранилище или метки и ведут себя как в обычном Telegram. Отключение не стирает уже сохранённое: удаление только вручную. Сохранённое остаётся после закрытия приложения, без автоудаления.",
++        "footer.forward": "Секретные, одноразовые и платные материалы остаются исключены/заблокированы.",
++        "footer.appearance": "Некоторые пункты действуют на всё устройство и могут потребовать переоткрытия чата.",
++        "footer.chat": "Фильтры и shadow ban скрывают только локальный вид.",
++        "footer.system": "Снижение сети ограничивает только старт автозагрузок: ручные загрузки и стриминг никогда не блокируются и не перезапускаются.",
++        "footer.premium": "Локальный Premium открывает только интерфейс/клиентские лимиты; сервер применяет настоящие лимиты.",
++        "footer.translator": "Используется существующий перевод Telegram/Apple; без новых сторонних сервисов.",
++        "footer.streamer": "Push/экран блокировки без релея остаются ограничением iOS.",
++        "footer.extra": "Обратный отсчёт Dynamic Island и виджеты требуют расширений: см. ограничения в FEATURES. Расшифровка только на устройстве при доступной языковой модели.",
++        "footer.data": "Без сервера AyuGram и телеметрии: настройки и история остаются на устройстве. Хранилище истории растёт, пока не удалите вручную.",
++        "history.title": "История AyuGram",
++        "history.deleted": "Удалённое сообщение",
++        "history.previous": "Предыдущая версия",
++        "history.copy": "Копировать",
++        "history.deleteSaved": "Удалить сохранённую историю",
++        "confirm.send": "Отправить?",
++        "confirm.cancel": "Отмена",
++    ]
++}
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
+index 631179fe..eba3e642 100644
+--- a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
+@@ -114,12 +114,43 @@ public enum AyuGramSetting: String, CaseIterable {
+     case hideSettingsPaymentRows
+     case hideSettingsSupportRows
+     case hideSettingsWalletRow
++    // History categories (patch 0019). saveHistoryForBots is the bot
++    // category (kept for migration); hideMessagesFromBlockedUsers is the
++    // legacy inverse of saveHistoryBlockedUsers.
++    case saveHistoryPrivateChats
++    case saveHistoryGroups
++    case saveHistorySupergroups
++    case saveHistoryChannels
++    case saveHistoryBlockedUsers
++    case saveHistoryOwnMessages
++    // Extras (patch 0020+)
++    case newYearMode
++    case newYearCountdown
++    case lunarNewYearCountdown
++    case nowruzCountdown
++    case streaksEnabled
++    case streakRestoreEnabled
++    case signInQrEnabled
++    case signInCountryFlagEnabled
++    case signInSmoothTransitions
++    case localTranscriptionEnabled
++    case preventAccidentalSwipes
++    case channelBackgroundClippingFix
++    case giftsRearrangeGapFix
++    case giftsRegularVisualFix
+ 
+     public var defaultValue: Bool {
+         switch self {
+         case .sendReadMessages, .sendReadStories, .sendOnlinePackets,
+              .sendTypingActivity, .sendUploadProgress,
+-             .saveDeletedMessages, .saveEditedHistory:
++             .saveDeletedMessages, .saveEditedHistory,
++             .saveHistoryPrivateChats, .saveHistoryGroups,
++             .saveHistorySupergroups, .saveHistoryChannels,
++             .saveHistoryBlockedUsers,
++             .streakRestoreEnabled, .signInQrEnabled,
++             .signInCountryFlagEnabled, .signInSmoothTransitions,
++             .channelBackgroundClippingFix, .giftsRearrangeGapFix,
++             .giftsRegularVisualFix:
+             return true
+         case .ghostModeEnabled, .useGlobalGhostMode, .markReadAfterAction,
+              .saveHistoryForBots, .hideSponsoredMessages, .disableStories,
+@@ -153,7 +184,10 @@ public enum AyuGramSetting: String, CaseIterable {
+              .adaptiveCoverColor, .improvedLinkPreviews, .hideTabBadges,
+              .hideChatRowBadges, .hideBotCommandsMenuButton,
+              .hideSettingsPaymentRows, .hideSettingsSupportRows,
+-             .hideSettingsWalletRow:
++             .hideSettingsWalletRow,
++             .saveHistoryOwnMessages, .newYearMode, .newYearCountdown,
++             .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled,
++             .localTranscriptionEnabled, .preventAccidentalSwipes:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .ayuForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
+@@ -204,6 +238,14 @@ public enum AyuGramSettings {
+         }
+         let key = storageKey(accountId: accountId, setting: setting)
+         if defaults.object(forKey: key) == nil {
++            // Migration: blocked-users category is the inverse of the
++            // legacy "do not keep from blocked users" toggle.
++            if setting == .saveHistoryBlockedUsers {
++                let legacyKey = "ayugram.\(accountId).\(AyuGramSetting.hideMessagesFromBlockedUsers.rawValue)"
++                if defaults.object(forKey: legacyKey) != nil {
++                    return !defaults.bool(forKey: legacyKey)
++                }
++            }
+             return setting.defaultValue
+         }
+         return defaults.bool(forKey: key)
+@@ -221,7 +263,7 @@ public enum AyuGramSettings {
+             // covering view exists before any account context.
+             defaults.set(value, forKey: "ayugram.global.streamerMode")
+         }
+-        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp].contains(setting) {
++        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions].contains(setting) {
+             // Avatar rendering has no reliable account id: mirror globally.
+             defaults.set(value, forKey: "ayugram.global.\(setting.rawValue)")
+         }
+@@ -355,16 +397,28 @@ public enum AyuGramSettings {
+ 
+     // MARK: - Custom marks
+ 
+-    public static func deletedMarkText(accountPeerId: PeerId) -> String {
++    /// Language chosen in Telegram, mirrored for surfaces without
++    /// presentationData. Set from presentationData wherever available.
++    public static func setTelegramLanguageCode(_ code: String) {
++        if defaults.string(forKey: "ayugram.global.telegramLanguageCode") != code {
++            defaults.set(code, forKey: "ayugram.global.telegramLanguageCode")
++        }
++    }
++
++    public static var telegramLanguageCode: String {
++        return defaults.string(forKey: "ayugram.global.telegramLanguageCode") ?? "en"
++    }
++
++    public static func deletedMarkText(accountPeerId: PeerId, languageCode: String? = nil) -> String {
+         let key = "ayugram.\(accountPeerId.toInt64()).deletedMarkText"
+         let value = defaults.string(forKey: key) ?? ""
+-        return value.isEmpty ? "eliminato" : value
++        return value.isEmpty ? AyuGramStrings(languageCode: languageCode ?? telegramLanguageCode).t("mark.deleted") : value
+     }
+ 
+-    public static func editedMarkText(accountPeerId: PeerId) -> String {
++    public static func editedMarkText(accountPeerId: PeerId, languageCode: String? = nil) -> String {
+         let key = "ayugram.\(accountPeerId.toInt64()).editedMarkText"
+         let value = defaults.string(forKey: key) ?? ""
+-        return value.isEmpty ? "modificato" : value
++        return value.isEmpty ? AyuGramStrings(languageCode: languageCode ?? telegramLanguageCode).t("mark.edited") : value
+     }
+ 
+     public static func setDeletedMarkText(accountId: Int64, value: String) {
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+index 860ffde4..8d07f2fe 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+@@ -338,22 +338,60 @@ extension ReplayContext {
+         if message.id.peerId.namespace == Namespaces.Peer.SecretChat {
+             return false
+         }
+-        if message.author?.id == accountPeerId {
+-            return false
+-        }
++        // Category gates (patch 0019), applied upstream before any store,
++        // marker or media protection: a disabled category is never saved
++        // anywhere and deletion/edit behaves exactly like stock Telegram.
++        // Disabling a category does not erase already-saved history;
++        // that stays manual-only (patch 0018).
+         let chatPeer = transaction.getPeer(message.id.peerId)
+         let authorIsBot = (message.author as? TelegramUser)?.botInfo != nil
+         let chatIsBot = (chatPeer as? TelegramUser)?.botInfo != nil
+         if (authorIsBot || chatIsBot) && !AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryForBots) {
+             return false
+         }
+-        if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .hideMessagesFromBlockedUsers),
+-           let authorId = message.author?.id,
+-           let cachedData = transaction.getPeerCachedData(peerId: authorId) as? CachedUserData,
+-           cachedData.isBlocked {
+-            return false
++        if message.id.peerId == accountPeerId {
++            // Saved Messages: governed by the own-messages category alone.
++            return AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryOwnMessages)
++        }
++        if message.author?.id == accountPeerId || !message.flags.contains(.Incoming) {
++            // Own messages (including Saved Messages and own posts).
++            if !AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryOwnMessages) {
++                return false
++            }
++        } else if let authorId = message.author?.id,
++                  let cachedData = transaction.getPeerCachedData(peerId: authorId) as? CachedUserData,
++                  cachedData.isBlocked {
++            if !AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryBlockedUsers) {
++                return false
++            }
++        }
++        switch chatPeer {
++        case is TelegramUser:
++            return AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryPrivateChats)
++        case is TelegramGroup:
++            return AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryGroups)
++        case let channel as TelegramChannel:
++            switch channel.info {
++            case .broadcast:
++                return AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryChannels)
++            case .group:
++                return AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistorySupergroups)
++            }
++        default:
++            // Unknown peer type: fall back to namespace so a missing peer
++            // record cannot silently save a disabled category.
++            switch message.id.peerId.namespace {
++            case Namespaces.Peer.CloudUser:
++                return AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryPrivateChats)
++            case Namespaces.Peer.CloudGroup:
++                return AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryGroups)
++            case Namespaces.Peer.CloudChannel:
++                return AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistorySupergroups)
++                    || AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryChannels)
++            default:
++                return false
++            }
+         }
+-        return true
+     }
+ 
+     /// Keeps a deleted message: snapshot to the AyuGram history store and
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
+index 2f1e7d99..11326a9c 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
+@@ -608,7 +608,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
+             
+             var updatedDateText = arguments.dateText
+             // AyuGram already prepended its edited mark to dateText.
+-            let ayuGramEditedMark = AyuGramSettings.editedMarkText(accountPeerId: arguments.context.account.peerId) + " •"
++            let ayuGramEditedMark = AyuGramSettings.editedMarkText(accountPeerId: arguments.context.account.peerId, languageCode: arguments.presentationData.strings.primaryComponent.languageCode) + " •"
+             if arguments.edited && !updatedDateText.hasPrefix(ayuGramEditedMark) {
+                 if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
+                 } else {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+index 71facdd8..2b1f448f 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+@@ -253,9 +253,9 @@ public func stringForMessageTimestampStatus(
+     // AyuGram: deleted/edited mark in the message footer.
+     if format != .minimal, let marker = message.ayuGramHistoryAttribute {
+         if marker.deletedAt != nil {
+-            dateText = "\(AyuGramSettings.deletedMarkText(accountPeerId: context.account.peerId)) • \(dateText)"
++            dateText = "\(AyuGramSettings.deletedMarkText(accountPeerId: context.account.peerId, languageCode: strings.primaryComponent.languageCode)) • \(dateText)"
+         } else if marker.editedAt != nil {
+-            dateText = "\(AyuGramSettings.editedMarkText(accountPeerId: context.account.peerId)) • \(dateText)"
++            dateText = "\(AyuGramSettings.editedMarkText(accountPeerId: context.account.peerId, languageCode: strings.primaryComponent.languageCode)) • \(dateText)"
+         }
+     }
+ 
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
+index 3231837b..3d9882cc 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
+@@ -20,9 +20,17 @@ extension ChatControllerImpl {
+             completion()
+             return
+         }
+-        self.present(textAlertController(context: self.context, updatedPresentationData: self.updatedPresentationData, title: nil, text: text, actions: [
++        let ayuStrings = AyuGramStrings(languageCode: self.presentationData.strings.primaryComponent.languageCode)
++        let localizedText: String
++        switch setting {
++        case .confirmStickerSend: localizedText = ayuStrings.t("confirm.sticker")
++        case .confirmGifSend: localizedText = ayuStrings.t("confirm.gif")
++        case .confirmVoiceSend: localizedText = ayuStrings.t("confirm.voice")
++        default: localizedText = text
++        }
++        self.present(textAlertController(context: self.context, updatedPresentationData: self.updatedPresentationData, title: nil, text: localizedText, actions: [
+             TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {}),
+-            TextAlertAction(type: .defaultAction, title: "Invia", action: {
++            TextAlertAction(type: .defaultAction, title: ayuStrings.t("confirm.sendButton"), action: {
+                 completion()
+             })
+         ]), in: .window(.root))
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 49979b25..7f3f9cfc 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -2008,7 +2008,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+         // AyuGram: history, shadow ban and filter-from-message.
+         if messages.count == 1 {
+             if AyuGramHistoryStore.hasHistory(accountPeerId: context.account.peerId, messageId: message.id) {
+-                actions.append(.action(ContextMenuActionItem(text: "Cronologia AyuGram", icon: { theme in
++                actions.append(.action(ContextMenuActionItem(text: AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.history"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     f(.dismissWithoutContent)
+@@ -2018,27 +2018,27 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             let ayuGramAuthorId = message.forwardInfo?.author?.id ?? message.author?.id
+             if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuShadowBan), let ayuGramAuthorId = ayuGramAuthorId, ayuGramAuthorId != context.account.peerId, ayuGramAuthorId != message.id.peerId {
+                 let isShadowBanned = AyuGramSettings.shadowBannedPeerIds(accountPeerId: context.account.peerId).contains(ayuGramAuthorId.toInt64())
+-                actions.append(.action(ContextMenuActionItem(text: isShadowBanned ? "Mostra di nuovo autore (AyuGram)" : "Nascondi autore ovunque (AyuGram)", icon: { theme in
++                actions.append(.action(ContextMenuActionItem(text: AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t(isShadowBanned ? "menu.unshadowBan" : "menu.shadowBan"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     AyuGramSettings.setShadowBanned(accountPeerId: context.account.peerId, peerId: ayuGramAuthorId, banned: !isShadowBanned)
+                     f(.dismissWithoutContent)
+                 })))
+             }
+-            if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuDetails) { actions.append(.action(ContextMenuActionItem(text: "Dettagli messaggio (AyuGram)", icon: { theme in
++            if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuDetails) { actions.append(.action(ContextMenuActionItem(text: AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.details"), icon: { theme in
+                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
+             }, action: { _, f in
+                 f(.dismissWithoutContent)
+                 controllerInteraction.navigationController()?.pushViewController(ayuGramMessageDetailsController(context: context, message: EngineMessage(message)))
+             }))) }
+-            if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuHideMessage) { actions.append(.action(ContextMenuActionItem(text: "Nascondi messaggio (AyuGram)", icon: { theme in
++            if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuHideMessage) { actions.append(.action(ContextMenuActionItem(text: AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.hide"), icon: { theme in
+                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
+             }, action: { _, f in
+                 AyuGramSettings.setMessageHidden(accountPeerId: context.account.peerId, messageKey: AyuGramSettings.messageKey(peerId: message.id.peerId, namespace: message.id.namespace, id: message.id.id), hidden: true)
+                 f(.dismissWithoutContent)
+             }))) }
+             if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuRepeatMessage), !message.containsSecretMedia, message.media.count <= 1, !message.media.contains(where: { $0 is TelegramMediaPoll || $0 is TelegramMediaAction }) {
+-                actions.append(.action(ContextMenuActionItem(text: "Ripeti messaggio (AyuGram)", icon: { theme in
++                actions.append(.action(ContextMenuActionItem(text: AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.repeat"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     let mediaReference: AnyMediaReference? = message.media.first.map { .message(message: MessageReference(message), media: $0) }
+@@ -2049,7 +2049,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+             if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuUserMessages),
+                let ayuAuthor = message.author, ayuAuthor.id != message.id.peerId {
+-                actions.append(.action(ContextMenuActionItem(text: "Messaggi di questo utente (AyuGram)", icon: { theme in
++                actions.append(.action(ContextMenuActionItem(text: AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.userMessages"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/User"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     f(.dismissWithoutContent)
+@@ -2069,9 +2069,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                 }
+                 if ayuReactionCount > 0 || ayuViews != nil || ayuForwards != nil {
+                     var ayuParts: [String] = []
+-                    if ayuReactionCount > 0 { ayuParts.append("Reazioni: \(ayuReactionCount)") }
+-                    if let ayuViews { ayuParts.append("Visualizzazioni: \(ayuViews)") }
+-                    if let ayuForwards { ayuParts.append("Inoltri: \(ayuForwards)") }
++                    if ayuReactionCount > 0 { ayuParts.append("\(AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.reactions")): \(ayuReactionCount)") }
++                    if let ayuViews { ayuParts.append("\(AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.views")): \(ayuViews)") }
++                    if let ayuForwards { ayuParts.append("\(AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.forwards")): \(ayuForwards)") }
+                     let ayuNoAction: ((ContextMenuActionItem.Action) -> Void)? = nil
+                     actions.append(.action(ContextMenuActionItem(text: ayuParts.joined(separator: " · "), icon: { theme in
+                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Statistics"), color: theme.actionSheet.primaryTextColor)
+@@ -2087,7 +2087,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                 })))
+             }
+             if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuAddFilter), !message.text.isEmpty {
+-                actions.append(.action(ContextMenuActionItem(text: "Aggiungi filtro AyuGram", icon: { theme in
++                actions.append(.action(ContextMenuActionItem(text: AyuGramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.addFilter"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     f(.dismissWithoutContent)
+-- 
+2.43.0
+

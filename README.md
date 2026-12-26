@@ -68,6 +68,12 @@ Telegram futuri sono: bump del commit, riapplica patch, risolvi conflitti.
 - `patches/0014-...0017-*.patch` — aspetto/tab/font/icona/Material,
   webview/canale/admin/composer/solo propri, rete/Message Shot/sticker/
   Premium/V2.
+- `patches/0019-*.patch` — categorie salvataggio cronologia, menu AyuGram
+  rifatto con ricerca, localizzazione it/en/ru agganciata alla lingua Telegram.
+- `patches/0020-*.patch` — Extra: New Year mode, countdown Live Activity,
+  streaks + widget, soglia swipe, trascrizione on-device forzata.
+- `patches/0021-*.patch` — sign-in QR/bandiera/transizioni, fix clipping
+  sfondo profilo e gifts (gap riordino, regular visual).
 - `ci/check.sh` — controlli economici: patch applicabili al commit pinnato,
   scan segreti/relay.
 - `ci/build-ipa.sh` + workflow `AyuGram iOS` — build IPA non firmata su

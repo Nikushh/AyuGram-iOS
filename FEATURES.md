@@ -142,3 +142,51 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
    (senza relay/server: limiti espliciti, niente toggle finti).
 8. Build IPA solo quando Emanuele la chiede (crediti GitHub), prova iPhone,
    correzioni, poi aggiornamento base a ogni nuova Telegram.
+
+## Patch 0019-0021 (2026-12-26, da compilare/provare su iPhone)
+- [~] Salvataggio eliminati/modificati per categoria (patch 0019): chat
+      private, bot, gruppi, supergruppi, canali, utenti bloccati, propri
+      messaggi/Messaggi salvati. Categoria OFF = gate a monte in replay:
+      nessun salvataggio in store/marker/protezione media, comportamento
+      Telegram normale. Disattivare NON cancella già salvati (eliminazione
+      manuale separata, patch 0018). Chat segrete sempre escluse.
+      Limite: se il peer canale non è in cache locale, supergruppo/canale
+      non sono distinguibili e vale OR dei due toggle.
+- [~] Menu AyuGram rifatto da 0 (patch 0019): categorie Ghost, Cronologia,
+      Forward/restrizioni, Aspetto, Chat/messaggi, Composer/menu, Media,
+      Notifiche/sistema, Premium, Traduttore, Streamer, Extra, Dati/cache;
+      ricerca funzione in cima (titolo/descrizione/keyword); tutte le
+      impostazioni migrate senza perdere valori, niente doppioni.
+- [~] Lingua menu = lingua scelta su Telegram (patch 0019): italiano,
+      inglese, russo completi per menu/marchi/cronologia/conferme/menu
+      contestuale; altre lingue Telegram con fallback inglese; ricerca in
+      lingua attiva + keyword inglesi. Alcune schermate secondarie
+      (editor filtri, dettagli, Message Shot) possono avere residui.
+- [~] New Year mode (patch 0020): frosted glass + aurora sopra lista chat,
+      icone tab invernali (Holiday native), shake in lista chat = neve.
+- [~] Countdown Capodanno/Capodanno lunare/Nowruz (patch 0020): Live
+      Activity/Dynamic Island nell'ultima ora prima mezzanotte locale
+      (Nowruz approssimato 20 marzo locale). Richiede Live Activities
+      attive per l'app in iOS; parte solo con app aperta almeno una volta
+      in quell'ora (niente push/server).
+- [~] Streaks locali (patch 0020): giorni con messaggi in entrambe le
+      direzioni in chat private non-bot, per account; lista chi
+      messaggiare oggi, ripristino streak finita ieri entro mezzanotte,
+      widget Home/Lock Screen (snapshot locale in app group). Niente server.
+- [~] Sign-in (patch 0021): pulsante visibile "Accedi con codice QR"
+      (token nativo tg://login, prima solo debug), tap bandiera scelta
+      paese on/off, transizioni numero→codice→password on/off (native
+      animate). Auth non modificata.
+- [~] Trascrizione vocali on-device senza Premium (patch 0020): toggle
+      forza il percorso locale tinyasr già presente in 13.5 (mai server
+      quando attivo); se modello lingua/dispositivo non supportati, la
+      bolla dichiara il motivo (comportamento nativo).
+- [~] Secondi timestamp nel nuovo menu + prevenzione swipe accidentali
+      (patch 0020): soglia commit swipe azioni chat configurabile
+      30/50/70/90% (anche azioni distruttive).
+- [~] Fix sfondo canale/profilo che sborda angoli arrotondati (patch 0021):
+      banner senza inset extra + clipping angoli superiori.
+- [~] Fix gap dopo riordino gifts (patch 0021): gift senza reference non
+      più scartati dalla lista riordinata.
+- [~] Fix regular visual gifts mancanti (patch 0021): gift generici non
+      ancora upgraded restano visibili anche se la lista filtrata li omette.

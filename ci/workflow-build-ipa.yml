@@ -1,0 +1,77 @@
+name: AyuGram iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = patch/secret checks only (Linux, cheap); build = unsigned IPA (macOS, long)"
+        required: true
+        default: "check"
+        type: choice
+        options:
+          - check
+          - build
+      build_number:
+        description: "Build number"
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ayugram-ios-${{ inputs.mode }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: inputs.mode == 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch and secret checks
+        run: bash ci/check.sh
+
+  build:
+    if: inputs.mode == 'build'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch pinned upstream and apply AyuGram patches
+        run: bash scripts/fetch-upstream.sh
+
+      - name: Select Xcode 27.1
+        run: |
+          XCODE_PATH="/Applications/Xcode_27.1.app"
+          if [ ! -d "$XCODE_PATH" ]; then
+            echo "::error::$XCODE_PATH not on this runner. Installed: $(echo /Applications/Xcode_*.app)"
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          xcodebuild -version
+
+      - name: Cache Bazel
+        uses: actions/cache@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-${{ hashFiles('upstream.json', 'patches/*.patch') }}
+          restore-keys: bazel-
+
+      - name: Build unsigned IPA
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          APP_BUNDLE_ID: ${{ vars.APP_BUNDLE_ID }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: bash ci/build-ipa.sh
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyuGram-unsigned-${{ inputs.build_number }}
+          path: build-output/AyuGram-unsigned.ipa
+          retention-days: 3
+          if-no-files-found: error

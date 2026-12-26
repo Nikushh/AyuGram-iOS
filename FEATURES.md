@@ -190,3 +190,8 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       più scartati dalla lista riordinata.
 - [~] Fix regular visual gifts mancanti (patch 0021): gift generici non
       ancora upgraded restano visibili anche se la lista filtrata li omette.
+
+- [~] Patch 0022: icone tab invernali generate a runtime (asset Holiday
+      rimossi in 13.5: caricarli dava tab vuote), overlay New Year anche
+      su lista chat V2, NSSupportsLiveActivities nel frammento plist
+      autorevole (Telegram/BUILD), clipping tile gift a ogni update.

@@ -13,7 +13,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Non inviare progresso upload (patch 0001, da provare su iPhone)
 - [~] Non inviare sta scrivendo/registrando (patch 0001, da provare su iPhone)
 - [ ] Invia offline dopo essere stato online
-- [ ] Segna come letto dopo un'azione (reazione, risposta, ecc.)
+- [~] Segna come letto dopo un'azione (toggle presente; menzioni/reazioni Ghost soppresse patch 0004, da provare)
 - [ ] Invio tramite messaggi programmati in Ghost Mode
 - [ ] Invio senza suono (mai / in Ghost Mode / sempre)
 - [ ] Suggerisci Ghost Mode prima di vedere una storia
@@ -21,33 +21,32 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Toggle Ghost (Impostazioni → Privacy e sicurezza → AyuGram; scorciatoia rapida da fare)
 
 ## Cronologia messaggi e anti-recall
-- [~] Salva messaggi eliminati (anti-recall base patch 0001: conservati e registrati; marchio in chat da fare)
-- [~] Salva cronologia modifiche (base patch 0001: originale conservato e modifica registrata; vista versioni/marchio da fare)
-- [ ] Salvataggio anche per i bot
-- [ ] Messaggi eliminati semi-trasparenti
-- [ ] Vista cronologia di un messaggio (versioni precedenti)
-- [ ] Nascondi messaggi da utenti bloccati / shadow ban locale
-- [ ] Filtri messaggi (regex) in chat e fuori
-- [ ] Aggiungi filtro dal menu contestuale
+- [~] Salva messaggi eliminati (patch 0002: conservati al replay, snapshot, marchio in chat; da provare su iPhone)
+- [~] Salva cronologia modifiche (patch 0002: versioni precedenti salvate, edit applicato e marchio; da provare)
+- [~] Salvataggio anche per i bot (toggle, patch 0002)
+- [~] Messaggi eliminati semi-trasparenti (patch 0002, toggle)
+- [~] Vista cronologia di un messaggio (menu contestuale → Cronologia AyuGram, patch 0002)
+- [~] Shadow ban locale (menu messaggio + impostazioni, patch 0003); non conservare da bloccati (patch 0002)
+- [~] Filtri messaggi regex in chat (patch 0003); fuori chat (lista/ricerca/notifiche) da fare
+- [~] Aggiungi filtro dal menu contestuale (patch 0003)
 
 ## Forward e restrizioni
-- [ ] AyuForward: inoltro anche da chat con restrizioni di salvataggio
-- [ ] Rimozione restrizioni copia/download dove il client lo consente
+- [~] AyuForward: copia come nuovo messaggio con media foto/video/file/vocali da chat ristrette e da eliminati conservati (patch 0003; riuso file cloud da verificare su device, esclusi secret/view-once/paid/poll/dice)
+- [~] Rimozione restrizioni copia/salvataggio nel menu messaggio (patch 0003; galleria/screenshot da fare)
 
 ## Premium locale e contenuti sponsorizzati
 - [ ] Premium locale (funzioni Premium lato client)
-- [ ] Disattiva annunci sponsorizzati
+- [~] Disattiva annunci sponsorizzati in chat/gallery (patch 0004; ricerca/News da fare)
 - [ ] Nascondi stati Premium altrui
 - [ ] Solo emoji/sticker aggiunti dall'utente
 - [ ] Sticker recenti illimitati / fino a 100
 
 ## Traduttore
-- [ ] Traduzione singolo messaggio e intera chat
-- [ ] Provider: Telegram, Google, Yandex, nativo, Microsoft
+- [~] Traduzione singolo messaggio e intera chat (toggle AyuGram sulle impostazioni traduzione Telegram/Apple, patch 0002)
+- [~] Provider: Telegram e nativo Apple; Google/Yandex/Microsoft esclusi (servizi terzi nuovi)
 
 ## Streamer mode
-- [ ] Nascondi dati sensibili (desktop: finestra → iOS: anteprima app recenti,
-      notifiche e schermate condivise)
+- [~] Nascondi dati sensibili: anteprima app recenti coperta e anteprime notifiche in-app off (patch 0004; push/lockscreen e schermata condivisa da fare)
 - [ ] Toggle rapido streamer mode
 
 ## Aspetto e personalizzazione
@@ -58,7 +57,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [ ] Angoli avatar personalizzabili
 - [ ] Switch stile Material
 - [ ] Disattiva sfondi personalizzati delle chat
-- [ ] Nascondi storie
+- [~] Nascondi storie (striscia in chat list, patch 0004; anelli avatar/profilo da fare)
 - [ ] Collassa/nascondi canali simili
 - [ ] Colore copertina adattivo e anteprime link migliorate
 - [ ] Larghezza chat (desktop: moltiplicatore finestra → iOS: iPad/split view)

@@ -3,8 +3,10 @@
 Port iOS **non ufficiale** di tutte le funzioni di AyuGram Desktop, riscritte
 in Swift sulla base ufficiale Telegram iOS più recente disponibile.
 
-> Stato: primo incremento pubblicato (Ghost Mode granulare + anti-recall
-> base + impostazioni AyuGram). NON è ancora tutto implementato: la checklist
+> Stato: Ghost Mode, cronologia eliminati/modificati con marchi e vista
+> versioni, filtri regex, shadow ban, AyuForward media, sponsorizzati/
+> storie/streamer/traduttore collegati (patch 0001-0004). NON è ancora
+> tutto implementato: la checklist
 > completa con stato reale è in [FEATURES.md](FEATURES.md). Una funzione è
 > "fatta" solo dopo build IPA e prova su iPhone reale.
 
@@ -31,6 +33,14 @@ Telegram futuri sono: bump del commit, riapplica patch, risolvi conflitti.
   visto storie, online, typing/recording, progresso upload; per account o
   globale), anti-recall/cronologia base, schermata impostazioni AyuGram
   (Impostazioni → Privacy e sicurezza → AyuGram).
+- `patches/0002-ayugram-history.patch` — cronologia completa: snapshot
+  versioni, marchi eliminato/modificato personalizzabili, semi-trasparenza,
+  vista cronologia dal menu, bot/bloccati.
+- `patches/0003-ayugram-filters-forward.patch` — filtri regex, shadow ban
+  locale, AyuForward (copia con media da chat ristrette/eliminati),
+  restrizioni copia/salvataggio rimovibili.
+- `patches/0004-ayugram-toggles-ghost.patch` — sponsorizzati, storie,
+  streamer mode, Ghost menzioni/reazioni.
 - `ci/check.sh` — controlli economici: patch applicabili al commit pinnato,
   scan segreti/relay.
 - `ci/build-ipa.sh` + workflow `AyuGram iOS` — build IPA non firmata su

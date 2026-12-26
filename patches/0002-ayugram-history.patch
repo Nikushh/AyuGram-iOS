@@ -1,0 +1,1012 @@
+From 7a7e87f97f5981246b40027710d29cfd51601711 Mon Sep 17 00:00:00 2001
+From: AyuGram <ayu@local>
+Date: Sat, 26 Dec 2026 19:33:50 +0000
+Subject: [PATCH] AyuGram history: deleted/edited versions, marks, translucency
+
+---
+ .../AyuGram/AyuGramHistoryController.swift    |  98 ++++++++++
+ .../AyuGram/AyuGramSettingsController.swift   | 146 ++++++++++++--
+ .../Sources/Account/AccountManager.swift      |   1 +
+ .../Sources/AyuGram/AyuGramHistory.swift      | 183 ++++++++++++++++++
+ .../Sources/AyuGram/AyuGramSettings.swift     | 125 +++++++++++-
+ .../State/Sync/StateReplay+Messages.swift     |  84 +++++++-
+ .../Sync/UpdateInterpreter+Channels.swift     |  18 +-
+ .../Sync/UpdateInterpreter+Messages.swift     |  15 +-
+ ...yncCore_StandaloneAccountTransaction.swift |   7 +
+ .../ChatMessageDateAndStatusNode.swift        |   4 +-
+ .../StringForMessageTimestampStatus.swift     |  11 +-
+ .../Sources/ChatMessageItemView.swift         |   8 +
+ 12 files changed, 650 insertions(+), 50 deletions(-)
+ create mode 100644 submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
+ create mode 100644 submodules/TelegramCore/Sources/AyuGram/AyuGramHistory.swift
+
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
+new file mode 100644
+index 00000000..5182ce22
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
+@@ -0,0 +1,98 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import PresentationDataUtils
++import AccountContext
++
++private enum AyuGramHistoryEntry: ItemListNodeEntry {
++    case header(Int, String)
++    case text(Int, String)
++    case footer(String)
++
++    var section: ItemListSectionId {
++        switch self {
++        case let .header(index, _), let .text(index, _):
++            return Int32(index)
++        case .footer:
++            return 10000
++        }
++    }
++
++    var stableId: Int32 {
++        switch self {
++        case let .header(index, _):
++            return Int32(index * 2)
++        case let .text(index, _):
++            return Int32(index * 2 + 1)
++        case .footer:
++            return 20000
++        }
++    }
++
++    static func <(lhs: AyuGramHistoryEntry, rhs: AyuGramHistoryEntry) -> Bool {
++        return lhs.stableId < rhs.stableId
++    }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        switch self {
++        case let .header(_, text):
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
++        case let .text(_, text):
++            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], sectionId: self.section, style: .blocks, action: {
++                UIPasteboard.general.string = text
++            })
++        case let .footer(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        }
++    }
++}
++
++private func ayuGramDateString(_ timestamp: Int32) -> String {
++    let formatter = DateFormatter()
++    formatter.dateStyle = .medium
++    formatter.timeStyle = .medium
++    return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
++}
++
++public func ayuGramHistoryController(context: AccountContext, messageId: MessageId) -> ViewController {
++    let versions = AyuGramHistoryStore.versions(accountPeerId: context.account.peerId, messageId: messageId)
++    var entries: [AyuGramHistoryEntry] = []
++    for (index, version) in versions.enumerated().reversed() {
++        let kindText = version.kind == .deleted ? "ELIMINATO" : "VERSIONE PRECEDENTE"
++        var header = "\(kindText) • \(ayuGramDateString(version.recordedAt))"
++        if let authorName = version.authorName, !authorName.isEmpty {
++            header += " • \(authorName)"
++        }
++        entries.append(.header(index, header))
++        var body = version.text
++        if !version.mediaSummary.isEmpty {
++            let mediaText = "[Media: \(version.mediaSummary.joined(separator: ", "))]"
++            body = body.isEmpty ? mediaText : body + "\n" + mediaText
++        }
++        if body.isEmpty {
++            body = "(nessun testo)"
++        }
++        entries.append(.text(index, body))
++    }
++    if entries.isEmpty {
++        entries.append(.footer("Nessuna cronologia salvata per questo messaggio su questo iPhone."))
++    } else {
++        entries.append(.footer("Tocca una versione per copiarla. La cronologia è solo locale: non sopravvive a logout o reset completo della chat."))
++    }
++
++    let signal = context.sharedContext.presentationData
++    |> deliverOnMainQueue
++    |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        var presentationData = presentationData
++        let updatedTheme = presentationData.theme.withModalBlocksBackground()
++        presentationData = presentationData.withUpdated(theme: updatedTheme)
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Cronologia AyuGram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
++        return (controllerState, (listState, ()))
++    }
++    return ItemListController(context: context, state: signal)
++}
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+index 52869a5c..f3da3156 100644
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+@@ -7,14 +7,27 @@ import TelegramPresentationData
+ import ItemListUI
+ import PresentationDataUtils
+ import AccountContext
++import TelegramUIPreferences
+ 
+ /// AyuGram settings screen (iOS rewrite). All values are stored locally per
+ /// account through `AyuGramSettings`; nothing leaves the device.
+ private final class AyuGramSettingsArguments {
+     let update: (AyuGramSetting, Bool) -> Void
++    let openFilterEditor: () -> Void
++    let deleteFilter: (Int) -> Void
++    let toggleFilter: (Int, Bool) -> Void
++    let clearShadowBan: () -> Void
++    let updateDeletedMark: (String) -> Void
++    let updateEditedMark: (String) -> Void
+ 
+-    init(update: @escaping (AyuGramSetting, Bool) -> Void) {
++    init(update: @escaping (AyuGramSetting, Bool) -> Void, openFilterEditor: @escaping () -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, clearShadowBan: @escaping () -> Void, updateDeletedMark: @escaping (String) -> Void, updateEditedMark: @escaping (String) -> Void) {
+         self.update = update
++        self.openFilterEditor = openFilterEditor
++        self.deleteFilter = deleteFilter
++        self.toggleFilter = toggleFilter
++        self.clearShadowBan = clearShadowBan
++        self.updateDeletedMark = updateDeletedMark
++        self.updateEditedMark = updateEditedMark
+     }
+ }
+ 
+@@ -26,6 +39,7 @@ private struct AyuGramRow {
+ private enum AyuGramSection: Int32 {
+     case ghost
+     case history
++    case filters
+     case other
+ }
+ 
+@@ -33,23 +47,34 @@ private enum AyuGramEntry: ItemListNodeEntry {
+     case header(AyuGramSection, String)
+     case toggle(AyuGramSection, AyuGramRow, Bool)
+     case footer(AyuGramSection, String)
++    case markInput(AyuGramSection, String, String, Bool)
++    case filterRow(Int, String, Bool)
++    case disclosure(AyuGramSection, String, String, Int)
+ 
+     var section: ItemListSectionId {
+         switch self {
+-        case let .header(section, _), let .toggle(section, _, _), let .footer(section, _):
++        case let .header(section, _), let .toggle(section, _, _), let .footer(section, _), let .markInput(section, _, _, _), let .disclosure(section, _, _, _):
+             return section.rawValue
++        case .filterRow:
++            return AyuGramSection.filters.rawValue
+         }
+     }
+ 
+     var stableId: Int32 {
+         switch self {
+         case let .header(section, _):
+-            return section.rawValue * 100
++            return section.rawValue * 1000
+         case let .toggle(section, row, _):
+             let index = AyuGramSetting.allCases.firstIndex(of: row.setting) ?? 0
+-            return section.rawValue * 100 + 1 + Int32(index)
++            return section.rawValue * 1000 + 1 + Int32(index)
++        case let .markInput(section, _, _, isDeleted):
++            return section.rawValue * 1000 + (isDeleted ? 500 : 501)
++        case let .filterRow(index, _, _):
++            return AyuGramSection.filters.rawValue * 1000 + 100 + Int32(index)
++        case let .disclosure(section, _, _, index):
++            return section.rawValue * 1000 + 600 + Int32(index)
+         case let .footer(section, _):
+-            return section.rawValue * 100 + 99
++            return section.rawValue * 1000 + 999
+         }
+     }
+ 
+@@ -68,11 +93,34 @@ private enum AyuGramEntry: ItemListNodeEntry {
+             })
+         case let .footer(_, text):
+             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        case let .markInput(_, title, text, isDeleted):
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: isDeleted ? "eliminato" : "modificato", type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in
++                if isDeleted {
++                    arguments.updateDeletedMark(value)
++                } else {
++                    arguments.updateEditedMark(value)
++                }
++            }, action: {})
++        case let .filterRow(index, pattern, enabled):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: pattern, value: enabled, sectionId: self.section, style: .blocks, updated: { value in
++                arguments.toggleFilter(index, value)
++            })
++        case let .disclosure(_, title, label, index):
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
++                if index == 0 {
++                    arguments.openFilterEditor()
++                } else if index == 1 {
++                    arguments.clearShadowBan()
++                } else {
++                    arguments.deleteFilter(index - 100)
++                }
++            })
+         }
+     }
+ }
+ 
+-private func ayuGramEntries(accountId: Int64) -> [AyuGramEntry] {
++private func ayuGramEntries(accountPeerId: PeerId) -> [AyuGramEntry] {
++    let accountId = accountPeerId.toInt64()
+     func value(_ setting: AyuGramSetting) -> Bool {
+         return AyuGramSettings.bool(accountId: accountId, setting: setting)
+     }
+@@ -86,7 +134,7 @@ private func ayuGramEntries(accountId: Int64) -> [AyuGramEntry] {
+         AyuGramRow(setting: .sendOnlinePackets, title: "Invia stato online"),
+         AyuGramRow(setting: .sendTypingActivity, title: "Invia sta scrivendo / registrando"),
+         AyuGramRow(setting: .sendUploadProgress, title: "Invia progresso upload"),
+-        AyuGramRow(setting: .markReadAfterAction, title: "Segna letto dopo un'azione")
++        AyuGramRow(setting: .markReadAfterAction, title: "Segna letto dopo un'azione"),
+     ]
+     for row in ghostRows {
+         entries.append(.toggle(.ghost, row, value(row.setting)))
+@@ -96,19 +144,44 @@ private func ayuGramEntries(accountId: Int64) -> [AyuGramEntry] {
+     entries.append(.header(.history, "CRONOLOGIA E ANTI-RECALL"))
+     let historyRows: [AyuGramRow] = [
+         AyuGramRow(setting: .saveDeletedMessages, title: "Conserva messaggi eliminati"),
+-        AyuGramRow(setting: .saveEditedHistory, title: "Conserva versione originale dei modificati"),
+-        AyuGramRow(setting: .saveHistoryForBots, title: "Salva anche per i bot")
++        AyuGramRow(setting: .saveEditedHistory, title: "Cronologia versioni dei modificati"),
++        AyuGramRow(setting: .saveHistoryForBots, title: "Salva anche per i bot"),
++        AyuGramRow(setting: .translucentDeletedMessages, title: "Eliminati semi-trasparenti"),
++        AyuGramRow(setting: .hideMessagesFromBlockedUsers, title: "Non conservare da utenti bloccati")
+     ]
+     for row in historyRows {
+         entries.append(.toggle(.history, row, value(row.setting)))
+     }
+-    entries.append(.footer(.history, "Vale per i messaggi già scaricati su questo iPhone. La vista cronologia completa arriva in un blocco successivo."))
++    entries.append(.markInput(.history, "Marchio eliminati", AyuGramSettings.deletedMarkText(accountPeerId: accountPeerId), true))
++    entries.append(.markInput(.history, "Marchio modificati", AyuGramSettings.editedMarkText(accountPeerId: accountPeerId), false))
++    entries.append(.footer(.history, "Vale per i messaggi già scaricati su questo iPhone. Tieni premuto un messaggio eliminato/modificato e apri \"Cronologia AyuGram\" per le versioni."))
++
++    entries.append(.header(.filters, "FILTRI E SHADOW BAN"))
++    let filterRows: [AyuGramRow] = [
++        AyuGramRow(setting: .filtersEnabled, title: "Filtri regex attivi"),
++        AyuGramRow(setting: .filtersEnabledInChats, title: "Filtri anche fuori dai canali")
++    ]
++    for row in filterRows {
++        entries.append(.toggle(.filters, row, value(row.setting)))
++    }
++    let filters = AyuGramSettings.regexFilters(accountPeerId: accountPeerId)
++    for (index, filter) in filters.enumerated() {
++        entries.append(.filterRow(index, filter.pattern, filter.enabled))
++        entries.append(.disclosure(.filters, "Elimina filtro: \(filter.pattern)", "", 100 + index))
++    }
++    entries.append(.disclosure(.filters, "Nuovo filtro regex", "", 0))
++    let shadowCount = AyuGramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId).count
++    entries.append(.disclosure(.filters, "Svuota shadow ban locale", shadowCount == 0 ? "Vuoto" : "\(shadowCount)", 1))
++    entries.append(.footer(.filters, "I filtri nascondono solo la vista: i messaggi restano salvati e ricompaiono rimuovendo il filtro. Lo shadow ban si attiva dal menu di un messaggio."))
+ 
+     entries.append(.header(.other, "ALTRO"))
+     let otherRows: [AyuGramRow] = [
++        AyuGramRow(setting: .ayuForwardEnabled, title: "AyuForward (inoltro da chat ristrette)"),
++        AyuGramRow(setting: .hideCopyRestrictions, title: "Rimuovi restrizioni copia/salvataggio"),
+         AyuGramRow(setting: .hideSponsoredMessages, title: "Nascondi messaggi sponsorizzati"),
+         AyuGramRow(setting: .disableStories, title: "Nascondi storie"),
+-        AyuGramRow(setting: .streamerMode, title: "Streamer mode")
++        AyuGramRow(setting: .streamerMode, title: "Streamer mode"),
++        AyuGramRow(setting: .translatorEnabled, title: "Traduttore messaggi/chat")
+     ]
+     for row in otherRows {
+         entries.append(.toggle(.other, row, value(row.setting)))
+@@ -118,13 +191,46 @@ private func ayuGramEntries(accountId: Int64) -> [AyuGramEntry] {
+ }
+ 
+ public func ayuGramSettingsController(context: AccountContext) -> ViewController {
+-    let accountId = context.account.peerId.toInt64()
++    let accountPeerId = context.account.peerId
++    let accountId = accountPeerId.toInt64()
+     let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
+     var refreshCounter = 0
+-    let arguments = AyuGramSettingsArguments(update: { setting, value in
+-        AyuGramSettings.setBool(accountId: accountId, setting: setting, value: value)
++    func bump() {
+         refreshCounter += 1
+         refresh.set(refreshCounter)
++    }
++    weak var weakController: ViewController?
++    let arguments = AyuGramSettingsArguments(update: { setting, value in
++        AyuGramSettings.setBool(accountId: accountId, setting: setting, value: value)
++        if setting == .translatorEnabled {
++            ayuGramApplyTranslatorSetting(context: context, enabled: value)
++        }
++        bump()
++    }, openFilterEditor: {
++        weakController?.push(ayuGramFilterEditorController(context: context, initialPattern: ""))
++    }, deleteFilter: { index in
++        var filters = AyuGramSettings.regexFilters(accountPeerId: accountPeerId)
++        if filters.indices.contains(index) {
++            filters.remove(at: index)
++            AyuGramSettings.setRegexFilters(accountPeerId: accountPeerId, filters: filters)
++        }
++        bump()
++    }, toggleFilter: { index, enabled in
++        var filters = AyuGramSettings.regexFilters(accountPeerId: accountPeerId)
++        if filters.indices.contains(index) {
++            filters[index].enabled = enabled
++            AyuGramSettings.setRegexFilters(accountPeerId: accountPeerId, filters: filters)
++        }
++        bump()
++    }, clearShadowBan: {
++        for peerId in AyuGramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId) {
++            AyuGramSettings.setShadowBanned(accountPeerId: accountPeerId, peerId: PeerId(peerId), banned: false)
++        }
++        bump()
++    }, updateDeletedMark: { value in
++        AyuGramSettings.setDeletedMarkText(accountId: accountId, value: value)
++    }, updateEditedMark: { value in
++        AyuGramSettings.setEditedMarkText(accountId: accountId, value: value)
+     })
+ 
+     let signal = combineLatest(queue: .mainQueue(),
+@@ -137,10 +243,20 @@ public func ayuGramSettingsController(context: AccountContext) -> ViewController
+         let updatedTheme = presentationData.theme.withModalBlocksBackground()
+         presentationData = presentationData.withUpdated(theme: updatedTheme)
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("AyuGram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ayuGramEntries(accountId: accountId), style: .blocks, animateChanges: true)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ayuGramEntries(accountPeerId: accountPeerId), style: .blocks, animateChanges: true)
+         return (controllerState, (listState, arguments))
+     }
+ 
+     let controller = ItemListController(context: context, state: signal)
++    weakController = controller
+     return controller
+ }
++
++/// AyuGram translator toggle mirrors Telegram's own translation settings
++/// (Telegram server provider / Apple on-device where available). No new
++/// third-party translation service is introduced.
++func ayuGramApplyTranslatorSetting(context: AccountContext, enabled: Bool) {
++    let _ = updateTranslationSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
++        return current.withUpdatedShowTranslate(enabled).withUpdatedTranslateChats(enabled)
++    }).startStandalone()
++}
+diff --git a/submodules/TelegramCore/Sources/Account/AccountManager.swift b/submodules/TelegramCore/Sources/Account/AccountManager.swift
+index 6e92795f..b9b8ca4c 100644
+--- a/submodules/TelegramCore/Sources/Account/AccountManager.swift
++++ b/submodules/TelegramCore/Sources/Account/AccountManager.swift
+@@ -140,6 +140,7 @@ private var declaredEncodables: Void = {
+     declareEncodable(SourceReferenceMessageAttribute.self, f: { SourceReferenceMessageAttribute(decoder: $0) })
+     declareEncodable(SourceAuthorInfoMessageAttribute.self, f: { SourceAuthorInfoMessageAttribute(decoder: $0) })
+     declareEncodable(EditedMessageAttribute.self, f: { EditedMessageAttribute(decoder: $0) })
++    declareEncodable(AyuGramHistoryAttribute.self, f: { AyuGramHistoryAttribute(decoder: $0) })
+     declareEncodable(ReplyMarkupMessageAttribute.self, f: { ReplyMarkupMessageAttribute(decoder: $0) })
+     declareEncodable(OutgoingChatContextResultMessageAttribute.self, f: { OutgoingChatContextResultMessageAttribute(decoder: $0) })
+     declareEncodable(HttpReferenceMediaResource.self, f: { HttpReferenceMediaResource(decoder: $0) })
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramHistory.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramHistory.swift
+new file mode 100644
+index 00000000..aad7b023
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramHistory.swift
+@@ -0,0 +1,183 @@
++import Foundation
++import Postbox
++
++/// Marker kept on the stored message itself, so chat rendering (mark,
++/// translucency) and history-view invalidation come for free when the
++/// attribute is written inside the replay transaction.
++public class AyuGramHistoryAttribute: MessageAttribute {
++    public let deletedAt: Int32?
++    public let editedAt: Int32?
++
++    public init(deletedAt: Int32?, editedAt: Int32?) {
++        self.deletedAt = deletedAt
++        self.editedAt = editedAt
++    }
++
++    required public init(decoder: PostboxDecoder) {
++        let deleted = decoder.decodeInt32ForKey("d", orElse: 0)
++        let edited = decoder.decodeInt32ForKey("e", orElse: 0)
++        self.deletedAt = deleted == 0 ? nil : deleted
++        self.editedAt = edited == 0 ? nil : edited
++    }
++
++    public func encode(_ encoder: PostboxEncoder) {
++        encoder.encodeInt32(self.deletedAt ?? 0, forKey: "d")
++        encoder.encodeInt32(self.editedAt ?? 0, forKey: "e")
++    }
++
++    public func withDeleted(at timestamp: Int32) -> AyuGramHistoryAttribute {
++        return AyuGramHistoryAttribute(deletedAt: timestamp, editedAt: self.editedAt)
++    }
++
++    public func withEdited(at timestamp: Int32) -> AyuGramHistoryAttribute {
++        return AyuGramHistoryAttribute(deletedAt: self.deletedAt, editedAt: timestamp)
++    }
++}
++
++public extension Message {
++    var ayuGramHistoryAttribute: AyuGramHistoryAttribute? {
++        for attribute in self.attributes {
++            if let attribute = attribute as? AyuGramHistoryAttribute {
++                return attribute
++            }
++        }
++        return nil
++    }
++}
++
++public struct AyuGramMessageVersion: Codable {
++    public enum Kind: String, Codable {
++        case deleted
++        case edited
++    }
++
++    public var kind: Kind
++    public var recordedAt: Int32
++    public var messageTimestamp: Int32
++    public var editTimestamp: Int32?
++    public var authorId: Int64?
++    public var authorName: String?
++    public var text: String
++    public var mediaSummary: [String]
++
++    public init(kind: Kind, recordedAt: Int32, messageTimestamp: Int32, editTimestamp: Int32?, authorId: Int64?, authorName: String?, text: String, mediaSummary: [String]) {
++        self.kind = kind
++        self.recordedAt = recordedAt
++        self.messageTimestamp = messageTimestamp
++        self.editTimestamp = editTimestamp
++        self.authorId = authorId
++        self.authorName = authorName
++        self.text = text
++        self.mediaSummary = mediaSummary
++    }
++}
++
++/// Local, per-account store of previous/deleted message versions.
++/// Text and a media description only: media of a kept deleted message stays
++/// referenced by the message itself in Postbox; media replaced by an edit
++/// may be garbage-collected, so history keeps its description, not the file.
++public enum AyuGramHistoryStore {
++    private static let lock = NSLock()
++    private static let maxMessages = 2000
++    private static let maxVersionsPerMessage = 20
++    private static let maxTextLength = 8000
++
++    private static func storageKey(accountId: Int64) -> String {
++        return "ayugram.\(accountId).historyVersions"
++    }
++
++    private static func load(accountId: Int64) -> [String: [AyuGramMessageVersion]] {
++        guard let data = UserDefaults.standard.data(forKey: storageKey(accountId: accountId)),
++              let decoded = try? JSONDecoder().decode([String: [AyuGramMessageVersion]].self, from: data) else {
++            return [:]
++        }
++        return decoded
++    }
++
++    private static func save(accountId: Int64, _ store: [String: [AyuGramMessageVersion]]) {
++        if let data = try? JSONEncoder().encode(store) {
++            UserDefaults.standard.set(data, forKey: storageKey(accountId: accountId))
++        }
++    }
++
++    public static func versions(accountPeerId: PeerId, messageId: MessageId) -> [AyuGramMessageVersion] {
++        lock.lock()
++        defer { lock.unlock() }
++        let key = AyuGramSettings.messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id)
++        return load(accountId: accountPeerId.toInt64())[key] ?? []
++    }
++
++    public static func hasHistory(accountPeerId: PeerId, messageId: MessageId) -> Bool {
++        return !versions(accountPeerId: accountPeerId, messageId: messageId).isEmpty
++    }
++
++    private static func mediaSummary(_ message: Message) -> [String] {
++        return message.media.map { media in
++            var name = String(describing: type(of: media))
++            if name.hasPrefix("TelegramMedia") {
++                name = String(name.dropFirst("TelegramMedia".count))
++            }
++            return name
++        }
++    }
++
++    private static func snapshot(kind: AyuGramMessageVersion.Kind, message: Message, recordedAt: Int32) -> AyuGramMessageVersion {
++        return AyuGramMessageVersion(
++            kind: kind,
++            recordedAt: recordedAt,
++            messageTimestamp: message.timestamp,
++            editTimestamp: message.editedTime,
++            authorId: message.author?.id.toInt64(),
++            authorName: message.author?.debugDisplayTitle,
++            text: String(message.text.prefix(maxTextLength)),
++            mediaSummary: mediaSummary(message)
++        )
++    }
++
++    private static func record(accountPeerId: PeerId, message: Message, version: AyuGramMessageVersion) {
++        lock.lock()
++        defer { lock.unlock() }
++        let accountId = accountPeerId.toInt64()
++        var store = load(accountId: accountId)
++        let key = AyuGramSettings.messageKey(peerId: message.id.peerId, namespace: message.id.namespace, id: message.id.id)
++        var versions = store[key] ?? []
++        // The same edit can arrive twice (update + difference): dedupe.
++        if let last = versions.last, last.kind == version.kind, last.text == version.text, last.editTimestamp == version.editTimestamp, last.mediaSummary == version.mediaSummary {
++            return
++        }
++        versions.append(version)
++        if versions.count > maxVersionsPerMessage {
++            versions = Array(versions.suffix(maxVersionsPerMessage))
++        }
++        store[key] = versions
++        if store.count > maxMessages {
++            // Drop the entries whose latest version is oldest.
++            let sorted = store.sorted { ($0.value.last?.recordedAt ?? 0) < ($1.value.last?.recordedAt ?? 0) }
++            for (oldKey, _) in sorted.prefix(store.count - maxMessages) {
++                store.removeValue(forKey: oldKey)
++            }
++        }
++        save(accountId: accountId, store)
++    }
++
++    public static func recordDeleted(accountPeerId: PeerId, message: Message, at timestamp: Int32) {
++        record(accountPeerId: accountPeerId, message: message, version: snapshot(kind: .deleted, message: message, recordedAt: timestamp))
++        AyuGramSettings.recordDeletedMessages(accountPeerId: accountPeerId, messageKeys: [AyuGramSettings.messageKey(peerId: message.id.peerId, namespace: message.id.namespace, id: message.id.id)])
++    }
++
++    public static func recordPreviousVersion(accountPeerId: PeerId, previousMessage: Message, at timestamp: Int32) {
++        record(accountPeerId: accountPeerId, message: previousMessage, version: snapshot(kind: .edited, message: previousMessage, recordedAt: timestamp))
++        AyuGramSettings.recordEditedMessages(accountPeerId: accountPeerId, messageKeys: [AyuGramSettings.messageKey(peerId: previousMessage.id.peerId, namespace: previousMessage.id.namespace, id: previousMessage.id.id)])
++    }
++}
++
++public extension EngineMessage {
++    var ayuGramHistoryAttribute: AyuGramHistoryAttribute? {
++        for attribute in self.attributes {
++            if let attribute = attribute as? AyuGramHistoryAttribute {
++                return attribute
++            }
++        }
++        return nil
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
+index 4d2823c5..87e6ea1d 100644
+--- a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
+@@ -1,5 +1,6 @@
+ import Foundation
+ import Postbox
++import SwiftSignalKit
+ 
+ /// AyuGram settings, rewritten for iOS from the AyuGram Desktop feature set.
+ ///
+@@ -21,6 +22,14 @@ public enum AyuGramSetting: String, CaseIterable {
+     case hideSponsoredMessages
+     case disableStories
+     case streamerMode
++    case translucentDeletedMessages
++    case hideMessagesFromBlockedUsers
++    case filtersEnabled
++    case filtersEnabledInChats
++    case ayuForwardEnabled
++    case hideCopyRestrictions
++    case translatorEnabled
++    case sendSilentMessages
+ 
+     public var defaultValue: Bool {
+         switch self {
+@@ -30,8 +39,12 @@ public enum AyuGramSetting: String, CaseIterable {
+             return true
+         case .ghostModeEnabled, .useGlobalGhostMode, .markReadAfterAction,
+              .saveHistoryForBots, .hideSponsoredMessages, .disableStories,
+-             .streamerMode:
++             .streamerMode, .hideMessagesFromBlockedUsers,
++             .filtersEnabledInChats, .sendSilentMessages:
+             return false
++        case .translucentDeletedMessages, .filtersEnabled,
++             .ayuForwardEnabled, .hideCopyRestrictions, .translatorEnabled:
++            return true
+         }
+     }
+ 
+@@ -43,8 +56,12 @@ public enum AyuGramSetting: String, CaseIterable {
+             return true
+         case .useGlobalGhostMode, .saveDeletedMessages, .saveEditedHistory,
+              .saveHistoryForBots, .hideSponsoredMessages, .disableStories,
+-             .streamerMode:
++             .streamerMode, .hideMessagesFromBlockedUsers,
++             .filtersEnabledInChats, .sendSilentMessages:
+             return false
++        case .translucentDeletedMessages, .filtersEnabled,
++             .ayuForwardEnabled, .hideCopyRestrictions, .translatorEnabled:
++            return true
+         }
+     }
+ }
+@@ -85,6 +102,12 @@ public enum AyuGramSettings {
+             return
+         }
+         defaults.set(value, forKey: storageKey(accountId: accountId, setting: setting))
++        if setting == .streamerMode {
++            // Streamer mode also mirrors to a device-global flag: the app-lock
++            // covering view exists before any account context.
++            defaults.set(value, forKey: "ayugram.global.streamerMode")
++        }
++        bumpUIVersion()
+     }
+ 
+     public static func bool(accountPeerId: PeerId, setting: AyuGramSetting) -> Bool {
+@@ -155,4 +178,102 @@ public enum AyuGramSettings {
+     public static func messageKey(peerId: PeerId, namespace: Int32, id: Int32) -> String {
+         return "\(peerId.toInt64()):\(namespace):\(id)"
+     }
++
++    public static var streamerModeEnabledGlobally: Bool {
++        return defaults.bool(forKey: "ayugram.global.streamerMode")
++    }
++
++    // MARK: - Custom marks
++
++    public static func deletedMarkText(accountPeerId: PeerId) -> String {
++        let key = "ayugram.\(accountPeerId.toInt64()).deletedMarkText"
++        let value = defaults.string(forKey: key) ?? ""
++        return value.isEmpty ? "eliminato" : value
++    }
++
++    public static func editedMarkText(accountPeerId: PeerId) -> String {
++        let key = "ayugram.\(accountPeerId.toInt64()).editedMarkText"
++        let value = defaults.string(forKey: key) ?? ""
++        return value.isEmpty ? "modificato" : value
++    }
++
++    public static func setDeletedMarkText(accountId: Int64, value: String) {
++        defaults.set(value, forKey: "ayugram.\(accountId).deletedMarkText")
++        bumpUIVersion()
++    }
++
++    public static func setEditedMarkText(accountId: Int64, value: String) {
++        defaults.set(value, forKey: "ayugram.\(accountId).editedMarkText")
++        bumpUIVersion()
++    }
++
++    // MARK: - UI invalidation
++
++    private static let uiVersionPromise = ValuePromise<Int>(0, ignoreRepeated: false)
++    private static var uiVersionCounter = 0
++    private static let uiVersionLock = NSLock()
++
++    public static var uiVersion: Signal<Int, NoError> {
++        return uiVersionPromise.get()
++    }
++
++    public static func bumpUIVersion() {
++        uiVersionLock.lock()
++        uiVersionCounter += 1
++        let value = uiVersionCounter
++        uiVersionLock.unlock()
++        uiVersionPromise.set(value)
++    }
++
++    // MARK: - Filters and shadow ban
++
++    public struct RegexFilter: Codable {
++        public var pattern: String
++        public var enabled: Bool
++        public var reversed: Bool
++        public var caseInsensitive: Bool
++        public var peerId: Int64?
++
++        public init(pattern: String, enabled: Bool = true, reversed: Bool = false, caseInsensitive: Bool = true, peerId: Int64? = nil) {
++            self.pattern = pattern
++            self.enabled = enabled
++            self.reversed = reversed
++            self.caseInsensitive = caseInsensitive
++            self.peerId = peerId
++        }
++    }
++
++    public static func regexFilters(accountPeerId: PeerId) -> [RegexFilter] {
++        let key = "ayugram.\(accountPeerId.toInt64()).regexFilters"
++        guard let data = defaults.data(forKey: key),
++              let filters = try? JSONDecoder().decode([RegexFilter].self, from: data) else {
++            return []
++        }
++        return filters
++    }
++
++    public static func setRegexFilters(accountPeerId: PeerId, filters: [RegexFilter]) {
++        let key = "ayugram.\(accountPeerId.toInt64()).regexFilters"
++        if let data = try? JSONEncoder().encode(Array(filters.prefix(100))) {
++            defaults.set(data, forKey: key)
++        }
++        bumpUIVersion()
++    }
++
++    public static func shadowBannedPeerIds(accountPeerId: PeerId) -> Set<Int64> {
++        let key = "ayugram.\(accountPeerId.toInt64()).shadowBannedPeerIds"
++        return Set((defaults.array(forKey: key) as? [NSNumber] ?? []).map { $0.int64Value })
++    }
++
++    public static func setShadowBanned(accountPeerId: PeerId, peerId: PeerId, banned: Bool) {
++        var ids = shadowBannedPeerIds(accountPeerId: accountPeerId)
++        if banned {
++            ids.insert(peerId.toInt64())
++        } else {
++            ids.remove(peerId.toInt64())
++        }
++        let key = "ayugram.\(accountPeerId.toInt64()).shadowBannedPeerIds"
++        defaults.set(Array(ids).map { NSNumber(value: $0) }, forKey: key)
++        bumpUIVersion()
++    }
+ }
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+index 5244f7b5..7fdf62b6 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
+@@ -324,23 +324,85 @@ extension ReplayContext {
+         deleteEphemeralMessages(transaction: transaction, peerId: peerId, ids: ids)
+     }
+     
++
++    // MARK: - AyuGram history
++
++    /// Whether AyuGram keeps this message instead of letting the server
++    /// deletion/edit erase it. Cloud namespace only: scheduled, quick-reply
++    /// and secret-chat deletions keep their normal meaning, and own messages
++    /// deleted elsewhere are not resurrected.
++    func ayuGramShouldKeepHistory(message: Message) -> Bool {
++        guard message.id.namespace == Namespaces.Message.Cloud else {
++            return false
++        }
++        if message.id.peerId.namespace == Namespaces.Peer.SecretChat {
++            return false
++        }
++        if message.author?.id == accountPeerId {
++            return false
++        }
++        let chatPeer = transaction.getPeer(message.id.peerId)
++        let authorIsBot = (message.author as? TelegramUser)?.botInfo != nil
++        let chatIsBot = (chatPeer as? TelegramUser)?.botInfo != nil
++        if (authorIsBot || chatIsBot) && !AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveHistoryForBots) {
++            return false
++        }
++        if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .hideMessagesFromBlockedUsers),
++           let authorId = message.author?.id,
++           let cachedData = transaction.getPeerCachedData(peerId: authorId) as? CachedUserData,
++           cachedData.isBlocked {
++            return false
++        }
++        return true
++    }
++
++    /// Keeps a deleted message: snapshot to the AyuGram history store and
++    /// mark the stored message, which also refreshes the chat UI.
++    /// Returns true when the message was kept.
++    func ayuGramKeepDeletedMessage(id: MessageId) -> Bool {
++        guard AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveDeletedMessages),
++              let message = transaction.getMessage(id),
++              ayuGramShouldKeepHistory(message: message) else {
++            return false
++        }
++        let now = Int32(Date().timeIntervalSince1970)
++        AyuGramHistoryStore.recordDeleted(accountPeerId: accountPeerId, message: message, at: now)
++        transaction.updateMessage(id) { current -> PostboxUpdateMessage in
++            var attributes = current.attributes.filter { !($0 is AyuGramHistoryAttribute) }
++            let marker = (current.ayuGramHistoryAttribute ?? AyuGramHistoryAttribute(deletedAt: nil, editedAt: nil)).withDeleted(at: now)
++            attributes.append(marker)
++            return .update(StoreMessage(updating: current, attributes: attributes, tags: current.tags))
++        }
++        return true
++    }
++
+     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
+         // An id that names no stored message names no chat: the counters that could count it are forgotten.
+         let attributed = transaction.messageIdsForGlobalIds(ids).count
++        // AyuGram anti-recall: keep stored messages, delete only the rest.
++        var keptGlobalIds = Set<Int32>()
++        for messageId in transaction.messageIdsForGlobalIds(ids) {
++            if ayuGramKeepDeletedMessage(id: messageId) {
++                keptGlobalIds.insert(messageId.id)
++            }
++        }
++        let idsToDelete = ids.filter { !keptGlobalIds.contains($0) }
+         var resourceIds: [MediaResourceId] = []
+-        transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
++        transaction.deleteMessagesWithGlobalIds(idsToDelete, forEachMedia: { media in
+             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
+         })
+         if !resourceIds.isEmpty {
+             let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
+         }
+-        deletedMessageIds.append(contentsOf: ids.map { .global($0) })
++        deletedMessageIds.append(contentsOf: idsToDelete.map { .global($0) })
+         if attributed < Set(ids).count {
+             forgetMessageCountersOfUnattributedIds(transaction: transaction)
+         }
+     }
+     
+     func applyDeleteMessages(_ ids: [MessageId]) {
++        // AyuGram anti-recall: keep stored messages, delete only the rest.
++        let ids = ids.filter { !ayuGramKeepDeletedMessage(id: $0) }
+         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
+             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
+         })
+@@ -373,7 +435,23 @@ extension ReplayContext {
+                 generatedEvent = reactionGeneratedEvent(previousMessage.reactionsAttribute, message.reactionsAttribute, message: message, transaction: transaction)
+             }
+ 
+-            return .update(mergedServerMessageUpdate(previous: previousMessage, updated: message))
++            // AyuGram history: save the previous version, apply the edit
++            // normally and mark the message as edited.
++            var merged = mergedServerMessageUpdate(previous: previousMessage, updated: message)
++            if AyuGramSettings.bool(accountPeerId: self.accountPeerId, setting: .saveEditedHistory),
++               self.ayuGramShouldKeepHistory(message: previousMessage),
++               previousMessage.text != message.text || previousMessage.media.count != message.media.count {
++                let now = Int32(Date().timeIntervalSince1970)
++                AyuGramHistoryStore.recordPreviousVersion(accountPeerId: self.accountPeerId, previousMessage: previousMessage, at: now)
++                var attributes = merged.attributes.filter { !($0 is AyuGramHistoryAttribute) }
++                let marker = (previousMessage.ayuGramHistoryAttribute ?? AyuGramHistoryAttribute(deletedAt: nil, editedAt: nil)).withEdited(at: now)
++                attributes.append(marker)
++                merged = merged.withUpdatedAttributes(attributes)
++            } else if let marker = previousMessage.ayuGramHistoryAttribute,
++                      merged.attributes.first(where: { $0 is AyuGramHistoryAttribute }) == nil {
++                merged = merged.withUpdatedAttributes(merged.attributes + [marker])
++            }
++            return .update(merged)
+         })
+         // A fetch in flight may be bringing the message with its old content, over the edited one or, with none stored
+         // here, instead of it; it stores this edit in its place (Postbox's record of recent edits,
+diff --git a/submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Channels.swift b/submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Channels.swift
+index a05a6f0d..bb450420 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Channels.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Channels.swift
+@@ -61,12 +61,7 @@ extension UpdateInterpreter {
+             if previousState.pts >= pts {
+                 Logger.shared.log("State", "channel \(peerId) (\((updatedState.peers[peerId] as? TelegramChannel)?.title ?? "nil")) skip old delete update")
+             } else if previousState.pts + ptsCount == pts {
+-                // AyuGram anti-recall: keep channel messages, still advance pts.
+-                if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveDeletedMessages) {
+-                    AyuGramSettings.recordDeletedMessages(accountPeerId: accountPeerId, messageKeys: messages.map { AyuGramSettings.messageKey(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) })
+-                } else {
+-                    updatedState.deleteMessages(messages.map({ MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) }))
+-                }
++                updatedState.deleteMessages(messages.map({ MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) }))
+                 updatedState.updateChannelState(peerId, pts: pts)
+             } else {
+                 if channelRecovery.markGap(peerId) {
+@@ -100,14 +95,9 @@ extension UpdateInterpreter {
+                             updatedState.addPreCachedStory(id: id, story: story)
+                         }
+                     }
+-                    // AyuGram message history: keep original, record edit, advance pts.
+-                    if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveEditedHistory) {
+-                        AyuGramSettings.recordEditedMessages(accountPeerId: accountPeerId, messageKeys: [AyuGramSettings.messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id)])
+-                    } else {
+-                        var attributes = message.attributes
+-                        attributes.append(ChannelMessageStateVersionAttribute(pts: pts))
+-                        updatedState.editMessage(messageId, message: message.withUpdatedAttributes(attributes))
+-                    }
++                    var attributes = message.attributes
++                    attributes.append(ChannelMessageStateVersionAttribute(pts: pts))
++                    updatedState.editMessage(messageId, message: message.withUpdatedAttributes(attributes))
+                     updatedState.updateChannelState(peerId, pts: pts)
+                 } else {
+                     if channelRecovery.markGap(peerId) {
+diff --git a/submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.swift b/submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.swift
+index 628554a2..3568525f 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/UpdateInterpreter+Messages.swift
+@@ -17,13 +17,6 @@ extension UpdateInterpreter {
+     }
+     
+     mutating func applyDeleteMessages(_ updateDeleteMessagesData: Api.Update.Cons_updateDeleteMessages) {
+-        // AyuGram anti-recall: keep deleted messages locally and record them.
+-        // Sequencing (pts) is handled by the caller, so skipping the deletion
+-        // does not block synchronization.
+-        if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveDeletedMessages) {
+-            AyuGramSettings.recordDeletedMessages(accountPeerId: accountPeerId, messageKeys: updateDeleteMessagesData.messages.map { "global:\($0)" })
+-            return
+-        }
+         updatedState.deleteMessagesWithGlobalIds(updateDeleteMessagesData.messages)
+     }
+     
+@@ -52,13 +45,7 @@ extension UpdateInterpreter {
+                     updatedState.addPreCachedStory(id: id, story: story)
+                 }
+             }
+-            // AyuGram message history: keep the original version locally and
+-            // record the edit. Full version history UI is a later block.
+-            if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .saveEditedHistory) {
+-                AyuGramSettings.recordEditedMessages(accountPeerId: accountPeerId, messageKeys: [AyuGramSettings.messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id)])
+-            } else {
+-                updatedState.editMessage(messageId, message: message)
+-            }
++            updatedState.editMessage(messageId, message: message)
+             for media in message.media {
+                 if let media = media as? TelegramMediaAction {
+                     if case .historyCleared = media.action {
+diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_StandaloneAccountTransaction.swift b/submodules/TelegramCore/Sources/SyncCore/SyncCore_StandaloneAccountTransaction.swift
+index 9fc2a6ca..74413683 100644
+--- a/submodules/TelegramCore/Sources/SyncCore/SyncCore_StandaloneAccountTransaction.swift
++++ b/submodules/TelegramCore/Sources/SyncCore/SyncCore_StandaloneAccountTransaction.swift
+@@ -186,6 +186,13 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
+             if let previousEphemeralReplacement, !updated.contains(where: { $0 is EphemeralReplacementMessageAttribute }) {
+                 updated.append(previousEphemeralReplacement)
+             }
++            // AyuGram: the deleted/edited marker survives server re-stores.
++            for attribute in previous {
++                if let attribute = attribute as? AyuGramHistoryAttribute,
++                   !updated.contains(where: { $0 is AyuGramHistoryAttribute }) {
++                    updated.append(attribute)
++                }
++            }
+         },
+         decodeMessageThreadInfo: { entry in
+             guard let data = entry.get(MessageHistoryThreadData.self) else {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
+index 67774e5c..9ab696b4 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift
+@@ -607,7 +607,9 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
+             }
+             
+             var updatedDateText = arguments.dateText
+-            if arguments.edited {
++            // AyuGram already prepended its edited mark to dateText.
++            let ayuGramEditedMark = AyuGramSettings.editedMarkText(accountPeerId: arguments.context.account.peerId) + " •"
++            if arguments.edited && !updatedDateText.hasPrefix(ayuGramEditedMark) {
+                 if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
+                 } else {
+                     updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+index bf71cb20..0c8fe575 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+@@ -250,8 +250,17 @@ public func stringForMessageTimestampStatus(
+         authorTitle = nil
+     }
+     
++    // AyuGram: deleted/edited mark in the message footer.
++    if format != .minimal, let marker = message.ayuGramHistoryAttribute {
++        if marker.deletedAt != nil {
++            dateText = "\(AyuGramSettings.deletedMarkText(accountPeerId: context.account.peerId)) • \(dateText)"
++        } else if marker.editedAt != nil {
++            dateText = "\(AyuGramSettings.editedMarkText(accountPeerId: context.account.peerId)) • \(dateText)"
++        }
++    }
++
+     if case .minimal = format {
+-        
++
+     } else {
+         if let authorTitle = authorTitle, !authorTitle.isEmpty {
+             dateText = "\(authorTitle), \(dateText)"
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift b/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
+index c445d7a1..62ef1471 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
+@@ -746,11 +746,19 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
+         
+         self.item = nil
+         self.scrollTiltProvider = nil
++        self.alpha = 1.0
+         self.frame = CGRect()
+     }
+     
+     open func setupItem(_ item: ChatMessageItem, synchronousLoad: Bool) {
+         self.item = item
++        // AyuGram: deleted messages kept by anti-recall are translucent.
++        if item.message.ayuGramHistoryAttribute?.deletedAt != nil,
++           AyuGramSettings.bool(accountPeerId: item.context.account.peerId, setting: .translucentDeletedMessages) {
++            self.alpha = 0.55
++        } else {
++            self.alpha = 1.0
++        }
+     }
+     
+     open func updateAccessibilityData(_ accessibilityData: ChatMessageAccessibilityData) {
+-- 
+2.43.0
+

@@ -14,7 +14,7 @@ in Swift sulla base ufficiale Telegram iOS più recente disponibile.
 > Material, font da file, icona AyuGram, raggio bolle/avatar, iPad,
 > copertina adattiva, webview opzioni/auto-open, popup, pulsante canale,
 > admin, solo propri, GIF loop, riduzione rete, Message Shot media/tema
-> (patch 0001-0017). NON è ancora
+> (patch 0001-0018). NON è ancora
 > tutto implementato: la checklist
 > completa con stato reale è in [FEATURES.md](FEATURES.md). Una funzione è
 > "fatta" solo dopo build IPA e prova su iPhone reale.
@@ -62,6 +62,9 @@ Telegram futuri sono: bump del commit, riapplica patch, risolvi conflitti.
 - `patches/0008-...0013-*.patch` — Ghost restante e sistema, Message Shot,
   composer configurabile, filtri in ricerca, menu contestuale
   configurabile/messaggi utente/reazioni-viste, suggerimento Ghost storie.
+- `patches/0018-*.patch` — persistenza cronologia salvata senza
+  cancellazione automatica (eliminazione solo manuale) e latch
+  anti-stall per i download già approvati.
 - `patches/0014-...0017-*.patch` — aspetto/tab/font/icona/Material,
   webview/canale/admin/composer/solo propri, rete/Message Shot/sticker/
   Premium/V2.

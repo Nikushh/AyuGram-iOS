@@ -26,6 +26,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Salvataggio anche per i bot (toggle, patch 0002)
 - [~] Messaggi eliminati semi-trasparenti (patch 0002, toggle)
 - [~] Vista cronologia di un messaggio (menu contestuale → Cronologia AyuGram, patch 0002)
+- [~] Persistenza cronologia salvata (patch 0018): store su file in Application Support per account, scrittura atomica, migrazione dal vecchio UserDefaults; NESSUNA cancellazione automatica (rimossi tetti 2000 messaggi/20 versioni e cap 5000 record): eliminati conservati e versioni restano anche chiudendo l'app finché l'utente non li elimina manualmente (singolo messaggio dalla vista cronologia, o tutti da Impostazioni AyuGram, sempre con conferma); media dei salvati protetti dall'eviction automatica della cache; range delete min-available non cancella gli eliminati conservati. Limiti: lo storage cresce senza tetto; logout/rimozione account/cancellazione dati app rimuovono tutto; svuotare manualmente la cache Telegram o la chat può rimuovere file media/messaggio dalla chat (la cronologia testuale resta)
 - [~] Shadow ban locale (menu messaggio + impostazioni, patch 0003); non conservare da bloccati (patch 0002)
 - [~] Filtri messaggi regex in chat (patch 0003), anteprima lista chat (patch 0007) e risultati ricerca globale (patch 0011); notifiche push: LIMITE storage estensione non condiviso senza relay, niente toggle finto; ordinamento/badge da fare
 - [~] Aggiungi filtro dal menu contestuale (patch 0003)
@@ -95,7 +96,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [ ] Disattiva ritardo notifiche — LIMITE: nessun delay client trovato in 13.5, è server-side; niente toggle finto senza relay/server
 - [~] Nascondi cartella "Tutte le chat" legacy e V2 (patch 0008+0016; resta se è l'unica, selezione V2 da provare)
 - [~] Disattiva avviso link nascosti (patch 0007; protezioni login-part/proxy/anti-phishing mantenute)
-- [~] Riduzione attività di rete (patch 0016: niente media sponsorizzati, auto-download solo ≤1MB, niente predownload; presenza/polling/sync non ridotti)
+- [~] Riduzione attività di rete (patch 0016+0018: niente media sponsorizzati, auto-download solo ≤1MB e mai a dimensione ignota, niente predownload; il limite decide solo se un auto-download può PARTIRE: download manuali e streaming non passano da questo gate e non sono mai limitati, e un download già approvato non viene mai cancellato/riavviato da una rivalutazione del gate — latch anti-stall; presenza/polling/sync non ridotti)
 - [~] Segnalazione crash disattivabile (patch 0008, richiede riavvio app)
 
 ## Media (adattamenti iOS)

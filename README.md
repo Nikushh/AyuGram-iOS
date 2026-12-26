@@ -7,8 +7,10 @@ in Swift sulla base ufficiale Telegram iOS più recente disponibile.
 > versioni, filtri regex, shadow ban, AyuForward media, sponsorizzati/
 > storie/streamer/traduttore, aspetto base, ID peer/secondi/inoltri/
 > reazioni/dettagli/ripeti/nascondi/conferme/Zalgo, annunci ricerca/News,
-> Premium locale, badge icona, screenshot ristrette, controlli GIF
-> (patch 0001-0007). NON è ancora
+> Premium locale, badge icona, screenshot ristrette, controlli GIF,
+> Ghost offline/programmati/senza suono/lock/suggerimento storie,
+> Message Shot, menu contestuale e composer configurabili, filtri in
+> ricerca, sticker recenti 100 (patch 0001-0013). NON è ancora
 > tutto implementato: la checklist
 > completa con stato reale è in [FEATURES.md](FEATURES.md). Una funzione è
 > "fatta" solo dopo build IPA e prova su iPhone reale.
@@ -53,6 +55,9 @@ Telegram futuri sono: bump del commit, riapplica patch, risolvi conflitti.
 - `patches/0007-ayugram-system-media-premium.patch` — annunci ricerca/News,
   avviso link, Premium locale (solo client), badge icona, screenshot/
   salvataggio ristrette, controlli GIF, filtri anteprima chat.
+- `patches/0008-...0013-*.patch` — Ghost restante e sistema, Message Shot,
+  composer configurabile, filtri in ricerca, menu contestuale
+  configurabile/messaggi utente/reazioni-viste, suggerimento Ghost storie.
 - `ci/check.sh` — controlli economici: patch applicabili al commit pinnato,
   scan segreti/relay.
 - `ci/build-ipa.sh` + workflow `AyuGram iOS` — build IPA non firmata su

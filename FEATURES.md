@@ -12,13 +12,13 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Non inviare stato online (patch 0001, da provare su iPhone)
 - [~] Non inviare progresso upload (patch 0001, da provare su iPhone)
 - [~] Non inviare sta scrivendo/registrando (patch 0001, da provare su iPhone)
-- [ ] Invia offline dopo essere stato online
+- [~] Invia offline dopo essere stato online (patch 0008)
 - [~] Segna come letto dopo un'azione (toggle presente; menzioni/reazioni Ghost soppresse patch 0004, da provare)
-- [ ] Invio tramite messaggi programmati in Ghost Mode
-- [ ] Invio senza suono (mai / in Ghost Mode / sempre)
-- [ ] Suggerisci Ghost Mode prima di vedere una storia
-- [ ] Blocco (lock) delle singole opzioni Ghost
-- [~] Toggle Ghost (Impostazioni → Privacy e sicurezza → AyuGram; scorciatoia rapida da fare)
+- [~] Invio tramite messaggi programmati in Ghost Mode, ritardo 12s come Desktop (patch 0008)
+- [~] Invio senza suono (mai / in Ghost Mode / sempre, patch 0008)
+- [~] Suggerisci Ghost Mode prima di vedere una storia (patch 0013; solo apertura da lista chat)
+- [~] Blocco (lock) delle singole opzioni Ghost (patch 0008)
+- [~] Toggle Ghost e toggle rapidi Ghost/Streamer nelle impostazioni AyuGram (patch 0008; scorciatoia fuori dalle impostazioni da fare)
 
 ## Cronologia messaggi e anti-recall
 - [~] Salva messaggi eliminati (patch 0002: conservati al replay, snapshot, marchio in chat; da provare su iPhone)
@@ -27,7 +27,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Messaggi eliminati semi-trasparenti (patch 0002, toggle)
 - [~] Vista cronologia di un messaggio (menu contestuale → Cronologia AyuGram, patch 0002)
 - [~] Shadow ban locale (menu messaggio + impostazioni, patch 0003); non conservare da bloccati (patch 0002)
-- [~] Filtri messaggi regex in chat (patch 0003) e anteprima lista chat (patch 0007); ricerca/notifiche e ordinamento/badge da fare
+- [~] Filtri messaggi regex in chat (patch 0003), anteprima lista chat (patch 0007) e risultati ricerca globale (patch 0011); notifiche push e ordinamento/badge da fare
 - [~] Aggiungi filtro dal menu contestuale (patch 0003)
 
 ## Forward e restrizioni
@@ -37,9 +37,9 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 ## Premium locale e contenuti sponsorizzati
 - [~] Premium locale lato client (patch 0007; il server continua ad applicare i limiti veri: emoji Premium, upload grandi, trascrizione, download, status)
 - [~] Disattiva annunci sponsorizzati in chat/gallery (patch 0004), ricerca e feed News (patch 0007)
-- [ ] Nascondi stati Premium altrui
+- [~] Nascondi stati Premium altrui (patch 0010, presentazionale)
 - [ ] Solo emoji/sticker aggiunti dall'utente
-- [ ] Sticker recenti illimitati / fino a 100
+- [~] Sticker recenti fino a 100 in locale (patch 0008; la sincronizzazione server può comunque troncare)
 
 ## Traduttore
 - [~] Traduzione singolo messaggio e intera chat (toggle AyuGram sulle impostazioni traduzione Telegram/Apple, patch 0002)
@@ -47,7 +47,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 
 ## Streamer mode
 - [~] Nascondi dati sensibili: anteprima app recenti coperta e anteprime notifiche in-app off (patch 0004; push/lockscreen e schermata condivisa da fare)
-- [ ] Toggle rapido streamer mode
+- [~] Toggle rapido streamer mode nelle impostazioni AyuGram (patch 0008)
 
 ## Aspetto e personalizzazione
 - [~] Font monospace per il testo dei messaggi (patch 0005); font personalizzato da file e per tutta l'interfaccia da fare
@@ -67,13 +67,12 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Secondi nell'orario dei messaggi (patch 0006); orario messaggi di servizio da verificare
 - [~] Conteggio inoltri nei canali (patch 0006)
 - [~] Nascondi reazioni separatamente in chat private, gruppi e canali (patch 0006; presentazionale: anteprime/ricerca/pinned/notifiche da verificare)
-- [ ] Pannelli reazioni e visualizzazioni nel menu contestuale
+- [~] Riga reazioni/visualizzazioni/inoltri nel menu contestuale (patch 0012; lista dettagliata resta quella nativa dove il server la fornisce)
 - [~] Dettagli messaggio dal menu contestuale (patch 0006)
-- [ ] Messaggi dell'utente dal menu contestuale
+- [~] Messaggi dell'utente dal menu contestuale via ricerca in chat per autore (patch 0012)
 - [~] Ripeti messaggio come nuova copia dal menu contestuale (patch 0006; esclusi secret/poll/action media, reply/quote e album non conservati)
 - [~] Nascondi singolo messaggio localmente, ripristino dalle impostazioni AyuGram (patch 0006; presentazionale)
-- [ ] Message Shot: immagine del messaggio con tema/sfondo/data/reazioni
-      configurabili e spoiler rivelati
+- [~] Message Shot: immagine messaggio con autore/data/testo (spoiler rivelati), descrizione media, reazioni/viste/inoltri; condividi/copia/salva (patch 0009; tema configurabile e media vero da fare)
 - [~] Conferma prima di inviare sticker, GIF, vocali e video rotondi (patch 0006; stato registratore dopo annullamento da provare su iPhone)
 - [~] Filtro Zalgo (patch 0006; presentazionale)
 - [~] Nascondi condivisione rapida (patch 0006)
@@ -85,19 +84,21 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       webview spoofata come Android
 
 ## Barra di scrittura e menu
-- [ ] Mostra/nascondi pulsanti: allegati, comandi, emoji, microfono,
-      auto-eliminazione, regalo, editor AI
+- [~] Mostra/nascondi pulsanti composer: allegati, comandi, emoji, microfono,
+      auto-eliminazione, regalo, editor AI (patch 0010)
 - [ ] Popup allegati ed emoji attivabili/disattivabili
 - [ ] Voci menu principale configurabili (profilo, bot, gruppo, canale,
       contatti, chiamate, salvati, denaro, notizie, modalità notte)
+- [~] Voci menu contestuale configurabili: voci AyuGram singole e
+      nascondi Rispondi/Copia/Traduci/Fissa/Inoltra/Segnala/Seleziona (patch 0009/0012)
 
 ## Notifiche e sistema
-- [~] Nascondi badge non letti sull'icona app (patch 0007); badge interni tab/cartelle/righe chat da fare
+- [~] Nascondi badge non letti sull'icona app (patch 0007) e badge cartelle (patch 0008); badge tab/righe chat da fare
 - [ ] Disattiva ritardo notifiche
-- [ ] Nascondi cartella "Tutte le chat"
+- [~] Nascondi cartella "Tutte le chat" (patch 0008; resta raggiungibile se è l'unica)
 - [~] Disattiva avviso link nascosti (patch 0007; protezioni login-part/proxy/anti-phishing mantenute)
 - [ ] Riduzione attività di rete
-- [ ] Segnalazione crash attivabile/disattivabile
+- [~] Segnalazione crash disattivabile (patch 0008, richiede riavvio app)
 
 ## Media (adattamenti iOS)
 - [ ] Anteprima media e reazione rapida (desktop macOS: force click →
@@ -115,12 +116,18 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
    ID peer/secondi/inoltri/reazioni/dettagli/ripeti/nascondi/conferme/Zalgo,
    annunci ricerca/News, Premium locale, badge icona, screenshot ristrette,
    controlli GIF, filtri anteprima chat.
-6. Restano: Message Shot, menu contestuali/barra scrittura configurabili,
-   switch Material, font da file, icona proprietaria, raggio bolle/avatar,
-   larghezza chat iPad, copertina adattiva/anteprime link, cartella
-   "Tutte le chat", sticker recenti illimitati, seek vocali/round,
-   long-press preview/reazione media, notifiche/sistema restanti,
-   Ghost restanti (offline dopo online, programmati, senza suono, lock,
-   scorciatoie), streamer push/lockscreen (senza relay: limite iOS).
+6. Fatto in codice (patch 0008-0013, da compilare/provare): Ghost offline
+   dopo online/programmati/senza suono/lock/suggerimento storie/toggle
+   rapidi, Message Shot, menu contestuale e pulsanti composer configurabili,
+   messaggi utente, riga reazioni/viste, filtri in ricerca, cartella
+   "Tutte le chat", badge cartelle, crash reporting, sticker recenti 100,
+   Premium altrui nascosto.
+   Restano: menu principale configurabile, popup allegati/emoji, switch
+   Material, font da file, icona proprietaria, raggio bolle/avatar,
+   larghezza chat iPad, copertina adattiva/anteprime link, seek
+   vocali/round dedicato, long-press preview/reazione media, ritardo
+   notifiche, riduzione rete, pulsante inferiore canale, scorciatoie
+   admin, icone info messaggio, webview opzioni, solo emoji/sticker propri,
+   filtri notifiche push, streamer push/lockscreen (senza relay: limite iOS).
 7. Build IPA solo quando Emanuele la chiede (crediti GitHub), prova iPhone,
    correzioni, poi aggiornamento base a ogni nuova Telegram.

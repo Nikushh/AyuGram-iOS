@@ -1,0 +1,425 @@
+From dd18aa29985990cb1dd862d7af7e018ace894d18 Mon Sep 17 00:00:00 2001
+From: AyuGram iOS <ayugram@localhost>
+Date: Sat, 26 Dec 2026 19:49:58 +0000
+Subject: [PATCH] AyuGram ghost/system: offline after online, scheduled and
+ silent sending, lock and quick toggles, all-chats folder, internal badges,
+ crash reporting, recent stickers 100
+
+---
+ .../Sources/ChatListController.swift          |  7 +-
+ .../AyuGram/AyuGramSettingsController.swift   | 50 ++++++++++--
+ .../Sources/AyuGram/AyuGramSettings.swift     | 81 +++++++++++++++++--
+ .../Sources/State/ApplyUpdateMessage.swift    |  4 +-
+ .../State/ManagedAccountPresence.swift        |  8 +-
+ .../Sources/State/PendingMessageManager.swift | 16 ++++
+ .../State/Sync/StateReplay+Finalize.swift     |  2 +-
+ ...nchronizeRecentlyUsedMediaOperations.swift |  2 +-
+ .../TelegramUI/Sources/AppDelegate.swift      |  5 +-
+ 9 files changed, 157 insertions(+), 18 deletions(-)
+
+diff --git a/submodules/ChatListUI/Sources/ChatListController.swift b/submodules/ChatListUI/Sources/ChatListController.swift
+index 044aa755..faa0afd9 100644
+--- a/submodules/ChatListUI/Sources/ChatListController.swift
++++ b/submodules/ChatListUI/Sources/ChatListController.swift
+@@ -3964,13 +3964,18 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
+             for (filter, unreadCount, hasUnmutedUnread) in items {
+                 switch filter {
+                     case .allChats:
++                        // AyuGram: hide the "All Chats" folder tab.
++                        if AyuGramSettings.bool(accountPeerId: strongSelf.context.account.peerId, setting: .hideAllChatsFolder), items.count > 1 {
++                            continue
++                        }
+                         if let isPremium = isPremium, !isPremium && filterItems.count > 0 {
+                             filterItems.insert(.all(unreadCount: 0), at: 0)
+                         } else {
+                             filterItems.append(.all(unreadCount: 0))
+                         }
+                     case let .filter(id, title, _, _):
+-                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: unreadCount, hasUnmuted: hasUnmutedUnread)))
++                        let ayuHideBadges = AyuGramSettings.bool(accountPeerId: strongSelf.context.account.peerId, setting: .hideInternalBadges)
++                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: ayuHideBadges ? 0 : unreadCount, hasUnmuted: ayuHideBadges ? false : hasUnmutedUnread)))
+                 }
+             }
+             
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+index 126f0571..c70e4214 100644
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+@@ -20,8 +20,9 @@ private final class AyuGramSettingsArguments {
+     let clearHiddenMessages: () -> Void
+     let updateDeletedMark: (String) -> Void
+     let updateEditedMark: (String) -> Void
++    let quickToggle: (AyuGramSetting) -> Void
+ 
+-    init(update: @escaping (AyuGramSetting, Bool) -> Void, openFilterEditor: @escaping () -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, clearShadowBan: @escaping () -> Void, clearHiddenMessages: @escaping () -> Void, updateDeletedMark: @escaping (String) -> Void, updateEditedMark: @escaping (String) -> Void) {
++    init(update: @escaping (AyuGramSetting, Bool) -> Void, openFilterEditor: @escaping () -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, clearShadowBan: @escaping () -> Void, clearHiddenMessages: @escaping () -> Void, updateDeletedMark: @escaping (String) -> Void, updateEditedMark: @escaping (String) -> Void, quickToggle: @escaping (AyuGramSetting) -> Void) {
+         self.update = update
+         self.openFilterEditor = openFilterEditor
+         self.deleteFilter = deleteFilter
+@@ -30,12 +31,14 @@ private final class AyuGramSettingsArguments {
+         self.clearHiddenMessages = clearHiddenMessages
+         self.updateDeletedMark = updateDeletedMark
+         self.updateEditedMark = updateEditedMark
++        self.quickToggle = quickToggle
+     }
+ }
+ 
+ private struct AyuGramRow {
+     let setting: AyuGramSetting
+     let title: String
++    var enabled: Bool = true
+ }
+ 
+ private enum AyuGramSection: Int32 {
+@@ -92,7 +95,7 @@ private enum AyuGramEntry: ItemListNodeEntry {
+         case let .header(_, text):
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
+         case let .toggle(_, row, value):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: row.title, value: value, sectionId: self.section, style: .blocks, updated: { value in
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: row.title, value: value, enabled: row.enabled, displayLocked: !row.enabled, sectionId: self.section, style: .blocks, updated: { value in
+                 arguments.update(row.setting, value)
+             })
+         case let .footer(_, text):
+@@ -117,6 +120,10 @@ private enum AyuGramEntry: ItemListNodeEntry {
+                     arguments.clearShadowBan()
+                 } else if index == 2 {
+                     arguments.clearHiddenMessages()
++                } else if index == 3 {
++                    arguments.quickToggle(.ghostModeEnabled)
++                } else if index == 4 {
++                    arguments.quickToggle(.streamerMode)
+                 } else {
+                     arguments.deleteFilter(index - 100)
+                 }
+@@ -141,10 +148,21 @@ private func ayuGramEntries(accountPeerId: PeerId) -> [AyuGramEntry] {
+         AyuGramRow(setting: .sendTypingActivity, title: "Invia sta scrivendo / registrando"),
+         AyuGramRow(setting: .sendUploadProgress, title: "Invia progresso upload"),
+         AyuGramRow(setting: .markReadAfterAction, title: "Segna letto dopo un'azione"),
++        AyuGramRow(setting: .ghostSendOfflineAfterOnline, title: "Invia offline dopo essere stato online"),
++        AyuGramRow(setting: .ghostUseScheduledMessages, title: "Invia tramite messaggi programmati (12s)"),
++        AyuGramRow(setting: .silentInGhostMode, title: "Invio senza suono in Ghost Mode"),
++        AyuGramRow(setting: .silentAlways, title: "Invio senza suono sempre"),
++        AyuGramRow(setting: .suggestGhostBeforeStory, title: "Suggerisci Ghost prima di una storia"),
++        AyuGramRow(setting: .lockGhostOptions, title: "Blocca opzioni Ghost (lock)"),
+     ]
+-    for row in ghostRows {
++    let ghostLocked = value(.lockGhostOptions)
++    for var row in ghostRows {
++        if ghostLocked && row.setting != .lockGhostOptions {
++            row.enabled = false
++        }
+         entries.append(.toggle(.ghost, row, value(row.setting)))
+     }
++    entries.append(.disclosure(.ghost, "Toggle rapido Ghost Mode", value(.ghostModeEnabled) ? "Attiva" : "Disattiva", 3))
+     entries.append(.footer(.ghost, "Con Ghost Mode attiva, gli invii disattivati qui sopra non vengono mandati a Telegram. Le chat restano lette solo sul tuo iPhone."))
+ 
+     entries.append(.header(.history, "CRONOLOGIA E ANTI-RECALL"))
+@@ -209,7 +227,19 @@ private func ayuGramEntries(accountPeerId: PeerId) -> [AyuGramEntry] {
+         AyuGramRow(setting: .confirmStickerSend, title: "Conferma prima di inviare sticker"),
+         AyuGramRow(setting: .confirmGifSend, title: "Conferma prima di inviare GIF"),
+         AyuGramRow(setting: .confirmVoiceSend, title: "Conferma prima di inviare vocali/video rotondi"),
+-        AyuGramRow(setting: .hideQuickShare, title: "Nascondi condivisione rapida")
++        AyuGramRow(setting: .hideQuickShare, title: "Nascondi condivisione rapida"),
++        AyuGramRow(setting: .messageShotEnabled, title: "Message Shot nel menu messaggio"),
++        AyuGramRow(setting: .contextMenuDetails, title: "Menu: dettagli messaggio"),
++        AyuGramRow(setting: .contextMenuHideMessage, title: "Menu: nascondi messaggio"),
++        AyuGramRow(setting: .contextMenuRepeatMessage, title: "Menu: ripeti messaggio"),
++        AyuGramRow(setting: .contextMenuAddFilter, title: "Menu: aggiungi filtro"),
++        AyuGramRow(setting: .contextMenuShadowBan, title: "Menu: nascondi autore (shadow ban)"),
++        AyuGramRow(setting: .hideComposerAttachButton, title: "Nascondi pulsante allegati"),
++        AyuGramRow(setting: .hideComposerEmojiButton, title: "Nascondi pulsante emoji"),
++        AyuGramRow(setting: .hideComposerMicButton, title: "Nascondi pulsante microfono"),
++        AyuGramRow(setting: .hideComposerCommandsButton, title: "Nascondi pulsante comandi bot"),
++        AyuGramRow(setting: .hideComposerGiftButton, title: "Nascondi pulsante regalo"),
++        AyuGramRow(setting: .hideComposerAIButton, title: "Nascondi pulsante editor AI")
+     ]
+     for row in chatRows {
+         entries.append(.toggle(.chat, row, value(row.setting)))
+@@ -231,11 +261,17 @@ private func ayuGramEntries(accountPeerId: PeerId) -> [AyuGramEntry] {
+         AyuGramRow(setting: .localPremium, title: "Premium locale (solo interfaccia)"),
+         AyuGramRow(setting: .liftScreenshotRestrictions, title: "Screenshot/salvataggio da chat ristrette"),
+         AyuGramRow(setting: .gifSeekControls, title: "Controlli seek per le GIF"),
+-        AyuGramRow(setting: .filtersOutsideChats, title: "Filtri anche fuori dalle chat")
++        AyuGramRow(setting: .filtersOutsideChats, title: "Filtri anche fuori dalle chat"),
++        AyuGramRow(setting: .hideAllChatsFolder, title: "Nascondi cartella Tutte le chat"),
++        AyuGramRow(setting: .hideInternalBadges, title: "Nascondi badge interni cartelle"),
++        AyuGramRow(setting: .disableCrashReporting, title: "Disattiva segnalazione crash"),
++        AyuGramRow(setting: .recentStickers100, title: "Sticker recenti fino a 100"),
++        AyuGramRow(setting: .hideOthersPremium, title: "Nascondi stati Premium altrui")
+     ]
+     for row in otherRows {
+         entries.append(.toggle(.other, row, value(row.setting)))
+     }
++    entries.append(.disclosure(.other, "Toggle rapido Streamer mode", value(.streamerMode) ? "Attiva" : "Disattiva", 4))
+     entries.append(.footer(.other, "Premium locale sblocca solo interfaccia e limiti lato client: il server Telegram continua ad applicare i limiti veri (emoji Premium, upload grandi, trascrizione, ecc.). Screenshot mai sbloccati in chat segrete, view-once o contenuti a pagamento. AyuGram iOS non ufficiale. Nessun server AyuGram, nessuna telemetria: le impostazioni restano sul dispositivo."))
+     return entries
+ }
+@@ -296,6 +332,10 @@ public func ayuGramSettingsController(context: AccountContext) -> ViewController
+         AyuGramSettings.setDeletedMarkText(accountId: accountId, value: value)
+     }, updateEditedMark: { value in
+         AyuGramSettings.setEditedMarkText(accountId: accountId, value: value)
++    }, quickToggle: { setting in
++        let current = AyuGramSettings.bool(accountId: accountId, setting: setting)
++        AyuGramSettings.setBool(accountId: accountId, setting: setting, value: !current)
++        bump()
+     })
+ 
+     let signal = combineLatest(queue: .mainQueue(),
+diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
+index f3389b89..b5a19d30 100644
+--- a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
+@@ -56,6 +56,29 @@ public enum AyuGramSetting: String, CaseIterable {
+     case liftScreenshotRestrictions
+     case gifSeekControls
+     case filtersOutsideChats
++    case ghostSendOfflineAfterOnline
++    case ghostUseScheduledMessages
++    case silentInGhostMode
++    case silentAlways
++    case suggestGhostBeforeStory
++    case lockGhostOptions
++    case hideAllChatsFolder
++    case hideInternalBadges
++    case disableCrashReporting
++    case recentStickers100
++    case hideOthersPremium
++    case messageShotEnabled
++    case contextMenuDetails
++    case contextMenuHideMessage
++    case contextMenuRepeatMessage
++    case contextMenuAddFilter
++    case contextMenuShadowBan
++    case hideComposerAttachButton
++    case hideComposerEmojiButton
++    case hideComposerMicButton
++    case hideComposerCommandsButton
++    case hideComposerGiftButton
++    case hideComposerAIButton
+ 
+     public var defaultValue: Bool {
+         switch self {
+@@ -76,10 +99,20 @@ public enum AyuGramSetting: String, CaseIterable {
+              .disableWelcomeSticker, .confirmStickerSend, .confirmGifSend,
+              .confirmVoiceSend, .hideQuickShare, .disableLinkWarning,
+              .hideUnreadBadges, .localPremium, .liftScreenshotRestrictions,
+-             .gifSeekControls, .filtersOutsideChats:
++             .gifSeekControls, .filtersOutsideChats,
++             .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages,
++             .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory,
++             .lockGhostOptions, .hideAllChatsFolder, .hideInternalBadges,
++             .disableCrashReporting, .recentStickers100, .hideOthersPremium,
++             .hideComposerAttachButton, .hideComposerEmojiButton,
++             .hideComposerMicButton, .hideComposerCommandsButton,
++             .hideComposerGiftButton, .hideComposerAIButton:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+-             .ayuForwardEnabled, .hideCopyRestrictions, .translatorEnabled:
++             .ayuForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
++             .messageShotEnabled, .contextMenuDetails,
++             .contextMenuHideMessage, .contextMenuRepeatMessage,
++             .contextMenuAddFilter, .contextMenuShadowBan:
+             return true
+         }
+     }
+@@ -88,7 +121,9 @@ public enum AyuGramSetting: String, CaseIterable {
+         switch self {
+         case .ghostModeEnabled, .sendReadMessages, .sendReadStories,
+              .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress,
+-             .markReadAfterAction:
++             .markReadAfterAction, .ghostSendOfflineAfterOnline,
++             .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways,
++             .suggestGhostBeforeStory, .lockGhostOptions:
+             return true
+         case .useGlobalGhostMode, .saveDeletedMessages, .saveEditedHistory,
+              .saveHistoryForBots, .hideSponsoredMessages, .disableStories,
+@@ -103,10 +138,20 @@ public enum AyuGramSetting: String, CaseIterable {
+              .disableWelcomeSticker, .confirmStickerSend, .confirmGifSend,
+              .confirmVoiceSend, .hideQuickShare, .disableLinkWarning,
+              .hideUnreadBadges, .localPremium, .liftScreenshotRestrictions,
+-             .gifSeekControls, .filtersOutsideChats:
++             .gifSeekControls, .filtersOutsideChats,
++             .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages,
++             .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory,
++             .lockGhostOptions, .hideAllChatsFolder, .hideInternalBadges,
++             .disableCrashReporting, .recentStickers100, .hideOthersPremium,
++             .hideComposerAttachButton, .hideComposerEmojiButton,
++             .hideComposerMicButton, .hideComposerCommandsButton,
++             .hideComposerGiftButton, .hideComposerAIButton:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+-             .ayuForwardEnabled, .hideCopyRestrictions, .translatorEnabled:
++             .ayuForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
++             .messageShotEnabled, .contextMenuDetails,
++             .contextMenuHideMessage, .contextMenuRepeatMessage,
++             .contextMenuAddFilter, .contextMenuShadowBan:
+             return true
+         }
+     }
+@@ -153,7 +198,7 @@ public enum AyuGramSettings {
+             // covering view exists before any account context.
+             defaults.set(value, forKey: "ayugram.global.streamerMode")
+         }
+-        if setting == .hideStoryRings || setting == .squareAvatars || setting == .hideUnreadBadges {
++        if setting == .hideStoryRings || setting == .squareAvatars || setting == .hideUnreadBadges || setting == .disableCrashReporting || setting == .hideOthersPremium || setting == .recentStickers100 {
+             // Avatar rendering has no reliable account id: mirror globally.
+             defaults.set(value, forKey: "ayugram.global.\(setting.rawValue)")
+         }
+@@ -191,6 +236,25 @@ public enum AyuGramSettings {
+         return suppresses(accountPeerId: accountPeerId, sendSetting: .sendUploadProgress)
+     }
+ 
++    /// AyuGram "send without sound": always, or only while Ghost Mode is on.
++    public static func shouldSendSilent(accountPeerId: PeerId) -> Bool {
++        if bool(accountPeerId: accountPeerId, setting: .silentAlways) {
++            return true
++        }
++        return bool(accountPeerId: accountPeerId, setting: .ghostModeEnabled)
++            && bool(accountPeerId: accountPeerId, setting: .silentInGhostMode)
++    }
++
++    /// AyuGram Ghost scheduling: send through scheduled messages (12s delay,
++    /// as AyuGram Desktop) so sending does not mark the account online/read.
++    public static func ghostScheduledDelay(accountPeerId: PeerId) -> Int32? {
++        guard bool(accountPeerId: accountPeerId, setting: .ghostModeEnabled),
++              bool(accountPeerId: accountPeerId, setting: .ghostUseScheduledMessages) else {
++            return nil
++        }
++        return 12
++    }
++
+     // MARK: - Anti-recall records
+ 
+     private static func recordKey(accountId: Int64, kind: String) -> String {
+@@ -233,6 +297,11 @@ public enum AyuGramSettings {
+         return defaults.bool(forKey: "ayugram.global.\(setting.rawValue)")
+     }
+ 
++    /// AyuGram recent stickers limit (local list; server sync may trim).
++    public static var recentStickersLimit: Int {
++        return globalBool(setting: .recentStickers100) ? 100 : 20
++    }
++
+     public static var streamerModeEnabledGlobally: Bool {
+         return defaults.bool(forKey: "ayugram.global.streamerMode")
+     }
+diff --git a/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift b/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
+index f99d09bd..0d24c8de 100644
+--- a/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
++++ b/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
+@@ -480,7 +480,7 @@ func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, mes
+         }
+         for file in sentStickers {
+             if let entry = CodableEntry(RecentMediaItem(file)) {
+-                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: 20)
++                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: AyuGramSettings.recentStickersLimit)
+             }
+         }
+         for file in sentGifs {
+@@ -698,7 +698,7 @@ func applyUpdateGroupMessages(postbox: Postbox, stateManager: AccountStateManage
+         
+         for file in sentStickers {
+             if let entry = CodableEntry(RecentMediaItem(file)) {
+-                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: 20)
++                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: AyuGramSettings.recentStickersLimit)
+             }
+         }
+         for file in sentGifs {
+diff --git a/submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift b/submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift
+index 24a8d8ce..8adb095b 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedAccountPresence.swift
+@@ -46,7 +46,13 @@ private final class AccountPresenceManagerImpl {
+     
+     private func updatePresence(_ requestedOnline: Bool) {
+         // AyuGram Ghost Mode: never report online when suppressed.
+-        let isOnline = requestedOnline && !AyuGramSettings.suppressOnlinePackets(accountPeerId: self.accountPeerId)
++        // "Send offline after being online": if Ghost suppresses online but
++        // the user was (or would be) online, immediately report offline so
++        // the last-seen does not stay fresh.
++        let ayuOfflineAfterOnline = requestedOnline
++            && AyuGramSettings.bool(accountPeerId: self.accountPeerId, setting: .ghostModeEnabled)
++            && AyuGramSettings.bool(accountPeerId: self.accountPeerId, setting: .ghostSendOfflineAfterOnline)
++        let isOnline = requestedOnline && !AyuGramSettings.suppressOnlinePackets(accountPeerId: self.accountPeerId) && !ayuOfflineAfterOnline
+         let request: Signal<Api.Bool, MTRpcError>
+         if isOnline {
+             let timer = SignalKitTimer(timeout: 30.0, repeat: false, completion: { [weak self] in
+diff --git a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+index a3ff5108..6066e9ba 100644
+--- a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
++++ b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+@@ -1312,6 +1312,14 @@ public final class PendingMessageManager {
+                     }
+                 }
+                                 
++                // AyuGram: send without sound / Ghost scheduled sending.
++                if AyuGramSettings.shouldSendSilent(accountPeerId: accountPeerId) {
++                    flags |= Int32(1 << 5)
++                }
++                if scheduleTime == nil, let ayuDelay = AyuGramSettings.ghostScheduledDelay(accountPeerId: accountPeerId) {
++                    flags |= Int32(1 << 10)
++                    scheduleTime = Int32(Date().timeIntervalSince1970) + ayuDelay
++                }
+                 let sendMessageRequest: Signal<Api.Updates, MTRpcError>
+                 if isForward {
+                     if messages.contains(where: { $0.0.groupingKey != nil }) {
+@@ -1819,6 +1827,14 @@ public final class PendingMessageManager {
+                     }
+                 }
+                 
++                // AyuGram: send without sound / Ghost scheduled sending.
++                if AyuGramSettings.shouldSendSilent(accountPeerId: accountPeerId) {
++                    flags |= Int32(1 << 5)
++                }
++                if scheduleTime == nil, let ayuDelay = AyuGramSettings.ghostScheduledDelay(accountPeerId: accountPeerId) {
++                    flags |= Int32(1 << 10)
++                    scheduleTime = Int32(Date().timeIntervalSince1970) + ayuDelay
++                }
+                 if case .forward = content.content {
+                 } else {
+                     flags |= (1 << 7)
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Finalize.swift b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Finalize.swift
+index e5be697c..deb40b2a 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Finalize.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Finalize.swift
+@@ -263,7 +263,7 @@ extension ReplayContext {
+             }).map({ $0.1 })
+             for file in stickerFiles {
+                 if let entry = CodableEntry(RecentMediaItem(file)) {
+-                    transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: 20)
++                    transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: AyuGramSettings.recentStickersLimit)
+                 }
+             }
+         }
+diff --git a/submodules/TelegramCore/Sources/State/SynchronizeRecentlyUsedMediaOperations.swift b/submodules/TelegramCore/Sources/State/SynchronizeRecentlyUsedMediaOperations.swift
+index fe1b5734..6bc69cc0 100644
+--- a/submodules/TelegramCore/Sources/State/SynchronizeRecentlyUsedMediaOperations.swift
++++ b/submodules/TelegramCore/Sources/State/SynchronizeRecentlyUsedMediaOperations.swift
+@@ -40,7 +40,7 @@ func addSynchronizeRecentlyUsedMediaOperation(transaction: Transaction, category
+ func addRecentlyUsedSticker(transaction: Transaction, fileReference: FileMediaReference) {
+     if let resource = fileReference.media.resource as? CloudDocumentMediaResource {
+         if let entry = CodableEntry(RecentMediaItem(fileReference.media)) {
+-            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(fileReference.media.fileId).rawValue, contents: entry), removeTailIfCountExceeds: 20)
++            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentStickers, item: OrderedItemListEntry(id: RecentMediaItemId(fileReference.media.fileId).rawValue, contents: entry), removeTailIfCountExceeds: AyuGramSettings.recentStickersLimit)
+         }
+         addSynchronizeRecentlyUsedMediaOperation(transaction: transaction, category: .stickers, operation: .add(id: resource.fileId, accessHash: resource.accessHash, fileReference: fileReference))
+     }
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index 6e97a357..1aaf9d9f 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -342,7 +342,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+         precondition(!testIsLaunched)
+         testIsLaunched = true
+-        CrashReportCollector.shared.start()
++        // AyuGram: crash reporting can be disabled locally.
++        if !AyuGramSettings.globalBool(setting: .disableCrashReporting) {
++            CrashReportCollector.shared.start()
++        }
+         // Before any account asks for the speech model list: the library's version and this build.
+         ChatInputDictationModels.registerClient()
+         
+-- 
+2.43.0
+

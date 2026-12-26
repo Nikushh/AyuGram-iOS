@@ -89,13 +89,30 @@ def cert_identity(public_cer_path):
     return common_name, fingerprint
 
 
-def identity_visible(fingerprint, keychain=None):
-    args = ["security", "find-identity", "-v", "-p", "codesigning"]
+def find_identities(keychain=None, valid_only=False):
+    args = ["security", "find-identity", "-p", "codesigning"]
+    if valid_only:
+        args.insert(2, "-v")
     if keychain:
         args.append(keychain)
     result = run(args, check=False)
-    output = result.stdout.decode("utf-8", "replace").upper()
-    return fingerprint in output
+    return result.stdout.decode("utf-8", "replace")
+
+
+def identity_visible(fingerprint, keychain=None):
+    # NOTE: do NOT use -v here. -v lists only *valid* (trusted-chain)
+    # identities, and Telegram's fake certificate is self-signed and
+    # untrusted, so -v hides it even after a successful import. That is
+    # exactly what made run #5 fail early on 2026-12-26 while the import
+    # itself had very likely succeeded. codesign can sign with an
+    # untrusted self-signed identity present in the search list; trust
+    # only matters for verification, and the IPA is re-signed anyway.
+    return fingerprint in find_identities(keychain).upper()
+
+
+def log_identities(label, keychain=None):
+    output = find_identities(keychain).strip()
+    print("find-identity {}: {}".format(label, output or "(none)"))
 
 
 def fix_search_list():
@@ -117,12 +134,48 @@ def fix_search_list():
     )
 
 
-def import_into_keychain(path, password):
-    return run(
-        ["security", "import", path, "-k", KEYCHAIN_NAME, "-P", password,
+def import_into_keychain(path, password, keychain=None):
+    result = run(
+        ["security", "import", path, "-k", keychain or KEYCHAIN_NAME,
+         "-P", password,
          "-T", "/usr/bin/codesign", "-T", "/usr/bin/security"],
         check=False,
-    ).returncode == 0
+    )
+    if result.returncode != 0:
+        # Diagnostics only: file name + security's own message, no secrets
+        # (the .p12 password here is empty / the public keychain convention).
+        sys.stderr.write(
+            "security import {} failed ({}): {}\n".format(
+                os.path.basename(path), result.returncode,
+                result.stderr.decode("utf-8", "replace").strip()))
+    return result.returncode == 0
+
+
+def openssl_pkcs12_extract(p12_path, out_path, extra_args):
+    """Extract PEM from the legacy RC2-40 empty-password .p12.
+
+    Plain invocation first (macOS LibreSSL reads legacy algorithms
+    natively and does not know -legacy), then OpenSSL 3 -legacy.
+    Returns True only if a private key actually landed in out_path.
+    """
+    for variant in ([], ["-legacy"]):
+        if os.path.exists(out_path):
+            os.unlink(out_path)
+        result = run(
+            ["openssl", "pkcs12"] + variant +
+            ["-in", p12_path, "-passin", "pass:", "-nodes",
+             "-out", out_path] + extra_args,
+            check=False,
+        )
+        if os.path.exists(out_path):
+            with open(out_path, "rb") as handle:
+                if b"PRIVATE KEY" in handle.read():
+                    return True
+        sys.stderr.write(
+            "openssl pkcs12{} extract failed ({}): {}\n".format(
+                " -legacy" if variant else "", result.returncode,
+                result.stderr.decode("utf-8", "replace").strip()[-300:]))
+    return False
 
 
 def setup_keychain(certs_dir, fingerprint):
@@ -132,15 +185,27 @@ def setup_keychain(certs_dir, fingerprint):
     fix_search_list()
     run(["security", "set-keychain-settings", KEYCHAIN_NAME], check=False)
     run(["security", "unlock-keychain", "-p", KEYCHAIN_PASSWORD, KEYCHAIN_NAME])
+    # Resolve the real keychain file (temp.keychain-db on newer macOS) and
+    # use its absolute path everywhere; name-only references can resolve
+    # differently between security subcommands.
+    keychain = KEYCHAIN_NAME
+    listing = run(["security", "list-keychains", "-d", "user"], check=False)
+    for line in listing.stdout.decode("utf-8", "replace").splitlines():
+        path = line.strip().strip('"')
+        if os.path.basename(path).startswith(KEYCHAIN_NAME):
+            keychain = path
+            break
+    print("using keychain: {}".format(keychain))
+    run(["security", "default-keychain", "-s", keychain], check=False)
 
     p12_path = os.path.join(certs_dir, "SelfSigned.p12")
     public_cer = os.path.join(certs_dir, "Public.cer")
 
     # 1. Upstream path: direct import of the legacy empty-password .p12.
-    import_into_keychain(p12_path, "")
-    import_into_keychain(public_cer, "")
+    import_into_keychain(p12_path, "", keychain)
+    import_into_keychain(public_cer, "", keychain)
 
-    if not identity_visible(fingerprint, KEYCHAIN_NAME):
+    if not identity_visible(fingerprint, keychain):
         # 2. The legacy RC2/empty-password .p12 import can fail silently on
         #    newer macOS. Split it with openssl and import key + cert
         #    separately; the key file lives only in a temp dir.
@@ -148,58 +213,69 @@ def setup_keychain(certs_dir, fingerprint):
         tmp_dir = tempfile.mkdtemp(prefix="ayugram-certs-")
         try:
             key_pem = os.path.join(tmp_dir, "key.pem")
-            run(["openssl", "pkcs12", "-in", p12_path, "-passin", "pass:",
-                 "-nocerts", "-nodes", "-out", key_pem], check=False)
-            if os.path.exists(key_pem):
-                import_into_keychain(key_pem, "")
-                import_into_keychain(public_cer, "")
+            if openssl_pkcs12_extract(p12_path, key_pem, ["-nocerts"]):
+                import_into_keychain(key_pem, "", keychain)
+                import_into_keychain(public_cer, "", keychain)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    if not identity_visible(fingerprint, KEYCHAIN_NAME):
+    if not identity_visible(fingerprint, keychain):
         # 3. Last resort: re-export a modern .p12 with a password and import.
         print("identity still missing; trying re-exported .p12 import")
         tmp_dir = tempfile.mkdtemp(prefix="ayugram-certs-")
         try:
             bundle_pem = os.path.join(tmp_dir, "bundle.pem")
             modern_p12 = os.path.join(tmp_dir, "modern.p12")
-            run(["openssl", "pkcs12", "-in", p12_path, "-passin", "pass:",
-                 "-nodes", "-out", bundle_pem], check=False)
-            if os.path.exists(bundle_pem):
+            if openssl_pkcs12_extract(p12_path, bundle_pem, []):
                 run(["openssl", "pkcs12", "-export", "-in", bundle_pem,
                      "-passout", "pass:" + KEYCHAIN_PASSWORD,
                      "-out", modern_p12], check=False)
                 if os.path.exists(modern_p12):
-                    import_into_keychain(modern_p12, KEYCHAIN_PASSWORD)
+                    import_into_keychain(modern_p12, KEYCHAIN_PASSWORD, keychain)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     # Apple WWDR intermediate, as upstream does (best effort).
     wwdr = os.path.join("build-system", "AppleWWDRCAG3.cer")
     if os.path.exists(wwdr):
-        import_into_keychain(wwdr, "")
+        import_into_keychain(wwdr, "", keychain)
 
-    run(["security", "set-key-partition-list", "-S", "apple-tool:,apple:",
-         "-k", KEYCHAIN_PASSWORD, KEYCHAIN_NAME], check=False)
+    # Best effort: trust the self-signed cert for code signing in the user
+    # domain so even `find-identity -v` lists it. Not required for signing
+    # and must not fail the build if the runner refuses trust changes.
+    trust = run(["security", "add-trusted-cert", "-r", "trustRoot",
+                 "-p", "codeSign", "-k", keychain, public_cer], check=False)
+    if trust.returncode != 0:
+        sys.stderr.write(
+            "add-trusted-cert skipped ({}): {}\n".format(
+                trust.returncode,
+                trust.stderr.decode("utf-8", "replace").strip()))
+
+    run(["security", "set-key-partition-list", "-S",
+         "apple-tool:,apple:,codesign:",
+         "-k", KEYCHAIN_PASSWORD, keychain], check=False)
     fix_search_list()
-    run(["security", "unlock-keychain", "-p", KEYCHAIN_PASSWORD, KEYCHAIN_NAME],
+    run(["security", "unlock-keychain", "-p", KEYCHAIN_PASSWORD, keychain],
         check=False)
+    log_identities("in keychain", keychain)
+    log_identities("via search list")
 
-    if not identity_visible(fingerprint, KEYCHAIN_NAME):
+    if not identity_visible(fingerprint, keychain):
         sys.stderr.write(
             "::error::signing identity {} not found in {} after import; "
             "failing early instead of after the full compile\n".format(
-                fingerprint, KEYCHAIN_NAME)
+                fingerprint, keychain)
         )
         sys.exit(1)
     if not identity_visible(fingerprint):
         sys.stderr.write(
             "::error::signing identity {} is in {} but not visible via the "
             "keychain search list; codesign would not find it\n".format(
-                fingerprint, KEYCHAIN_NAME)
+                fingerprint, keychain)
         )
         sys.exit(1)
     print("signing identity verified in keychain search list: {}".format(fingerprint))
+    return keychain
 
 
 def refresh_profile_dict(profile, now):
@@ -222,7 +298,7 @@ def decode_profile(path):
     return plistlib.loads(result.stdout)
 
 
-def refresh_profiles(profiles_dir, common_name):
+def refresh_profiles(profiles_dir, common_name, keychain=KEYCHAIN_NAME):
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     names = sorted(
         name for name in os.listdir(profiles_dir)
@@ -239,7 +315,7 @@ def refresh_profiles(profiles_dir, common_name):
         try:
             with os.fdopen(tmp_fd, "wb") as tmp_file:
                 plistlib.dump(refreshed, tmp_file, fmt=plistlib.FMT_XML)
-            run(["security", "cms", "-S", "-k", KEYCHAIN_NAME,
+            run(["security", "cms", "-S", "-k", keychain,
                  "-N", common_name, "-i", tmp_path, "-o", path])
         finally:
             if os.path.exists(tmp_path):
@@ -281,8 +357,8 @@ def main():
     common_name, fingerprint = cert_identity(os.path.join(certs_dir, "Public.cer"))
     print("fake signing identity: {} ({})".format(common_name, fingerprint))
 
-    setup_keychain(certs_dir, fingerprint)
-    refresh_profiles(profiles_dir, common_name)
+    keychain = setup_keychain(certs_dir, fingerprint)
+    refresh_profiles(profiles_dir, common_name, keychain)
     print("refreshed fake codesigning material ready in {}".format(args.destination))
 
 

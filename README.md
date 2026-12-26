@@ -5,7 +5,10 @@ in Swift sulla base ufficiale Telegram iOS più recente disponibile.
 
 > Stato: Ghost Mode, cronologia eliminati/modificati con marchi e vista
 > versioni, filtri regex, shadow ban, AyuForward media, sponsorizzati/
-> storie/streamer/traduttore collegati (patch 0001-0004). NON è ancora
+> storie/streamer/traduttore, aspetto base, ID peer/secondi/inoltri/
+> reazioni/dettagli/ripeti/nascondi/conferme/Zalgo, annunci ricerca/News,
+> Premium locale, badge icona, screenshot ristrette, controlli GIF
+> (patch 0001-0007). NON è ancora
 > tutto implementato: la checklist
 > completa con stato reale è in [FEATURES.md](FEATURES.md). Una funzione è
 > "fatta" solo dopo build IPA e prova su iPhone reale.
@@ -41,10 +44,19 @@ Telegram futuri sono: bump del commit, riapplica patch, risolvi conflitti.
   restrizioni copia/salvataggio rimovibili.
 - `patches/0004-ayugram-toggles-ghost.patch` — sponsorizzati, storie,
   streamer mode, Ghost menzioni/reazioni.
+- `patches/0005-ayugram-appearance.patch` — bolle senza coda, font
+  monospace messaggi, icone Premium locali, sfondi chat off, canali
+  simili/anelli storie nascosti, citazioni semplici, avatar squadrati.
+- `patches/0006-ayugram-chat-messages.patch` — ID peer, secondi, conteggio
+  inoltri, Zalgo, reazioni nascondibili, dettagli/nascondi/ripeti
+  messaggio, conferme invio, sticker benvenuto off, condivisione rapida.
+- `patches/0007-ayugram-system-media-premium.patch` — annunci ricerca/News,
+  avviso link, Premium locale (solo client), badge icona, screenshot/
+  salvataggio ristrette, controlli GIF, filtri anteprima chat.
 - `ci/check.sh` — controlli economici: patch applicabili al commit pinnato,
   scan segreti/relay.
 - `ci/build-ipa.sh` + workflow `AyuGram iOS` — build IPA non firmata su
-  runner macOS `xcode-27` (Xcode 27.1), solo manuale.
+  runner macOS `xcode-27` (Xcode 27.1), solo manuale (`workflow_dispatch`, nessun trigger su push: pubblicare codice non crea build automatiche).
 
 ## Segreti richiesti (GitHub Actions, mai nel repo)
 

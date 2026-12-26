@@ -1,10 +1,13 @@
+# AyuGram iOS build workflow — install as .github/workflows/build-ipa.yml
+# (the GitHub integration cannot write .github/workflows, so this file is
+# kept here as the ready-to-install copy; keep it in sync when installing).
 name: AyuGram iOS
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check = patch/secret checks only (Linux, cheap); build = unsigned IPA (macOS, long)"
+        description: "check = patch/secret checks only (Linux, cheap); build = unsigned IPA + GitHub Release (macOS, long)"
         required: true
         default: "check"
         type: choice
@@ -12,7 +15,7 @@ on:
           - check
           - build
       build_number:
-        description: "Build number"
+        description: "Build number (also used for the release tag ipa-build-<build_number>)"
         required: false
         default: "1"
 
@@ -37,6 +40,8 @@ jobs:
     if: inputs.mode == 'build'
     runs-on: xcode-27
     timeout-minutes: 360
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -68,10 +73,50 @@ jobs:
           BUILD_NUMBER: ${{ inputs.build_number }}
         run: bash ci/build-ipa.sh
 
-      - name: Upload IPA
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: AyuGram-unsigned-${{ inputs.build_number }}
           path: build-output/AyuGram-unsigned.ipa
           retention-days: 3
           if-no-files-found: error
+
+      - name: Publish IPA to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          IPA="build-output/AyuGram-unsigned.ipa"
+          ASSET="AyuGram-unsigned-build-${BUILD_NUMBER}.ipa"
+          cp "$IPA" "build-output/$ASSET"
+          (cd build-output && shasum -a 256 "$ASSET" > "$ASSET.sha256")
+          TAG="ipa-build-${BUILD_NUMBER}"
+          NOTES="$(mktemp)"
+          cat > "$NOTES" <<'EOF'
+          Unsigned AyuGram iOS IPA, built manually from the pinned Telegram
+          iOS 13.5 base plus the AyuGram patches in this repository.
+
+          Status: experimental. Features are integrated in code and must be
+          verified on a real iPhone; see FEATURES.md for the honest
+          per-feature status and known limits (no push notifications with
+          a personal api_id, client-side Premium only, no streamer
+          lock-screen hiding without a relay).
+
+          The IPA is unsigned and must be re-signed with your own
+          certificate/bundle ID before installing.
+
+          Warning: this IPA contains the builder's Telegram api_id/api_hash
+          embedded in the app, and anyone who downloads it can extract
+          them. If you fork this project, build with your own credentials
+          and do not distribute an IPA containing credentials you want to
+          keep secret.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" --clobber
+            gh release edit "$TAG" --title "AyuGram iOS IPA build ${BUILD_NUMBER}" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" \
+              --title "AyuGram iOS IPA build ${BUILD_NUMBER}" \
+              --notes-file "$NOTES"
+          fi

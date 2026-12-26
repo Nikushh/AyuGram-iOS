@@ -60,7 +60,7 @@ PY
 # Refresh the expired fake profiles into ./ayugram-codesigning and import +
 # verify the signing identity (fails early, before the long compile, if the
 # identity is not visible to codesign).
-python3 "$ROOT/ci/refresh-fake-codesigning.py" \
+python3 -u "$ROOT/ci/refresh-fake-codesigning.py" \
   --source build-system/fake-codesigning \
   --destination ayugram-codesigning
 python3 -u build-system/Make/Make.py \

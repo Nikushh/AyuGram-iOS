@@ -48,12 +48,25 @@ KEYCHAIN_PASSWORD = "temp"
 PROFILE_VALIDITY_DAYS = 364
 
 
-def run(args, check=True, capture=True):
-    result = subprocess.run(
-        args,
-        stdout=subprocess.PIPE if capture else None,
-        stderr=subprocess.PIPE if capture else None,
-    )
+def run(args, check=True, capture=True, timeout=60):
+    # Hard timeout on every external command: several `security`
+    # subcommands can block forever waiting for an authorization dialog
+    # that never appears on a CI runner (run #6 hung ~47 minutes with a
+    # silent log on 2026-12-26). Failing fast preserves build credits.
+    try:
+        result = subprocess.run(
+            args,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture else None,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(
+            "command timed out after {}s (killed): {}\n".format(
+                timeout, " ".join(args)))
+        if check:
+            sys.exit(1)
+        return subprocess.CompletedProcess(args, 124, b"", b"timeout")
     if check and result.returncode != 0:
         sys.stderr.write(
             "command failed ({}): {}\n{}\n".format(
@@ -240,16 +253,13 @@ def setup_keychain(certs_dir, fingerprint):
     if os.path.exists(wwdr):
         import_into_keychain(wwdr, "", keychain)
 
-    # Best effort: trust the self-signed cert for code signing in the user
-    # domain so even `find-identity -v` lists it. Not required for signing
-    # and must not fail the build if the runner refuses trust changes.
-    trust = run(["security", "add-trusted-cert", "-r", "trustRoot",
-                 "-p", "codeSign", "-k", keychain, public_cer], check=False)
-    if trust.returncode != 0:
-        sys.stderr.write(
-            "add-trusted-cert skipped ({}): {}\n".format(
-                trust.returncode,
-                trust.stderr.decode("utf-8", "replace").strip()))
+    # NOTE: do NOT call `security add-trusted-cert` here. It can block
+    # forever waiting for a trust-settings authorization dialog on a CI
+    # runner (run #6 hung ~47 minutes at exactly this point on
+    # 2026-12-26, burning macOS minutes). Trust is not required:
+    # codesign signs with the untrusted self-signed identity as long as
+    # it is in the keychain search list, and the IPA is re-signed
+    # before installing anyway.
 
     run(["security", "set-key-partition-list", "-S",
          "apple-tool:,apple:,codesign:",

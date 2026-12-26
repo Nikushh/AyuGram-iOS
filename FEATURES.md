@@ -1,26 +1,28 @@
 # Funzioni AyuGram da portare su iOS
 
 Elenco completo rilevato da AyuGram Desktop (README, documentazione e
-impostazioni AyuGram). Stato: `[ ]` da fare, `[~]` in corso, `[x]` completata
-e provata su iPhone reale. Le funzioni legate al desktop sono adattate
-all'equivalente iOS indicato tra parentesi.
+impostazioni AyuGram). Stato: `[ ]` da fare, `[~]` integrata nel codice ma
+non ancora provata su iPhone, `[x]` completata e provata su iPhone reale.
+Le funzioni legate al desktop sono adattate all'equivalente iOS indicato
+tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 
 ## Ghost Mode (per account, anche globale)
-- [ ] Non inviare "letto" per i messaggi
-- [ ] Non inviare "visto" per le storie
-- [ ] Non inviare stato online
-- [ ] Non inviare progresso upload
+- [~] Non inviare "letto" per i messaggi (patch 0001, da provare su iPhone)
+- [~] Non inviare "visto" per le storie (patch 0001, da provare su iPhone)
+- [~] Non inviare stato online (patch 0001, da provare su iPhone)
+- [~] Non inviare progresso upload (patch 0001, da provare su iPhone)
+- [~] Non inviare sta scrivendo/registrando (patch 0001, da provare su iPhone)
 - [ ] Invia offline dopo essere stato online
 - [ ] Segna come letto dopo un'azione (reazione, risposta, ecc.)
 - [ ] Invio tramite messaggi programmati in Ghost Mode
 - [ ] Invio senza suono (mai / in Ghost Mode / sempre)
 - [ ] Suggerisci Ghost Mode prima di vedere una storia
 - [ ] Blocco (lock) delle singole opzioni Ghost
-- [ ] Toggle Ghost rapido (desktop: drawer/tray → iOS: impostazioni + scorciatoia)
+- [~] Toggle Ghost (Impostazioni → Privacy e sicurezza → AyuGram; scorciatoia rapida da fare)
 
 ## Cronologia messaggi e anti-recall
-- [ ] Salva messaggi eliminati (anti-recall) con marchio personalizzabile
-- [ ] Salva cronologia modifiche con marchio "modificato" personalizzabile
+- [~] Salva messaggi eliminati (anti-recall base patch 0001: conservati e registrati; marchio in chat da fare)
+- [~] Salva cronologia modifiche (base patch 0001: originale conservato e modifica registrata; vista versioni/marchio da fare)
 - [ ] Salvataggio anche per i bot
 - [ ] Messaggi eliminati semi-trasparenti
 - [ ] Vista cronologia di un messaggio (versioni precedenti)
@@ -103,3 +105,18 @@ all'equivalente iOS indicato tra parentesi.
       iOS: long press)
 - [ ] Controlli GIF (loop, velocità)
 - [ ] Seek in vocali e video rotondi
+
+## Piano blocchi successivi (ordine)
+1. Verifica build IPA + prova iPhone Ghost/anti-recall, correzioni.
+2. Cronologia completa: database versioni, marchi eliminato/modificato in
+   chat, vista cronologia, semi-trasparenza, eccezioni bot/bloccati.
+3. Filtri regex + shadow ban + AyuForward/restrizioni copia-download.
+4. Traduttore (provider) + streamer mode + nascondi sponsorizzati/storie.
+5. Aspetto: font, icona app, bolle/code, citazioni semplici, avatar,
+   switch, sfondi, canali simili, copertine/anteprime.
+6. Chat/messaggi: ID peer, secondi, inoltri, reazioni, menu contestuali,
+   dettagli, ripeti/nascondi, Message Shot, conferme invio, Zalgo, ecc.
+7. Barra scrittura/menu configurabili, notifiche/sistema, media
+   (long-press preview/reazione, GIF, seek vocali/round).
+8. Premium locale lato client e rifiniture, poi aggiornamento base a ogni
+   nuova Telegram.

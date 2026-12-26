@@ -1,33 +1,54 @@
 # AyuGram iOS
 
-Port iOS **non ufficiale** delle funzioni di AyuGram Desktop, costruito sulla base
-open source di Telegram per iOS e aggiornato all'ultima versione disponibile.
+Port iOS **non ufficiale** di tutte le funzioni di AyuGram Desktop, riscritte
+in Swift sulla base ufficiale Telegram iOS più recente disponibile.
 
-> Stato: progetto appena avviato. La base Telegram iOS e le funzioni AyuGram
-> vengono integrate e verificate una alla volta; una funzione è considerata
-> completa solo dopo build IPA e prova su iPhone reale. Vedi
-> [FEATURES.md](FEATURES.md) per l'elenco completo e lo stato di ciascuna.
+> Stato: primo incremento pubblicato (Ghost Mode granulare + anti-recall
+> base + impostazioni AyuGram). NON è ancora tutto implementato: la checklist
+> completa con stato reale è in [FEATURES.md](FEATURES.md). Una funzione è
+> "fatta" solo dopo build IPA e prova su iPhone reale.
 
-## Base
+## Base scelta e perché
 
-- Telegram iOS ufficiale (open source): ultima versione disponibile al momento
-  dell'integrazione, registrata in [UPSTREAM.md](UPSTREAM.md).
-- Riferimento funzioni: AyuGram Desktop
-  (https://github.com/AyuGram/AyuGramDesktop).
+- **Telegram iOS ufficiale**, tag `release-13.5`, commit
+  `4334a025cfdfcbf10ed5d98d5f07914797e7c19f` (sorgente pubblica 13.5;
+  App Store 13.5.1). Vedi [UPSTREAM.md](UPSTREAM.md) e `upstream.json`.
+- Scartati come base: Swiftgram (telefona a casa a ogni avvio verso
+  `api.swiftgram.app`/bot/remote-config e non ha ghost/anti-recall),
+  mapix3/AyuGram-iOS (relay attivo di default con moderation check su hash
+  account, push relay che decifra le notifiche, AI/marketplace via relay),
+  Wraithgram (snapshot GPL con extra fuori scope: VLESS, spoof, session
+  backup). Nessun relay, telemetria o server terzo in questo progetto.
 
-Il codice desktop (C++/Qt) non può essere compilato su iOS: ogni funzione viene
-riscritta in Swift sul client iOS ufficiale, adattando le funzioni legate al
-desktop (tray, drawer, force click, finestre) agli equivalenti iPhone
-(impostazioni, long press, schermata app recenti).
+## Struttura
 
-## Requisiti per la build
+L'albero upstream completo (~40.500 file, ~850 MB) non è vendorizzato:
+`scripts/fetch-upstream.sh` lo scarica al commit pinnato in `upstream.json`,
+lo verifica e applica `patches/*.patch` in ordine. Così gli aggiornamenti
+Telegram futuri sono: bump del commit, riapplica patch, risolvi conflitti.
 
-- `api_id` / `api_hash` propri, da https://my.telegram.org (mai nel repo).
-- Bundle ID e firma propri; nome e logo diversi da Telegram ufficiale.
-- Build IPA tramite GitHub Actions (macOS), come per gli altri progetti iOS.
+- `patches/0001-ayugram-ghost-antirecall.patch` — Ghost Mode (letto messaggi,
+  visto storie, online, typing/recording, progresso upload; per account o
+  globale), anti-recall/cronologia base, schermata impostazioni AyuGram
+  (Impostazioni → Privacy e sicurezza → AyuGram).
+- `ci/check.sh` — controlli economici: patch applicabili al commit pinnato,
+  scan segreti/relay.
+- `ci/build-ipa.sh` + workflow `AyuGram iOS` — build IPA non firmata su
+  runner macOS `xcode-27` (Xcode 27.1), solo manuale.
+
+## Segreti richiesti (GitHub Actions, mai nel repo)
+
+- `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`: propri, da https://my.telegram.org.
+  Senza, la build si ferma: niente fallback all'api_id pubblico di Telegram.
+- Variabile `APP_BUNDLE_ID`: bundle id da usare nella rifirma dell'IPA.
+
+L'IPA prodotta è **non firmata** (profili fake ufficiali) e va rifirmata con
+certificato/bundle propri (AltStore/SideStore/Sideloadly/ESign). Con api_id
+personale le notifiche push non funzionano: è il prezzo di non avere un
+relay push di terzi che decifra le notifiche.
 
 ## Licenza
 
-Telegram iOS e AyuGram Desktop sono distribuiti con licenza GPL: anche questo
-progetto deve rispettarla, inclusa la pubblicazione del codice sorgente in caso
-di distribuzione dell'app.
+Repo privata. Telegram iOS/AyuGram sono progetti open source con obblighi di
+licenza (GPL): prima di distribuire qualsiasi IPA va pubblicato il sorgente
+corrispondente, con api_id/bundle propri e senza nome/logo Telegram.

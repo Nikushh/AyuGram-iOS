@@ -1,0 +1,243 @@
+From 155b1da989f74558ca1a7d7efd4aa9dc0263d130 Mon Sep 17 00:00:00 2001
+From: AyuGram iOS <ayugram@localhost>
+Date: Sat, 26 Dec 2026 20:06:52 +0000
+Subject: [PATCH] AyuGram webview options, channel button, admin shortcuts,
+ composer popups and only own emoji/stickers
+
+---
+ .../ChatListUI/Sources/ChatContextMenus.swift  | 16 ++++++++++++++++
+ .../Items/UniversalVideoGalleryItem.swift      |  2 +-
+ .../ChatChannelSubscriberInputPanelNode.swift  | 18 ++++++++++++++++++
+ .../Sources/ChatTextInputPanelNode.swift       | 11 +++++++++--
+ .../Sources/ChatEntityKeyboardInputNode.swift  |  6 +++++-
+ .../TelegramUI/Sources/ChatController.swift    | 13 +++++++++++++
+ .../WebUI/Sources/WebAppController.swift       |  6 ++++--
+ submodules/WebUI/Sources/WebAppWebView.swift   |  8 +++++++-
+ 8 files changed, 73 insertions(+), 7 deletions(-)
+
+diff --git a/submodules/ChatListUI/Sources/ChatContextMenus.swift b/submodules/ChatListUI/Sources/ChatContextMenus.swift
+index 0d32e747..0d324247 100644
+--- a/submodules/ChatListUI/Sources/ChatContextMenus.swift
++++ b/submodules/ChatListUI/Sources/ChatContextMenus.swift
+@@ -197,6 +197,22 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
+                         }
+                         
+                         let isMuted = chatContextMenuPeerIsMuted(peer: peer, notificationSettings: notificationSettings, globalNotificationSettings: globalNotificationSettings)
++
++                        // AyuGram admin shortcuts: quick entry to group/channel
++                        // management from the chat list context menu.
++                        if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .adminShortcuts),
++                           case let .channel(channel) = peer,
++                           channel.flags.contains(.isCreator) || channel.adminRights != nil {
++                            items.append(.action(ContextMenuActionItem(text: "Gestione admin", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.contextMenu.primaryColor) }, action: { [weak chatListController] _, f in
++                                context.sharedContext.pushPeerInfoController(context: context, peer: peer, source: chatListController, push: { controller in
++                                    if let navigationController = chatListController?.navigationController as? NavigationController {
++                                        navigationController.pushViewController(controller)
++                                    }
++                                })
++                                f(.default)
++                            })))
++                            items.append(.separator)
++                        }
+                         
+                         var isUnread = false
+                         if readCounters.isUnread {
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+index a43cf444..cc74b697 100644
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -1583,7 +1583,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                         } else {
+                             if let videoNode = strongSelf.videoNode, strongSelf.playLivePhotoAutoplayIfNeeded(videoNode: videoNode) {
+                             } else {
+-                                strongSelf.videoNode?.playOnceWithSound(playAndRecord: false, seek: seek, actionAtEnd: isAnimated ? .loop : strongSelf.actionAtEnd)
++                                strongSelf.videoNode?.playOnceWithSound(playAndRecord: false, seek: seek, actionAtEnd: isAnimated ? (AyuGramSettings.bool(accountPeerId: item.context.account.peerId, setting: .gifLoop) ? .loop : .stop) : strongSelf.actionAtEnd)
+                             }
+                         }
+ 
+diff --git a/submodules/TelegramUI/Components/Chat/ChatChannelSubscriberInputPanelNode/Sources/ChatChannelSubscriberInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatChannelSubscriberInputPanelNode/Sources/ChatChannelSubscriberInputPanelNode.swift
+index 38746772..31766aae 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatChannelSubscriberInputPanelNode/Sources/ChatChannelSubscriberInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatChannelSubscriberInputPanelNode/Sources/ChatChannelSubscriberInputPanelNode.swift
+@@ -40,6 +40,7 @@ private enum SubscriberAction: Equatable, Hashable {
+     case addToNews
+     case addedToNews
+     case addedToChats(muted: Bool)
++    case discussion
+ }
+ 
+ private func titleAndColorForAction(_ action: SubscriberAction, theme: PresentationTheme, strings: PresentationStrings) -> (String, UIColor) {
+@@ -72,6 +73,8 @@ private func titleAndColorForAction(_ action: SubscriberAction, theme: Presentat
+             return (strings.Channel_AddedToNews, theme.chat.inputPanel.panelControlAccentColor)
+         case .addedToChats:
+             return (strings.Channel_AddedToChats, theme.chat.inputPanel.panelControlAccentColor)
++        case .discussion:
++            return ("Discussione", theme.chat.inputPanel.panelControlAccentColor)
+     }
+ }
+ 
+@@ -163,6 +166,17 @@ private func actionForPeer(context: AccountContext, peer: EnginePeer, interfaceS
+                         return .join
+                     }
+                 case .member:
++                    // AyuGram configurable channel bottom button.
++                    switch AyuGramSettings.channelBottomButtonMode(accountPeerId: context.account.peerId) {
++                    case 2:
++                        if interfaceState.peerDiscussionId != nil {
++                            return .discussion
++                        }
++                    case 3:
++                        return nil
++                    default:
++                        break
++                    }
+                     if isMuted {
+                         return .unmuteNotifications
+                     } else {
+@@ -405,6 +419,10 @@ public final class ChatChannelSubscriberInputPanelNode: ChatInputPanelNode {
+             if let presentationInterfaceState = self.presentationInterfaceState, let savedMessagesTopicPeer = presentationInterfaceState.savedMessagesTopicPeer {
+                 self.interfaceInteraction?.navigateToChat(savedMessagesTopicPeer.id)
+             }
++        case .discussion:
++            if let discussionId = presentationInterfaceState.peerDiscussionId {
++                self.interfaceInteraction?.navigateToChat(discussionId)
++            }
+         }
+     }
+     
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+index 13cc09a9..fb26271b 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+@@ -2245,6 +2245,10 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         } else if case .webView = interfaceState.botMenuButton {
+             shouldDisplayMenuButton = true
+         }
++        // AyuGram: hide the bot commands/webapp menu button on the left.
++        if let ayuContext = self.context, AyuGramSettings.bool(accountPeerId: ayuContext.account.peerId, setting: .hideBotCommandsMenuButton) {
++            shouldDisplayMenuButton = false
++        }
+         
+         var displaySendAsAvatarButton = false
+         let mediaRecordingState = interfaceState.inputTextPanelState.mediaRecordingState
+@@ -2854,7 +2858,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+             let peerId = ayuContext.account.peerId
+             switch item.key {
+             case .input, .botInput:
+-                return !AyuGramSettings.bool(accountPeerId: peerId, setting: .hideComposerEmojiButton)
++                return !AyuGramSettings.bool(accountPeerId: peerId, setting: .hideComposerEmojiButton) && !AyuGramSettings.bool(accountPeerId: peerId, setting: .disableEmojiPopup)
+             case .commands:
+                 return !AyuGramSettings.bool(accountPeerId: peerId, setting: .hideComposerCommandsButton)
+             case .gift:
+@@ -7200,11 +7204,14 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+             self.viewOnce = false
+             self.audioRecordingRemoveAnimationState = .previewToAttachButton
+             self.interfaceInteraction?.deleteRecordedMedia()
++        } else if let ayuContext = self.context, AyuGramSettings.bool(accountPeerId: ayuContext.account.peerId, setting: .disableAttachmentPopup) {
++            // AyuGram: attachment popup disabled.
++            return
+         } else {
+             self.displayAttachmentMenu()
+         }
+     }
+-    
++
+     @objc func searchLayoutClearButtonPressed() {
+         if let interfaceInteraction = self.interfaceInteraction {
+             interfaceInteraction.updateTextInputStateAndMode { textInputState, inputMode in
+diff --git a/submodules/TelegramUI/Components/ChatEntityKeyboardInputNode/Sources/ChatEntityKeyboardInputNode.swift b/submodules/TelegramUI/Components/ChatEntityKeyboardInputNode/Sources/ChatEntityKeyboardInputNode.swift
+index 642623ea..103a7af6 100644
+--- a/submodules/TelegramUI/Components/ChatEntityKeyboardInputNode/Sources/ChatEntityKeyboardInputNode.swift
++++ b/submodules/TelegramUI/Components/ChatEntityKeyboardInputNode/Sources/ChatEntityKeyboardInputNode.swift
+@@ -180,6 +180,10 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
+     ) -> Signal<InputData, NoError> {
+         let animationCache = context.animationCache
+         let animationRenderer = context.animationRenderer
++        // AyuGram only own emoji/stickers: hide trending/featured packs and
++        // the all-Premium sticker list, keep packs the user added.
++        let ayuOnlyOwn = AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .onlyOwnEmojiStickers)
++        let hasTrending = hasTrending && !ayuOnlyOwn
+ 
+         let emojiItems = EmojiPagerContentComponent.emojiInputData(
+             context: context,
+@@ -199,7 +203,7 @@ public final class ChatEntityKeyboardInputNode: ChatInputNode {
+         )
+ 
+         let stickerNamespaces: [ItemCollectionId.Namespace] = [Namespaces.ItemCollection.CloudStickerPacks]
+-        let stickerOrderedItemListCollectionIds: [Int32] = [Namespaces.OrderedItemList.CloudSavedStickers, Namespaces.OrderedItemList.CloudRecentStickers, Namespaces.OrderedItemList.CloudAllPremiumStickers]
++        let stickerOrderedItemListCollectionIds: [Int32] = ayuOnlyOwn ? [Namespaces.OrderedItemList.CloudSavedStickers, Namespaces.OrderedItemList.CloudRecentStickers] : [Namespaces.OrderedItemList.CloudSavedStickers, Namespaces.OrderedItemList.CloudRecentStickers, Namespaces.OrderedItemList.CloudAllPremiumStickers]
+ 
+         let strings = context.sharedContext.currentPresentationData.with({ $0 }).strings
+ 
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index f6d7398d..eb9ffc15 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -7766,8 +7766,21 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         }
+     }
+ 
++    private var ayuDidAutoOpenWebApp = false
++
+     override public func viewDidAppear(_ animated: Bool) {
+         super.viewDidAppear(animated)
++        // AyuGram: auto-open the bot webapp once per chat opening. The menu
++        // button data may still be loading on first appear, so retry briefly.
++        if !self.ayuDidAutoOpenWebApp, AyuGramSettings.globalBool(setting: .autoOpenBotWebApp) {
++            self.ayuDidAutoOpenWebApp = true
++            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
++                guard let self, self.isAppeared else { return }
++                if case let .webView(title, url) = self.presentationInterfaceState.botMenuButton {
++                    self.openWebApp(buttonText: title, url: url, simple: false, source: .menu)
++                }
++            }
++        }
+         self.forwardSideListAppearance(.didAppear, animated: animated)
+         self.prewarmSideListPanel()
+         // The chat's unread counters are on screen again: asked again if it was away.
+diff --git a/submodules/WebUI/Sources/WebAppController.swift b/submodules/WebUI/Sources/WebAppController.swift
+index 4122af33..061ec45c 100644
+--- a/submodules/WebUI/Sources/WebAppController.swift
++++ b/submodules/WebUI/Sources/WebAppController.swift
+@@ -116,7 +116,8 @@ public struct WebAppParameters {
+         self.buttonText = buttonText
+         self.keepAliveSignal = keepAliveSignal
+         self.forceHasSettings = forceHasSettings
+-        self.fullSize = fullSize || isFullscreen
++        // AyuGram webview full height.
++        self.fullSize = fullSize || isFullscreen || AyuGramSettings.globalBool(setting: .webViewFullHeight)
+         self.isFullscreen = isFullscreen
+         self.sameOrigin = sameOrigin
+         self.appSettings = appSettings
+@@ -958,7 +959,8 @@ public final class WebAppController: ViewController, AttachmentContainable {
+         /// back/close and more buttons stand (most pages ignore the safe area we report); the background spans
+         /// the strip. Full screen fills the screen beside the strip. Zero without a strip.
+         private func pageStripInsets(layout: ContainerViewLayout) -> (left: CGFloat, right: CGFloat) {
+-            if self.controller?.isFullscreen ?? false {
++            // AyuGram wider webview: no side strips.
++            if (self.controller?.isFullscreen ?? false) || AyuGramSettings.globalBool(setting: .webViewWide) {
+                 return (0.0, 0.0)
+             }
+             return (
+diff --git a/submodules/WebUI/Sources/WebAppWebView.swift b/submodules/WebUI/Sources/WebAppWebView.swift
+index 18a7b8de..54664ce8 100644
+--- a/submodules/WebUI/Sources/WebAppWebView.swift
++++ b/submodules/WebUI/Sources/WebAppWebView.swift
+@@ -184,7 +184,13 @@ final class WebAppWebView: WKWebView {
+         }
+         
+         super.init(frame: CGRect(), configuration: configuration)
+-        
++
++        // AyuGram webview spoofed as Android (user agent only; the signed
++        // initData platform still comes from Telegram's server).
++        if AyuGramSettings.globalBool(setting: .webViewAndroidSpoof) {
++            self.customUserAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 Telegram-Android/11.0.0"
++        }
++
+         self.disablesInteractiveKeyboardGestureRecognizer = true
+         
+         self.isOpaque = false
+-- 
+2.43.0
+

@@ -27,7 +27,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Messaggi eliminati semi-trasparenti (patch 0002, toggle)
 - [~] Vista cronologia di un messaggio (menu contestuale → Cronologia AyuGram, patch 0002)
 - [~] Shadow ban locale (menu messaggio + impostazioni, patch 0003); non conservare da bloccati (patch 0002)
-- [~] Filtri messaggi regex in chat (patch 0003), anteprima lista chat (patch 0007) e risultati ricerca globale (patch 0011); notifiche push e ordinamento/badge da fare
+- [~] Filtri messaggi regex in chat (patch 0003), anteprima lista chat (patch 0007) e risultati ricerca globale (patch 0011); notifiche push: LIMITE storage estensione non condiviso senza relay, niente toggle finto; ordinamento/badge da fare
 - [~] Aggiungi filtro dal menu contestuale (patch 0003)
 
 ## Forward e restrizioni
@@ -37,30 +37,30 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 ## Premium locale e contenuti sponsorizzati
 - [~] Premium locale lato client (patch 0007; il server continua ad applicare i limiti veri: emoji Premium, upload grandi, trascrizione, download, status)
 - [~] Disattiva annunci sponsorizzati in chat/gallery (patch 0004), ricerca e feed News (patch 0007)
-- [~] Nascondi stati Premium altrui (patch 0010, presentazionale)
-- [ ] Solo emoji/sticker aggiunti dall'utente
-- [~] Sticker recenti fino a 100 in locale (patch 0008; la sincronizzazione server può comunque troncare)
+- [~] Nascondi stati Premium altrui (patch 0010+0016: account proprio esentato dopo registrazione in impostazioni AyuGram, presentazionale)
+- [~] Solo emoji/sticker aggiunti dall'utente (patch 0015: nasconde trending/featured e lista Premium completa nel pannello; ricerca remota da verificare)
+- [~] Sticker recenti fino a 100 in locale (patch 0008+0016: merge persistente server+extra locali; hash diverso dal server, sync può rifetchare)
 
 ## Traduttore
 - [~] Traduzione singolo messaggio e intera chat (toggle AyuGram sulle impostazioni traduzione Telegram/Apple, patch 0002)
 - [~] Provider: Telegram e nativo Apple; Google/Yandex/Microsoft esclusi (servizi terzi nuovi)
 
 ## Streamer mode
-- [~] Nascondi dati sensibili: anteprima app recenti coperta e anteprime notifiche in-app off (patch 0004; push/lockscreen e schermata condivisa da fare)
+- [~] Nascondi dati sensibili: anteprima app recenti coperta e anteprime notifiche in-app off (patch 0004; push/lockscreen e schermata condivisa: LIMITE iOS senza relay, niente toggle finto)
 - [~] Toggle rapido streamer mode nelle impostazioni AyuGram (patch 0008)
 
 ## Aspetto e personalizzazione
-- [~] Font monospace per il testo dei messaggi (patch 0005); font personalizzato da file e per tutta l'interfaccia da fare
-- [~] Icone app Premium già presenti sbloccate localmente (patch 0005); icona AyuGram proprietaria da fare (richiede asset nel bundle)
-- [~] Rimozione coda bolle messaggi (patch 0005); raggio bolle personalizzabile da fare
+- [~] Font monospace (patch 0005) e font personalizzato da file .ttf/.otf importato in locale (patch 0014, solo testo messaggi; tutta l'interfaccia da fare)
+- [~] Icone app Premium sbloccate localmente (patch 0005) e icona AyuGram proprietaria nel bundle come icona alternativa (patch 0014, asset generati nel repo via patch binaria)
+- [~] Rimozione coda bolle (patch 0005) e raggio bolle personalizzabile a preset 0-24pt (patch 0014; 0 ripristina default Telegram)
 - [~] Citazioni/risposte semplici (patch 0005)
-- [~] Avatar squadrati (patch 0005); raggio angoli personalizzabile da fare
-- [ ] Switch stile Material
+- [~] Avatar squadrati (patch 0005) e raggio angoli avatar a preset % (patch 0014; superfici PeerAvatar/ComponentFlow e cache da verificare)
+- [~] Switch stile Material (patch 0014: SwitchNode disegnato Material, controllo nativo per tocchi/stato; SwitchComponent da coprire)
 - [~] Disattiva sfondi/temi personalizzati delle chat (patch 0005)
 - [~] Nascondi storie: striscia in chat list (patch 0004) e anelli avatar (patch 0005)
 - [~] Nascondi canali simili (patch 0005)
-- [ ] Colore copertina adattivo e anteprime link migliorate
-- [ ] Larghezza chat (desktop: moltiplicatore finestra → iOS: iPad/split view)
+- [~] Colore copertina adattivo da cover in cache senza download e anteprime link con thumbnail più grande (patch 0014)
+- [~] Larghezza chat iPad/split a preset 50-200% (patch 0014: colonna dettaglio scalata, master clamp)
 
 ## Chat e messaggi
 - [~] Mostra ID peer in profilo, formato Bot API e Telegram API, copia al tocco (patch 0006)
@@ -72,39 +72,36 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Messaggi dell'utente dal menu contestuale via ricerca in chat per autore (patch 0012)
 - [~] Ripeti messaggio come nuova copia dal menu contestuale (patch 0006; esclusi secret/poll/action media, reply/quote e album non conservati)
 - [~] Nascondi singolo messaggio localmente, ripristino dalle impostazioni AyuGram (patch 0006; presentazionale)
-- [~] Message Shot: immagine messaggio con autore/data/testo (spoiler rivelati), descrizione media, reazioni/viste/inoltri; condividi/copia/salva (patch 0009; tema configurabile e media vero da fare)
+- [~] Message Shot: autore/data/testo (spoiler rivelati), reazioni/viste/inoltri, condividi/copia/salva (patch 0009); media vero solo da cache senza download e tema come app/chiaro/scuro (patch 0016)
 - [~] Conferma prima di inviare sticker, GIF, vocali e video rotondi (patch 0006; stato registratore dopo annullamento da provare su iPhone)
 - [~] Filtro Zalgo (patch 0006; presentazionale)
 - [~] Nascondi condivisione rapida (patch 0006)
-- [ ] Icone al posto delle info inferiori del messaggio
-- [ ] Pulsante inferiore canale configurabile (muto, discussione, notizie)
-- [ ] Scorciatoie admin rapide
+- [~] Icone info messaggio (patch 0014: icona al posto etichetta modificato; viste/reazioni già icone native, inoltri nel footer da verificare)
+- [~] Pulsante inferiore canale configurabile: predefinito/muto-riattiva/discussione/nascosto (patch 0015; join/notizie non nascosti, titolo non localizzato)
+- [~] Scorciatoie admin rapide (patch 0015: Gestione admin nel menu contestuale lista chat per creator/admin, apre profilo/gestione)
 - [~] Disattiva sticker di benvenuto casuale (patch 0006; sticker personalizzati/business intatti)
-- [ ] Avvio automatico widget/bot webapp, webview più alta/larga,
-      webview spoofata come Android
+- [~] Webview bot: tutto schermo, più larga senza strip laterali, spoof Android solo user-agent, auto-open una volta per apertura chat con ritardo 0,6s (patch 0015; platform initData resta server)
 
 ## Barra di scrittura e menu
 - [~] Mostra/nascondi pulsanti composer: allegati, comandi, emoji, microfono,
       auto-eliminazione, regalo, editor AI (patch 0010)
-- [ ] Popup allegati ed emoji attivabili/disattivabili
-- [ ] Voci menu principale configurabili (profilo, bot, gruppo, canale,
-      contatti, chiamate, salvati, denaro, notizie, modalità notte)
+- [~] Popup allegati ed emoji disattivabili e pulsante menu comandi/webapp bot nascondibile (patch 0015; layout mic/allegati da provare)
+- [~] Menu principale configurabile in parte: nascondi schede Contatti/Chiamate/Notizie e pulsante compose (patch 0014, applicato a rebuild root/cambio account); righe Settings/profilo/bot/gruppo/canale/salvati/denaro/notte da fare
 - [~] Voci menu contestuale configurabili: voci AyuGram singole e
       nascondi Rispondi/Copia/Traduci/Fissa/Inoltra/Segnala/Seleziona (patch 0009/0012)
 
 ## Notifiche e sistema
-- [~] Nascondi badge non letti sull'icona app (patch 0007) e badge cartelle (patch 0008); badge tab/righe chat da fare
-- [ ] Disattiva ritardo notifiche
-- [~] Nascondi cartella "Tutte le chat" (patch 0008; resta raggiungibile se è l'unica)
+- [~] Nascondi badge icona app (patch 0007), badge cartelle legacy+V2 (patch 0008+0016), badge tab e badge righe chat (patch 0014)
+- [ ] Disattiva ritardo notifiche — LIMITE: nessun delay client trovato in 13.5, è server-side; niente toggle finto senza relay/server
+- [~] Nascondi cartella "Tutte le chat" legacy e V2 (patch 0008+0016; resta se è l'unica, selezione V2 da provare)
 - [~] Disattiva avviso link nascosti (patch 0007; protezioni login-part/proxy/anti-phishing mantenute)
-- [ ] Riduzione attività di rete
+- [~] Riduzione attività di rete (patch 0016: niente media sponsorizzati, auto-download solo ≤1MB, niente predownload; presenza/polling/sync non ridotti)
 - [~] Segnalazione crash disattivabile (patch 0008, richiede riavvio app)
 
 ## Media (adattamenti iOS)
-- [ ] Anteprima media e reazione rapida (desktop macOS: force click →
-      iOS: long press)
-- [~] Controlli GIF in galleria: seek e play/pausa (patch 0007; loop/velocità da fare)
-- [ ] Seek in vocali e video rotondi
+- [~] Anteprima media e reazione rapida: menu contestuale long-press con reazioni già nativo in Telegram iOS 13.5 (verificato nel codice, da provare su iPhone; nessuna reimplementazione)
+- [~] Controlli GIF in galleria: seek e play/pausa (patch 0007), loop continuo on/off (patch 0015, default on come nativo; velocità da fare)
+- [~] Seek in vocali e video rotondi: seek playlist/media già presente nel codice 13.5 (da provare su iPhone; nessuna reimplementazione dedicata)
 
 ## Piano blocchi successivi (ordine)
 1. Verifica build IPA + prova iPhone Ghost/anti-recall, correzioni.
@@ -129,5 +126,18 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
    notifiche, riduzione rete, pulsante inferiore canale, scorciatoie
    admin, icone info messaggio, webview opzioni, solo emoji/sticker propri,
    filtri notifiche push, streamer push/lockscreen (senza relay: limite iOS).
-7. Build IPA solo quando Emanuele la chiede (crediti GitHub), prova iPhone,
+7. Fatto in codice (patch 0014-0016, da compilare/provare): tab
+   Contatti/Chiamate/Notizie e compose nascondibili, badge tab/righe/V2,
+   cartella Tutte le chat V2, switch Material, font da file (messaggi),
+   icona AyuGram proprietaria, raggio bolle/avatar, larghezza iPad,
+   copertina adattiva/anteprime link, icone info, webview
+   full/larga/Android/auto-open, popup allegati/emoji, pulsante bot
+   nascosto, pulsante canale, scorciatoie admin, solo emoji/sticker
+   propri, GIF loop, riduzione rete, Message Shot media cache/tema,
+   merge sticker recenti 100, esenzione Premium proprio.
+   Restano/limiti: righe Settings configurabili, font tutta interfaccia,
+   SwitchComponent Material, avatar PeerAvatar/ComponentFlow, velocità
+   GIF, filtri push e streamer push/lockscreen e ritardo notifiche
+   (senza relay/server: limiti espliciti, niente toggle finti).
+8. Build IPA solo quando Emanuele la chiede (crediti GitHub), prova iPhone,
    correzioni, poi aggiornamento base a ogni nuova Telegram.

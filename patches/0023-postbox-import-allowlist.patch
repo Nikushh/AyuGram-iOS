@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AyuGram <ayugram@local>
+Date: Sun, 27 Dec 2026 00:00:00 +0000
+Subject: [PATCH] AyuGram: allowlist Postbox import/access for AyuGram files
+
+---
+ submodules/Postbox/AllowedImporters.txt     | 2 ++
+ submodules/Postbox/AllowedPostboxAccess.txt | 4 ++++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/submodules/Postbox/AllowedImporters.txt b/submodules/Postbox/AllowedImporters.txt
+index 7bcf2a91..98cc6fcf 100644
+--- a/submodules/Postbox/AllowedImporters.txt
++++ b/submodules/Postbox/AllowedImporters.txt
+@@ -46,6 +46,8 @@ submodules/PassportUI/Sources/SecureIdLocalResource.swift
+ submodules/PhotoResources/Sources/PassResources.swift
+ submodules/PhotoResources/Sources/PhotoResources.swift
+ submodules/PremiumUI/Sources/PremiumIntroScreen.swift
++submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
++submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+ submodules/ShareItems/Sources/ShareItems.swift
+ submodules/StatisticsUI/Sources/ChannelStatsController.swift
+ submodules/StickerResources/Sources/StickerResources.swift
+diff --git a/submodules/Postbox/AllowedPostboxAccess.txt b/submodules/Postbox/AllowedPostboxAccess.txt
+index ef59f085..52fff351 100644
+--- a/submodules/Postbox/AllowedPostboxAccess.txt
++++ b/submodules/Postbox/AllowedPostboxAccess.txt
+@@ -84,6 +84,9 @@ submodules/PremiumUI/Sources/PhoneDemoComponent.swift
+ submodules/PremiumUI/Sources/PremiumIntroScreen.swift
+ submodules/PremiumUI/Sources/StickersCarouselComponent.swift
+ submodules/SelectablePeerNode/Sources/SelectablePeerNode.swift
++submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
++submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
++submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+ submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift
+ submodules/SettingsUI/Sources/Data and Storage/StorageUsageExceptionsScreen.swift
+ submodules/SettingsUI/Sources/Data and Storage/WebBrowserDomainExceptionItem.swift
+@@ -117,6 +120,7 @@ submodules/TelegramUI/Components/Chat/ChatContextResultPeekContent/Sources/ChatC
+ submodules/TelegramUI/Components/Chat/ChatMediaInputStickerGridItem/Sources/ChatMediaInputStickerGridItem.swift
+ submodules/TelegramUI/Components/Chat/ChatMessageActionBubbleContentNode/Sources/ChatMessageActionBubbleContentNode.swift
+ submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
++submodules/TelegramUI/Components/Chat/ChatMessageAttachedContentNode/Sources/ChatMessageAttachedContentNode.swift
+ submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+ submodules/TelegramUI/Components/Chat/ChatMessageGiftBubbleContentNode/Sources/ChatMessageGiftBubbleContentNode.swift
+ submodules/TelegramUI/Components/Chat/ChatMessageGiveawayBubbleContentNode/Sources/ChatMessageGiveawayBubbleContentNode.swift

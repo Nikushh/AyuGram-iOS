@@ -1,0 +1,74 @@
+diff --git a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
+--- a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
++++ b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
+@@ -41,7 +41,7 @@
+ 
+     required init?(coder: NSCoder) { return nil }
+ 
+-    override func layoutSubviews() {
++    public override func layoutSubviews() {
+         super.layoutSubviews()
+         for (index, layer) in auroraLayers.enumerated() {
+             layer.frame = CGRect(x: -40, y: CGFloat(index) * 26, width: bounds.width + 80, height: 70)
+diff --git a/submodules/ChatListUI/Sources/ChatContextMenus.swift b/submodules/ChatListUI/Sources/ChatContextMenus.swift
+--- a/submodules/ChatListUI/Sources/ChatContextMenus.swift
++++ b/submodules/ChatListUI/Sources/ChatContextMenus.swift
+@@ -204,11 +204,13 @@
+                            case let .channel(channel) = peer,
+                            channel.flags.contains(.isCreator) || channel.adminRights != nil {
+                             items.append(.action(ContextMenuActionItem(text: "Gestione admin", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.contextMenu.primaryColor) }, action: { [weak chatListController] _, f in
+-                                context.sharedContext.pushPeerInfoController(context: context, peer: peer, source: chatListController, push: { controller in
+-                                    if let navigationController = chatListController?.navigationController as? NavigationController {
+-                                        navigationController.pushViewController(controller)
+-                                    }
+-                                })
++                                Task { @MainActor [weak chatListController] in
++                                    context.sharedContext.pushPeerInfoController(context: context, peer: peer, source: chatListController, push: { controller in
++                                        if let navigationController = chatListController?.navigationController as? NavigationController {
++                                            navigationController.pushViewController(controller)
++                                        }
++                                    })
++                                }
+                                 f(.default)
+                             })))
+                             items.append(.separator)
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift
+@@ -8,6 +8,7 @@
+ import ItemListUI
+ import AccountContext
+ import AlertUI
++import PresentationDataUtils
+ 
+ /// AyuGram audio-sticker albums section (patch 0027): create, rename
+ /// and delete albums; rename, delete and move stickers between
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift
+@@ -12,14 +12,14 @@
+ /// rename, delete, move) lives in AyuGram settings.
+ public final class AyuGramAudioAlbumPickerController: ViewController, UITableViewDataSource, UITableViewDelegate {
+     private let context: AccountContext
+-    private let peerId: PeerId
++    private let peerId: EnginePeer.Id
+     private let strings: AyuGramStrings
+     private var albums: [AyuGramAudioStickerAlbums.Album] = []
+     private var selectedAlbum: AyuGramAudioStickerAlbums.Album?
+     private var stickers: [AyuGramAudioStickerAlbums.Sticker] = []
+     private let tableView = UITableView(frame: CGRect(), style: .insetGrouped)
+ 
+-    public init(context: AccountContext, peerId: PeerId) {
++    public init(context: AccountContext, peerId: EnginePeer.Id) {
+         self.context = context
+         self.peerId = peerId
+         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+diff --git a/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegBinding.h b/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegBinding.h
+--- a/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegBinding.h
++++ b/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegBinding.h
+@@ -13,3 +13,5 @@
+ #import <FFMpegBinding/FFMpegLiveMuxer.h>
+ #import <FFMpegBinding/FrameConverter.h>
+ #import <FFMpegBinding/FFMpegMP4StreamWriter.h>
++#import <FFMpegBinding/FFMpegVideoWriter.h>
++#import <FFMpegBinding/FFMpegAyuGramProbe.h>

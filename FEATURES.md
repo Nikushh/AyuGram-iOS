@@ -27,6 +27,29 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Messaggi eliminati semi-trasparenti (patch 0002, toggle)
 - [~] Vista cronologia di un messaggio (menu contestuale → Cronologia AyuGram, patch 0002)
 - [~] Persistenza cronologia salvata (patch 0018): store su file in Application Support per account, scrittura atomica, migrazione dal vecchio UserDefaults; NESSUNA cancellazione automatica (rimossi tetti 2000 messaggi/20 versioni e cap 5000 record): eliminati conservati e versioni restano anche chiudendo l'app finché l'utente non li elimina manualmente (singolo messaggio dalla vista cronologia, o tutti da Impostazioni AyuGram, sempre con conferma); media dei salvati protetti dall'eviction automatica della cache; range delete min-available non cancella gli eliminati conservati. Limiti: lo storage cresce senza tetto; logout/rimozione account/cancellazione dati app rimuovono tutto; svuotare manualmente la cache Telegram o la chat può rimuovere file media/messaggio dalla chat (la cronologia testuale resta)
+- [~] Cronologia salvata per chat (patch 0035, da compilare/provare su
+      iPhone): AyuGram → Dati/cache → "Cronologia salvata per chat"
+      (ricercabile nel menu AyuGram). Elenco chat ordinato per tipo —
+      private, bot, gruppi, supergruppi, canali, poi bloccati e propri
+      solo se ci sono dati, tipo sconosciuto in fondo se il peer non è
+      più in cache locale — con nome chat e conteggio messaggi salvati
+      eliminati/modificati (un messaggio può contare in entrambi).
+      Aprendo una chat: elenco messaggi salvati (anteprima, tipo, data),
+      tocco = apri versioni oppure elimina il singolo messaggio con
+      conferma; "Elimina tutta la cronologia di questa chat" con
+      conferma e conteggio totale/eliminati/modificati. Eliminazione
+      manuale rimuove store, record e marker AyuGramHistoryAttribute
+      dai messaggi ancora in Postbox (eliminati conservati spariscono
+      dalla chat, modificati perdono solo il marchio), come il
+      delete-all esistente. Riusa lo store per account esistente;
+      categorie OFF restano gate a monte e non nascondono i già
+      salvati. Stringhe it/en/ru complete. Limiti: "bloccati" = chat
+      privata con utente bloccato secondo i dati peer in cache (bot
+      bloccato resta tra i bot; autori bloccati/propri in altre chat
+      restano sotto quella chat); "propri" = Messaggi salvati; peer
+      canale non in cache = tipo sconosciuto (supergruppo/canale non
+      distinguibili); elenco non si aggiorna live se arrivano nuovi
+      salvati mentre è aperto (rientrare aggiorna).
 - [~] Shadow ban locale (menu messaggio + impostazioni, patch 0003); non conservare da bloccati (patch 0002)
 - [~] Filtri messaggi regex in chat (patch 0003), anteprima lista chat (patch 0007) e risultati ricerca globale (patch 0011); notifiche push: LIMITE storage estensione non condiviso senza relay, niente toggle finto; ordinamento/badge da fare
 - [~] Aggiungi filtro dal menu contestuale (patch 0003)

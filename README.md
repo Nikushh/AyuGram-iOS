@@ -61,6 +61,15 @@ The complete, honest checklist with per-feature status and limits is in
   message from the history view, or everything from AyuGram settings,
   always with confirmation), remove the account, or clear the app data.
   Storage therefore grows until you clean it up.
+- **Saved history by chat** (AyuGram settings → Data & cache, searchable
+  in the AyuGram menu): chats with saved deleted/edited messages ordered
+  by type — private, bots, groups, supergroups, channels, then blocked
+  and own (Saved Messages) when present — with per-chat deleted/edited
+  counts. Opening a chat lists its saved messages; delete a single
+  message or the chat's whole saved history, always with confirmation
+  and counts. Manual deletion also removes the AyuGram marker from
+  messages still in the local database. Not yet compiled/device-tested
+  for this increment.
 - Regex message filters (chat, chat-list previews, global search
   results) and a local shadow ban.
 
@@ -217,6 +226,8 @@ before calling anything working.
 - `patches/0021-*.patch` — QR sign-in, flag country choice, profile/gift fixes.
 - `patches/0022-*.patch` — runtime winter tab icons, New Year overlay on
   the V2 chat list, Live Activity plist entry, gift-tile clipping.
+- `patches/0035-*.patch` — saved history by chat in Data & cache
+  (per-type chat list, single-message and per-chat manual deletion).
 - `ci/check.sh` — cheap checks: patches apply to the pinned upstream,
   secret scan, relay/telemetry endpoint scan.
 - `ci/build-ipa.sh` and the `AyuGram iOS` workflow — unsigned IPA build

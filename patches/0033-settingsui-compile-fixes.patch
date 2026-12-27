@@ -1,0 +1,78 @@
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
+index e351c483..45f6061c 100644
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
+@@ -24,8 +24,8 @@ public func ayuGramMessageShotImage(context: AccountContext, message: EngineMess
+     let date = formatter.string(from: Date(timeIntervalSince1970: TimeInterval(message.timestamp)))
+ 
+     var reactionParts: [String] = []
+-    var views: Int32?
+-    var forwards: Int32?
++    var views: Int?
++    var forwards: Int?
+     for attribute in message.attributes {
+         if let attribute = attribute as? ReactionsMessageAttribute {
+             for reaction in attribute.reactions where reaction.count > 0 {
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
+index 95842770..93db3b29 100644
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
+@@ -50,7 +50,7 @@ public func ayuGramStreaksController(context: AccountContext) -> ViewController
+         weakController?.present(textAlertController(context: context, title: nil, text: strings.t("streaks.restoreConfirm"), actions: [
+             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+             TextAlertAction(type: .defaultAction, title: strings.t("streaks.restore"), action: {
+-                _ = AyuGramStreaks.restore(accountPeerId: accountPeerId, peerId: PeerId(rows[index].peerId))
++                _ = AyuGramStreaks.restore(accountPeerId: accountPeerId, peerId: EnginePeer.Id(rows[index].peerId))
+                 counter += 1; refresh.set(counter)
+             })
+         ]), in: .window(.root))
+diff --git a/submodules/TelegramCore/Sources/State/Sync/StoreMessage+Updating.swift b/submodules/TelegramCore/Sources/State/Sync/StoreMessage+Updating.swift
+index 5b9a99a0..1fb3e923 100644
+--- a/submodules/TelegramCore/Sources/State/Sync/StoreMessage+Updating.swift
++++ b/submodules/TelegramCore/Sources/State/Sync/StoreMessage+Updating.swift
+@@ -5,7 +5,7 @@ extension StoreMessage {
+     /// `message` to store again with `attributes` and `tags` in place of its own and every other field as stored:
+     /// no custom stable id, the forward info as `StoreMessageForwardInfo(_:)` builds it, the author's id. For the
+     /// replay's `transaction.updateMessage` closures that change only attributes and tags.
+-    convenience init(updating message: Message, attributes: [MessageAttribute], tags: MessageTags) {
++    public convenience init(updating message: Message, attributes: [MessageAttribute], tags: MessageTags) {
+         self.init(id: message.id, customStableId: nil, globallyUniqueId: message.globallyUniqueId, groupingKey: message.groupingKey, threadId: message.threadId, timestamp: message.timestamp, flags: StoreMessageFlags(message.flags), tags: tags, globalTags: message.globalTags, localTags: message.localTags, forwardInfo: message.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: message.author?.id, text: message.text, attributes: attributes, media: message.media)
+     }
+ }
+diff --git a/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift b/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
+index d789ed7c..33fb2201 100644
+--- a/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
++++ b/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
+@@ -12,9 +12,9 @@ import ActivityKit
+ public final class AyuGramCountdownManager {
+     public static let shared = AyuGramCountdownManager()
+     private var timer: Timer?
+-    private var accountPeerId: PeerId?
++    private var accountPeerId: EnginePeer.Id?
+ 
+-    public func refresh(accountPeerId: PeerId) {
++    public func refresh(accountPeerId: EnginePeer.Id) {
+         self.accountPeerId = accountPeerId
+         self.check()
+         if self.timer == nil {
+@@ -25,7 +25,7 @@ public final class AyuGramCountdownManager {
+         }
+     }
+ 
+-    private func check(accountPeerId: PeerId? = nil) {
++    private func check(accountPeerId: EnginePeer.Id? = nil) {
+         guard let accountPeerId = accountPeerId ?? self.accountPeerId else { return }
+         #if canImport(ActivityKit)
+         if #available(iOS 16.1, *) {
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
+index 3d9882cc..122f8cff 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
+@@ -12,6 +12,7 @@ import AnimatedTextComponent
+ import ChatMessagePaymentAlertController
+ import TelegramPresentationData
+ import TelegramNotices
++import PresentationDataUtils
+ 
+ extension ChatControllerImpl {
+     /// AyuGram: optional confirmation before sending stickers/GIFs/voice.

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: AyuGram <ayugram@local>
+From: Starkgram <starkgram@local>
 Date: Sun, 27 Dec 2026 00:00:00 +0000
-Subject: [PATCH] AyuGram: allowlist Postbox import/access for AyuGram files
+Subject: [PATCH] Starkgram: allowlist Postbox import/access for Starkgram files
 
 ---
  submodules/Postbox/AllowedImporters.txt     | 2 ++
@@ -16,8 +16,8 @@ index 7bcf2a91..98cc6fcf 100644
  submodules/PhotoResources/Sources/PassResources.swift
  submodules/PhotoResources/Sources/PhotoResources.swift
  submodules/PremiumUI/Sources/PremiumIntroScreen.swift
-+submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
-+submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
++submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
++submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
  submodules/ShareItems/Sources/ShareItems.swift
  submodules/StatisticsUI/Sources/ChannelStatsController.swift
  submodules/StickerResources/Sources/StickerResources.swift
@@ -29,9 +29,9 @@ index ef59f085..52fff351 100644
  submodules/PremiumUI/Sources/PremiumIntroScreen.swift
  submodules/PremiumUI/Sources/StickersCarouselComponent.swift
  submodules/SelectablePeerNode/Sources/SelectablePeerNode.swift
-+submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
-+submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
-+submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
++submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
++submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
++submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
  submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift
  submodules/SettingsUI/Sources/Data and Storage/StorageUsageExceptionsScreen.swift
  submodules/SettingsUI/Sources/Data and Storage/WebBrowserDomainExceptionItem.swift

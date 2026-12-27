@@ -1,0 +1,177 @@
+From d3fedf10db416cafdc8a2cd058cff2f506131ae8 Mon Sep 17 00:00:00 2001
+From: Starkgram iOS <starkgram@localhost>
+Date: Sat, 26 Dec 2026 19:52:09 +0000
+Subject: [PATCH] Starkgram configurable native context menu, user messages and
+ reactions/views row
+
+---
+ .../Starkgram/StarkgramSettingsController.swift   | 11 +++-
+ .../Sources/Starkgram/StarkgramSettings.swift     | 23 +++++--
+ .../ChatInterfaceStateContextMenus.swift      | 64 ++++++++++++++++++-
+ 3 files changed, 92 insertions(+), 6 deletions(-)
+
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index d5ea9054..d89d2b76 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -240,7 +240,16 @@ private func starkgramEntries(accountPeerId: PeerId) -> [StarkgramEntry] {
+         StarkgramRow(setting: .hideComposerCommandsButton, title: "Nascondi pulsante comandi bot"),
+         StarkgramRow(setting: .hideComposerGiftButton, title: "Nascondi pulsante regalo"),
+         StarkgramRow(setting: .hideComposerAIButton, title: "Nascondi pulsante editor AI"),
+-        StarkgramRow(setting: .hideComposerAutodeleteButton, title: "Nascondi pulsante auto-eliminazione")
++        StarkgramRow(setting: .hideComposerAutodeleteButton, title: "Nascondi pulsante auto-eliminazione"),
++        StarkgramRow(setting: .contextMenuUserMessages, title: "Menu: messaggi di questo utente"),
++        StarkgramRow(setting: .contextMenuReactionsPanel, title: "Menu: reazioni/visualizzazioni"),
++        StarkgramRow(setting: .hideMenuReply, title: "Nascondi voce Rispondi"),
++        StarkgramRow(setting: .hideMenuCopy, title: "Nascondi voce Copia"),
++        StarkgramRow(setting: .hideMenuTranslate, title: "Nascondi voce Traduci"),
++        StarkgramRow(setting: .hideMenuPin, title: "Nascondi voce Fissa"),
++        StarkgramRow(setting: .hideMenuForward, title: "Nascondi voce Inoltra"),
++        StarkgramRow(setting: .hideMenuReport, title: "Nascondi voce Segnala"),
++        StarkgramRow(setting: .hideMenuSelect, title: "Nascondi voce Seleziona")
+     ]
+     for row in chatRows {
+         entries.append(.toggle(.chat, row, value(row.setting)))
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index 35195a1d..ecd43892 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -80,6 +80,15 @@ public enum StarkgramSetting: String, CaseIterable {
+     case hideComposerGiftButton
+     case hideComposerAIButton
+     case hideComposerAutodeleteButton
++    case contextMenuUserMessages
++    case contextMenuReactionsPanel
++    case hideMenuReply
++    case hideMenuCopy
++    case hideMenuTranslate
++    case hideMenuPin
++    case hideMenuForward
++    case hideMenuReport
++    case hideMenuSelect
+ 
+     public var defaultValue: Bool {
+         switch self {
+@@ -108,13 +117,16 @@ public enum StarkgramSetting: String, CaseIterable {
+              .hideComposerAttachButton, .hideComposerEmojiButton,
+              .hideComposerMicButton, .hideComposerCommandsButton,
+              .hideComposerGiftButton, .hideComposerAIButton,
+-             .hideComposerAutodeleteButton:
++             .hideComposerAutodeleteButton,
++             .hideMenuReply, .hideMenuCopy, .hideMenuTranslate,
++             .hideMenuPin, .hideMenuForward, .hideMenuReport, .hideMenuSelect:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
+              .messageShotEnabled, .contextMenuDetails,
+              .contextMenuHideMessage, .contextMenuRepeatMessage,
+-             .contextMenuAddFilter, .contextMenuShadowBan:
++             .contextMenuAddFilter, .contextMenuShadowBan,
++             .contextMenuUserMessages, .contextMenuReactionsPanel:
+             return true
+         }
+     }
+@@ -148,13 +160,16 @@ public enum StarkgramSetting: String, CaseIterable {
+              .hideComposerAttachButton, .hideComposerEmojiButton,
+              .hideComposerMicButton, .hideComposerCommandsButton,
+              .hideComposerGiftButton, .hideComposerAIButton,
+-             .hideComposerAutodeleteButton:
++             .hideComposerAutodeleteButton,
++             .hideMenuReply, .hideMenuCopy, .hideMenuTranslate,
++             .hideMenuPin, .hideMenuForward, .hideMenuReport, .hideMenuSelect:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
+              .messageShotEnabled, .contextMenuDetails,
+              .contextMenuHideMessage, .contextMenuRepeatMessage,
+-             .contextMenuAddFilter, .contextMenuShadowBan:
++             .contextMenuAddFilter, .contextMenuShadowBan,
++             .contextMenuUserMessages, .contextMenuReactionsPanel:
+             return true
+         }
+     }
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index a8d1f52d..49979b25 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -2047,6 +2047,37 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                     f(.dismissWithoutContent)
+                 })))
+             }
++            if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuUserMessages),
++               let starkAuthor = message.author, starkAuthor.id != message.id.peerId {
++                actions.append(.action(ContextMenuActionItem(text: "Messaggi di questo utente (Starkgram)", icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/User"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    f(.dismissWithoutContent)
++                    interfaceInteraction.beginMessageSearch(.member(starkAuthor), "")
++                })))
++            }
++            if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuReactionsPanel) {
++                var starkReactionCount = 0
++                for reaction in mergedMessageReactionsAndPeers(accountPeerId: context.account.peerId, accountPeer: nil, message: message).reactions {
++                    starkReactionCount += Int(reaction.count)
++                }
++                var starkViews: Int?
++                var starkForwards: Int?
++                for attribute in message.attributes {
++                    if let attribute = attribute as? ViewCountMessageAttribute { starkViews = attribute.count }
++                    if let attribute = attribute as? ForwardCountMessageAttribute { starkForwards = attribute.count }
++                }
++                if starkReactionCount > 0 || starkViews != nil || starkForwards != nil {
++                    var starkParts: [String] = []
++                    if starkReactionCount > 0 { starkParts.append("Reazioni: \(starkReactionCount)") }
++                    if let starkViews { starkParts.append("Visualizzazioni: \(starkViews)") }
++                    if let starkForwards { starkParts.append("Inoltri: \(starkForwards)") }
++                    let starkNoAction: ((ContextMenuActionItem.Action) -> Void)? = nil
++                    actions.append(.action(ContextMenuActionItem(text: starkParts.joined(separator: " · "), icon: { theme in
++                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Statistics"), color: theme.actionSheet.primaryTextColor)
++                    }, action: starkNoAction)))
++                }
++            }
+             if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .messageShotEnabled), !message.containsSecretMedia {
+                 actions.append(.action(ContextMenuActionItem(text: "Message Shot (Starkgram)", icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Share"), color: theme.actionSheet.primaryTextColor)
+@@ -2620,7 +2651,38 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+         }
+         
+-        return ContextController.Items(content: .list(actions), tip: nil)
++        // Starkgram: configurable native context-menu entries.
++        let starkStrings = chatPresentationInterfaceState.strings
++        var starkHiddenTexts: Set<String> = []
++        let starkPeerId = context.account.peerId
++        if StarkgramSettings.bool(accountPeerId: starkPeerId, setting: .hideMenuReply) { starkHiddenTexts.insert(starkStrings.Conversation_ContextMenuReply) }
++        if StarkgramSettings.bool(accountPeerId: starkPeerId, setting: .hideMenuCopy) { starkHiddenTexts.insert(starkStrings.Conversation_ContextMenuCopy) }
++        if StarkgramSettings.bool(accountPeerId: starkPeerId, setting: .hideMenuTranslate) { starkHiddenTexts.insert(starkStrings.Conversation_ContextMenuTranslate) }
++        if StarkgramSettings.bool(accountPeerId: starkPeerId, setting: .hideMenuForward) { starkHiddenTexts.insert(starkStrings.Conversation_ContextMenuForward) }
++        if StarkgramSettings.bool(accountPeerId: starkPeerId, setting: .hideMenuReport) { starkHiddenTexts.insert(starkStrings.Conversation_ContextMenuReport) }
++        if StarkgramSettings.bool(accountPeerId: starkPeerId, setting: .hideMenuSelect) { starkHiddenTexts.insert(starkStrings.Conversation_ContextMenuSelect) }
++        if StarkgramSettings.bool(accountPeerId: starkPeerId, setting: .hideMenuPin) {
++            starkHiddenTexts.insert(starkStrings.Conversation_Pin)
++            starkHiddenTexts.insert(starkStrings.Conversation_Unpin)
++        }
++        var starkFiltered: [ContextMenuItem] = []
++        for item in actions {
++            switch item {
++            case let .action(action):
++                if starkHiddenTexts.contains(action.text) { continue }
++                starkFiltered.append(item)
++            case .custom:
++                starkFiltered.append(item)
++            case .separator:
++                if let last = starkFiltered.last, case .action = last {
++                    starkFiltered.append(item)
++                }
++            }
++        }
++        if let last = starkFiltered.last, case .separator = last {
++            starkFiltered.removeLast()
++        }
++        return ContextController.Items(content: .list(starkFiltered), tip: nil)
+     }
+ }
+ 
+-- 
+2.43.0
+

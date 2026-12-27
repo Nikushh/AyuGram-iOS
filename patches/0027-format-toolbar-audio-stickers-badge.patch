@@ -1,18 +1,18 @@
-diff --git a/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegAyuGramProbe.h b/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegAyuGramProbe.h
+diff --git a/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegStarkgramProbe.h b/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegStarkgramProbe.h
 new file mode 100644
 index 00000000..65d87ee6
 --- /dev/null
-+++ b/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegAyuGramProbe.h
++++ b/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegStarkgramProbe.h
 @@ -0,0 +1,15 @@
 +#import <Foundation/Foundation.h>
 +
 +NS_ASSUME_NONNULL_BEGIN
 +
-+/// Strict probe for AyuGram audio stickers. Returns a dictionary with
++/// Strict probe for Starkgram audio stickers. Returns a dictionary with
 +/// NSNumber values for: width, height, duration (seconds, double),
-+/// hasVideoVP9, hasAudioOpus, hasAyuGramMarker. Returns nil when the
++/// hasVideoVP9, hasAudioOpus, hasStarkgramMarker. Returns nil when the
 +/// file cannot be opened as a media container at all.
-+@interface FFMpegAyuGramProbe : NSObject
++@interface FFMpegStarkgramProbe : NSObject
 +
 ++ (nullable NSDictionary<NSString *, NSNumber *> *)probeFileAtPath:(NSString *)path;
 +
@@ -27,29 +27,29 @@ index 53ebe444..89f63dc6 100755
  @interface FFMpegVideoWriter : NSObject
  
  - (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate;
-+/// AyuGram audio sticker variant: adds an Opus audio stream (48 kHz)
-+/// and the AYUGRAM_AUDIO=1 Matroska metadata tag. Feed interleaved
++/// Starkgram audio sticker variant: adds an Opus audio stream (48 kHz)
++/// and the STARKGRAM_AUDIO=1 Matroska metadata tag. Feed interleaved
 +/// 48 kHz PCM with encodeAudioPCMData:sampleRate:channels:isFloat:.
-+- (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate withAyuGramAudio:(bool)withAyuGramAudio;
++- (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate withStarkgramAudio:(bool)withStarkgramAudio;
  - (bool)encodeFrame:(FFMpegAVFrame *)frame;
 +- (bool)encodeAudioPCMData:(NSData *)data sampleRate:(int32_t)sampleRate channels:(int32_t)channels isFloat:(bool)isFloat;
  - (bool)finalizeVideo;
  
  @end
-diff --git a/submodules/FFMpegBinding/Sources/FFMpegAyuGramProbe.m b/submodules/FFMpegBinding/Sources/FFMpegAyuGramProbe.m
+diff --git a/submodules/FFMpegBinding/Sources/FFMpegStarkgramProbe.m b/submodules/FFMpegBinding/Sources/FFMpegStarkgramProbe.m
 new file mode 100644
 index 00000000..287dc4f1
 --- /dev/null
-+++ b/submodules/FFMpegBinding/Sources/FFMpegAyuGramProbe.m
++++ b/submodules/FFMpegBinding/Sources/FFMpegStarkgramProbe.m
 @@ -0,0 +1,80 @@
-+#import <FFMpegBinding/FFMpegAyuGramProbe.h>
++#import <FFMpegBinding/FFMpegStarkgramProbe.h>
 +
 +#include "libavformat/avformat.h"
 +#include "libavcodec/avcodec.h"
 +#include "libavutil/dict.h"
 +#include <string.h>
 +
-+@implementation FFMpegAyuGramProbe
++@implementation FFMpegStarkgramProbe
 +
 ++ (NSDictionary<NSString *, NSNumber *> *)probeFileAtPath:(NSString *)path {
 +    AVFormatContext *formatContext = NULL;
@@ -92,7 +92,7 @@ index 00000000..287dc4f1
 +    }
 +
 +    bool hasMarker = false;
-+    AVDictionaryEntry *entry = av_dict_get(formatContext->metadata, "AYUGRAM_AUDIO", NULL, 0);
++    AVDictionaryEntry *entry = av_dict_get(formatContext->metadata, "STARKGRAM_AUDIO", NULL, 0);
 +    if (entry && entry->value && strcmp(entry->value, "1") == 0) {
 +        hasMarker = true;
 +    }
@@ -100,7 +100,7 @@ index 00000000..287dc4f1
 +    // muxer version; accept the exact tag there too.
 +    if (!hasMarker) {
 +        for (unsigned int i = 0; i < formatContext->nb_streams && !hasMarker; i++) {
-+            AVDictionaryEntry *streamEntry = av_dict_get(formatContext->streams[i]->metadata, "AYUGRAM_AUDIO", NULL, 0);
++            AVDictionaryEntry *streamEntry = av_dict_get(formatContext->streams[i]->metadata, "STARKGRAM_AUDIO", NULL, 0);
 +            if (streamEntry && streamEntry->value && strcmp(streamEntry->value, "1") == 0) {
 +                hasMarker = true;
 +            }
@@ -117,7 +117,7 @@ index 00000000..287dc4f1
 +        @"audioStreams": @(audioStreams),
 +        @"hasVideoVP9": @(hasVideoVP9),
 +        @"hasAudioOpus": @(hasAudioOpus),
-+        @"hasAyuGramMarker": @(hasMarker)
++        @"hasStarkgramMarker": @(hasMarker)
 +    };
 +}
 +
@@ -141,7 +141,7 @@ index 4746828e..4e309e4d 100755
  @property (nonatomic) AVCodecContext *codecContext;
  @property (nonatomic) AVStream *stream;
  @property (nonatomic) int64_t framePts;
-+// AyuGram audio sticker (Opus) state.
++// Starkgram audio sticker (Opus) state.
 +@property (nonatomic) AVCodecContext *audioCodecContext;
 +@property (nonatomic) AVStream *audioStream;
 +@property (nonatomic) NSMutableData *audioBuffer;
@@ -153,10 +153,10 @@ index 4746828e..4e309e4d 100755
  }
  
  - (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate {
-+    return [self setupWithOutputPath:outputPath width:width height:height bitrate:bitrate framerate:framerate withAyuGramAudio:false];
++    return [self setupWithOutputPath:outputPath width:width height:height bitrate:bitrate framerate:framerate withStarkgramAudio:false];
 +}
 +
-+- (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate withAyuGramAudio:(bool)withAyuGramAudio {
++- (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate withStarkgramAudio:(bool)withStarkgramAudio {
      avformat_alloc_output_context2(&_formatContext, nil, "matroska", [outputPath UTF8String]);
      if (!_formatContext) {
          return false;
@@ -164,8 +164,8 @@ index 4746828e..4e309e4d 100755
          return false;
      }
      
-+    if (withAyuGramAudio) {
-+        // AyuGram audio sticker: Opus track + in-file marker tag.
++    if (withStarkgramAudio) {
++        // Starkgram audio sticker: Opus track + in-file marker tag.
 +        // Requires the libopus encoder (enabled in build-ffmpeg-bazel.sh).
 +        const AVCodec *audioCodec = avcodec_find_encoder_by_name("libopus");
 +        if (!audioCodec) {
@@ -219,7 +219,7 @@ index 4746828e..4e309e4d 100755
 +        }
 +        _audioBuffer = [NSMutableData data];
 +        _audioPts = 0;
-+        av_dict_set(&_formatContext->metadata, "AYUGRAM_AUDIO", "1", 0);
++        av_dict_set(&_formatContext->metadata, "STARKGRAM_AUDIO", "1", 0);
 +    }
 +
      ret = avformat_write_header(_formatContext, nil);
@@ -229,7 +229,7 @@ index 4746828e..4e309e4d 100755
      return true;
  }
  
-+- (bool)ayuEncodeAudioSamples:(const int16_t *)samples count:(int)count {
++- (bool)starkEncodeAudioSamples:(const int16_t *)samples count:(int)count {
 +    // count is samples per channel; encoder is stereo S16 48 kHz,
 +    // frame size 960 (20 ms) for Opus.
 +    AVFrame *frame = av_frame_alloc();
@@ -310,7 +310,7 @@ index 4746828e..4e309e4d 100755
 +    [self.audioBuffer appendData:converted];
 +    const NSUInteger frameBytes = 960 * 2 * sizeof(int16_t);
 +    while (self.audioBuffer.length >= frameBytes) {
-+        if (![self ayuEncodeAudioSamples:(const int16_t *)self.audioBuffer.bytes count:960]) {
++        if (![self starkEncodeAudioSamples:(const int16_t *)self.audioBuffer.bytes count:960]) {
 +            return false;
 +        }
 +        [self.audioBuffer replaceBytesInRange:NSMakeRange(0, frameBytes) withBytes:NULL length:0];
@@ -338,7 +338,7 @@ index 4746828e..4e309e4d 100755
 +                [self.audioBuffer increaseLengthBy:padding];
 +            }
 +            while (self.audioBuffer.length >= frameBytes) {
-+                [self ayuEncodeAudioSamples:(const int16_t *)self.audioBuffer.bytes count:960];
++                [self starkEncodeAudioSamples:(const int16_t *)self.audioBuffer.bytes count:960];
 +                [self.audioBuffer replaceBytesInRange:NSMakeRange(0, frameBytes) withBytes:NULL length:0];
 +            }
 +        }
@@ -375,24 +375,24 @@ index 4746828e..4e309e4d 100755
      return true;
  }
  
-diff --git a/submodules/MediaPlayer/Sources/AyuGramAudioStickerProbe.swift b/submodules/MediaPlayer/Sources/AyuGramAudioStickerProbe.swift
+diff --git a/submodules/MediaPlayer/Sources/StarkgramAudioStickerProbe.swift b/submodules/MediaPlayer/Sources/StarkgramAudioStickerProbe.swift
 new file mode 100644
 index 00000000..43ffb181
 --- /dev/null
-+++ b/submodules/MediaPlayer/Sources/AyuGramAudioStickerProbe.swift
++++ b/submodules/MediaPlayer/Sources/StarkgramAudioStickerProbe.swift
 @@ -0,0 +1,36 @@
 +import Foundation
 +import FFMpegBinding
 +
-+/// Strict file-level validation for AyuGram audio stickers
++/// Strict file-level validation for Starkgram audio stickers
 +/// (patch 0027). The attribute prefilter in TelegramCore runs first;
 +/// this probe then requires, in the actual file: exactly one VP9
 +/// video stream at 512x512, exactly one Opus audio stream, a total
-+/// duration of at most ~10.5 seconds and the exact AyuGram metadata
++/// duration of at most ~10.5 seconds and the exact Starkgram metadata
 +/// marker written by the in-app creation flow. Anything else (normal
 +/// videos, GIFs, other people's stickers, forged filenames) fails.
-+public func ayuGramIsValidAudioStickerFile(path: String) -> Bool {
-+    guard let probe = FFMpegAyuGramProbe.probeFile(atPath: path) else {
++public func starkgramIsValidAudioStickerFile(path: String) -> Bool {
++    guard let probe = FFMpegStarkgramProbe.probeFile(atPath: path) else {
 +        return false
 +    }
 +    let width = probe["width"]?.intValue ?? 0
@@ -402,7 +402,7 @@ index 00000000..43ffb181
 +    let audioStreams = probe["audioStreams"]?.intValue ?? 0
 +    let hasVideoVP9 = probe["hasVideoVP9"]?.boolValue ?? false
 +    let hasAudioOpus = probe["hasAudioOpus"]?.boolValue ?? false
-+    let hasMarker = probe["hasAyuGramMarker"]?.boolValue ?? false
++    let hasMarker = probe["hasStarkgramMarker"]?.boolValue ?? false
 +    guard width == 512 && height == 512 else {
 +        return false
 +    }
@@ -417,11 +417,11 @@ index 00000000..43ffb181
 +    }
 +    return true
 +}
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
 new file mode 100644
 index 00000000..dc4fcbd4
 --- /dev/null
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
 @@ -0,0 +1,256 @@
 +import Foundation
 +import UIKit
@@ -434,11 +434,11 @@ index 00000000..dc4fcbd4
 +import AccountContext
 +import AlertUI
 +
-+/// AyuGram audio-sticker albums section (patch 0027): create, rename
++/// Starkgram audio-sticker albums section (patch 0027): create, rename
 +/// and delete albums; rename, delete and move stickers between
 +/// albums. Sending happens from the chat format toolbar album
-+/// picker. Storage is local per account (AyuGramAudioStickerAlbums).
-+private enum AyuGramAlbumEntry: ItemListNodeEntry {
++/// picker. Storage is local per account (StarkgramAudioStickerAlbums).
++private enum StarkgramAlbumEntry: ItemListNodeEntry {
 +    case header(String)
 +    case album(Int, String, String)
 +    case newAlbum(String)
@@ -457,7 +457,7 @@ index 00000000..dc4fcbd4
 +        case .footer: return 9999
 +        }
 +    }
-+    static func <(lhs: AyuGramAlbumEntry, rhs: AyuGramAlbumEntry) -> Bool { return lhs.stableId < rhs.stableId }
++    static func <(lhs: StarkgramAlbumEntry, rhs: StarkgramAlbumEntry) -> Bool { return lhs.stableId < rhs.stableId }
 +
 +    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
 +        let action = arguments as! (Int) -> Void
@@ -486,7 +486,7 @@ index 00000000..dc4fcbd4
 +    }
 +}
 +
-+public func ayuGramAudioAlbumsController(context: AccountContext) -> ViewController {
++public func starkgramAudioAlbumsController(context: AccountContext) -> ViewController {
 +    let accountPeerId = context.account.peerId
 +    let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
 +    var counter = 0
@@ -496,15 +496,15 @@ index 00000000..dc4fcbd4
 +        counter += 1
 +        refresh.set(counter)
 +    }
-+    func strings() -> AyuGramStrings {
++    func strings() -> StarkgramStrings {
 +        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-+        return AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        return StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +    }
 +    func promptTitle(initial: String, apply: @escaping (String) -> Void) {
 +        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
 +        let strings = strings()
 +        var dismissImpl: (() -> Void)?
-+        let controller = ayuGramTextInputAlert(context: context, title: strings.t("albums.albumName"), initial: initial, applyTitle: presentationData.strings.Common_Done, cancelTitle: presentationData.strings.Common_Cancel, apply: { title in
++        let controller = starkgramTextInputAlert(context: context, title: strings.t("albums.albumName"), initial: initial, applyTitle: presentationData.strings.Common_Done, cancelTitle: presentationData.strings.Common_Cancel, apply: { title in
 +            dismissImpl?()
 +            apply(title)
 +        })
@@ -513,18 +513,18 @@ index 00000000..dc4fcbd4
 +        }
 +        weakController?.present(controller, in: .window(.root))
 +    }
-+    func albumMenu(album: AyuGramAudioStickerAlbums.Album) {
++    func albumMenu(album: StarkgramAudioStickerAlbums.Album) {
 +        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
 +        let strings = strings()
 +        weakController?.present(textAlertController(context: context, title: album.title, text: "", actions: [
 +            TextAlertAction(type: .genericAction, title: strings.t("albums.rename"), action: {
 +                promptTitle(initial: album.title) { title in
-+                    AyuGramAudioStickerAlbums.renameAlbum(accountPeerId: accountPeerId, albumId: album.id, title: title)
++                    StarkgramAudioStickerAlbums.renameAlbum(accountPeerId: accountPeerId, albumId: album.id, title: title)
 +                    bump()
 +                }
 +            }),
 +            TextAlertAction(type: .defaultDestructiveAction, title: strings.t("albums.delete"), action: {
-+                AyuGramAudioStickerAlbums.deleteAlbum(accountPeerId: accountPeerId, albumId: album.id)
++                StarkgramAudioStickerAlbums.deleteAlbum(accountPeerId: accountPeerId, albumId: album.id)
 +                if selectedAlbumId == album.id {
 +                    selectedAlbumId = nil
 +                }
@@ -533,24 +533,24 @@ index 00000000..dc4fcbd4
 +            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
 +        ]), in: .window(.root))
 +    }
-+    func stickerMenu(sticker: AyuGramAudioStickerAlbums.Sticker) {
++    func stickerMenu(sticker: StarkgramAudioStickerAlbums.Sticker) {
 +        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
 +        let strings = strings()
 +        var actions: [TextAlertAction] = []
 +        actions.append(TextAlertAction(type: .genericAction, title: strings.t("albums.rename"), action: {
 +            promptTitle(initial: sticker.title) { title in
-+                AyuGramAudioStickerAlbums.renameSticker(accountPeerId: accountPeerId, stickerId: sticker.id, title: title)
++                StarkgramAudioStickerAlbums.renameSticker(accountPeerId: accountPeerId, stickerId: sticker.id, title: title)
 +                bump()
 +            }
 +        }))
-+        for album in AyuGramAudioStickerAlbums.albums(accountPeerId: accountPeerId) where album.id != sticker.albumId {
++        for album in StarkgramAudioStickerAlbums.albums(accountPeerId: accountPeerId) where album.id != sticker.albumId {
 +            actions.append(TextAlertAction(type: .genericAction, title: "\(strings.t("albums.moveTo")): \(album.title)", action: {
-+                AyuGramAudioStickerAlbums.moveSticker(accountPeerId: accountPeerId, stickerId: sticker.id, toAlbumId: album.id)
++                StarkgramAudioStickerAlbums.moveSticker(accountPeerId: accountPeerId, stickerId: sticker.id, toAlbumId: album.id)
 +                bump()
 +            }))
 +        }
 +        actions.append(TextAlertAction(type: .defaultDestructiveAction, title: strings.t("albums.delete"), action: {
-+            AyuGramAudioStickerAlbums.deleteSticker(accountPeerId: accountPeerId, stickerId: sticker.id)
++            StarkgramAudioStickerAlbums.deleteSticker(accountPeerId: accountPeerId, stickerId: sticker.id)
 +            bump()
 +        }))
 +        actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
@@ -560,7 +560,7 @@ index 00000000..dc4fcbd4
 +    let action: (Int) -> Void = { index in
 +        if index == 1 {
 +            promptTitle(initial: "") { title in
-+                let album = AyuGramAudioStickerAlbums.createAlbum(accountPeerId: accountPeerId, title: title)
++                let album = StarkgramAudioStickerAlbums.createAlbum(accountPeerId: accountPeerId, title: title)
 +                selectedAlbumId = album.id
 +                bump()
 +            }
@@ -571,12 +571,12 @@ index 00000000..dc4fcbd4
 +            guard let selectedAlbumId else {
 +                return
 +            }
-+            let stickers = AyuGramAudioStickerAlbums.stickers(accountPeerId: accountPeerId, albumId: selectedAlbumId)
++            let stickers = StarkgramAudioStickerAlbums.stickers(accountPeerId: accountPeerId, albumId: selectedAlbumId)
 +            if stickers.indices.contains(index - 2000) {
 +                stickerMenu(sticker: stickers[index - 2000])
 +            }
 +        } else if index >= 1000 {
-+            let albums = AyuGramAudioStickerAlbums.albums(accountPeerId: accountPeerId)
++            let albums = StarkgramAudioStickerAlbums.albums(accountPeerId: accountPeerId)
 +            if albums.indices.contains(index - 1000) {
 +                let album = albums[index - 1000]
 +                // Tap opens the album; the menu (rename/delete) is
@@ -595,17 +595,17 @@ index 00000000..dc4fcbd4
 +    |> deliverOnMainQueue
 +    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        var presentationData = presentationData
-+        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +        presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
-+        var entries: [AyuGramAlbumEntry] = []
-+        let albums = AyuGramAudioStickerAlbums.albums(accountPeerId: accountPeerId)
++        var entries: [StarkgramAlbumEntry] = []
++        let albums = StarkgramAudioStickerAlbums.albums(accountPeerId: accountPeerId)
 +        if let selectedAlbumId, let album = albums.first(where: { $0.id == selectedAlbumId }) {
 +            entries.append(.header(album.title))
 +            entries.append(.back("‹ \(strings.t("albums.title"))"))
 +            if let albumIndex = albums.firstIndex(where: { $0.id == album.id }) {
 +                entries.append(.album(albumIndex, "✎ \(album.title)", ""))
 +            }
-+            let stickers = AyuGramAudioStickerAlbums.stickers(accountPeerId: accountPeerId, albumId: album.id)
++            let stickers = StarkgramAudioStickerAlbums.stickers(accountPeerId: accountPeerId, albumId: album.id)
 +            if stickers.isEmpty {
 +                entries.append(.footer(strings.t("albums.emptyStickers")))
 +            }
@@ -620,7 +620,7 @@ index 00000000..dc4fcbd4
 +                entries.append(.footer(strings.t("albums.empty")))
 +            }
 +            for (index, album) in albums.enumerated() {
-+                let count = AyuGramAudioStickerAlbums.stickers(accountPeerId: accountPeerId, albumId: album.id).count
++                let count = StarkgramAudioStickerAlbums.stickers(accountPeerId: accountPeerId, albumId: album.id).count
 +                entries.append(.album(index, album.title, String(format: strings.t("albums.stickerCount"), count)))
 +            }
 +            entries.append(.newAlbum(strings.t("albums.new")))
@@ -637,7 +637,7 @@ index 00000000..dc4fcbd4
 +
 +/// Small text-input alert built on UIAlertController, wrapped as a
 +/// Display ViewController for presentation from ItemList screens.
-+private func ayuGramTextInputAlert(context: AccountContext, title: String, initial: String, applyTitle: String, cancelTitle: String, apply: @escaping (String) -> Void) -> ViewController {
++private func starkgramTextInputAlert(context: AccountContext, title: String, initial: String, applyTitle: String, cancelTitle: String, apply: @escaping (String) -> Void) -> ViewController {
 +    let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
 +    alert.addTextField { textField in
 +        textField.text = initial
@@ -649,10 +649,10 @@ index 00000000..dc4fcbd4
 +            apply(title)
 +        }
 +    })
-+    return AyuGramAlertWrapperController(alert: alert)
++    return StarkgramAlertWrapperController(alert: alert)
 +}
 +
-+private final class AyuGramAlertWrapperController: ViewController {
++private final class StarkgramAlertWrapperController: ViewController {
 +    private let alert: UIAlertController
 +    private var presented = false
 +
@@ -679,13 +679,13 @@ index 00000000..dc4fcbd4
 +        }
 +    }
 +}
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
 index 37998765..15f551b5 100644
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
-@@ -37,9 +37,9 @@ private enum AyuGramCategory: Int32, CaseIterable {
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -37,9 +37,9 @@ private enum StarkgramCategory: Int32, CaseIterable {
          case .history: return [.saveDeletedMessages, .saveEditedHistory, .saveHistoryPrivateChats, .saveHistoryForBots, .saveHistoryGroups, .saveHistorySupergroups, .saveHistoryChannels, .saveHistoryBlockedUsers, .saveHistoryOwnMessages, .translucentDeletedMessages]
-         case .forward: return [.ayuForwardEnabled, .hideCopyRestrictions, .liftScreenshotRestrictions]
+         case .forward: return [.starkForwardEnabled, .hideCopyRestrictions, .liftScreenshotRestrictions]
          case .appearance: return [.removeBubbleTails, .monospaceMessageFont, .customFontEnabled, .unlockPremiumAppIcons, .disableChatWallpapers, .hideSimilarChannels, .hideStoryRings, .disableStories, .simpleQuotes, .squareAvatars, .materialSwitches, .adaptiveCoverColor, .improvedLinkPreviews]
 -        case .chat: return [.showPeerIdInProfile, .showMessageSeconds, .showForwardCount, .zalgoFilterEnabled, .hideReactionsInPrivateChats, .hideReactionsInGroups, .hideReactionsInChannels, .disableWelcomeSticker, .confirmStickerSend, .confirmGifSend, .confirmVoiceSend, .hideQuickShare, .messageShotEnabled, .contextMenuDetails, .contextMenuHideMessage, .contextMenuRepeatMessage, .contextMenuAddFilter, .contextMenuShadowBan, .contextMenuUserMessages, .contextMenuReactionsPanel, .adminShortcuts, .messageInfoIcons, .filtersEnabled, .filtersEnabledInChats, .filtersOutsideChats]
 -        case .composer: return [.hideComposerAttachButton, .hideComposerEmojiButton, .hideComposerMicButton, .hideComposerCommandsButton, .hideComposerGiftButton, .hideComposerAIButton, .hideComposerAutodeleteButton, .disableAttachmentPopup, .disableEmojiPopup, .hideBotCommandsMenuButton, .hideMenuReply, .hideMenuCopy, .hideMenuTranslate, .hideMenuPin, .hideMenuForward, .hideMenuReport, .hideMenuSelect, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .hideSettingsPaymentRows, .hideSettingsSupportRows, .hideSettingsWalletRow, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp]
@@ -696,16 +696,16 @@ index 37998765..15f551b5 100644
          case .system: return [.hideSponsoredMessages, .disableLinkWarning, .hideUnreadBadges, .hideTabBadges, .hideChatRowBadges, .hideAllChatsFolder, .hideInternalBadges, .disableCrashReporting, .reduceNetworkActivity]
          case .premium: return [.localPremium, .hideOthersPremium]
          case .translator: return [.translatorEnabled]
-@@ -148,6 +148,8 @@ private func ayuGramEntries(accountPeerId: PeerId, strings: AyuGramStrings, quer
+@@ -148,6 +148,8 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, quer
                  }
              }
              disclosure("action.newFilter", "", 0)
 +        case .media:
 +            disclosure("action.audioAlbums", "", 18)
          case .extra:
-             disclosure("action.swipeThreshold", "\(AyuGramSettings.intValue(accountId: accountId, key: "swipeThresholdPercent", defaultValue: 50))%", 16)
+             disclosure("action.swipeThreshold", "\(StarkgramSettings.intValue(accountId: accountId, key: "swipeThresholdPercent", defaultValue: 50))%", 16)
              disclosure("action.streaks", "", 17)
-@@ -167,7 +169,7 @@ private func ayuGramEntries(accountPeerId: PeerId, strings: AyuGramStrings, quer
+@@ -167,7 +169,7 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, quer
              anyMatch = true
              entries.append(.header(category, strings.t(category.key)))
              entries.append(contentsOf: rows)
@@ -714,53 +714,53 @@ index 37998765..15f551b5 100644
                  entries.append(.footer(category, strings.t(footer)))
              }
          }
-@@ -218,6 +220,8 @@ public func ayuGramSettingsController(context: AccountContext) -> ViewController
-             ayuGramClearSavedHistory(context: context, accountPeerId: accountPeerId, presenter: weakController, completion: bump)
+@@ -218,6 +220,8 @@ public func starkgramSettingsController(context: AccountContext) -> ViewController
+             starkgramClearSavedHistory(context: context, accountPeerId: accountPeerId, presenter: weakController, completion: bump)
          case 17:
-             weakController?.push(ayuGramStreaksController(context: context))
+             weakController?.push(starkgramStreaksController(context: context))
 +        case 18:
-+            weakController?.push(ayuGramAudioAlbumsController(context: context))
++            weakController?.push(starkgramAudioAlbumsController(context: context))
          case 10...16:
-             ayuGramCycleValue(context: context, accountId: accountId, index: index, presenter: weakController, completion: bump)
+             starkgramCycleValue(context: context, accountId: accountId, index: index, presenter: weakController, completion: bump)
          default:
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramAudioStickers.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramAudioStickers.swift
 new file mode 100644
 index 00000000..4834b060
 --- /dev/null
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramAudioStickers.swift
 @@ -0,0 +1,444 @@
 +import Foundation
 +import Postbox
 +
-+/// AyuGram audio stickers (patch 0027).
++/// Starkgram audio stickers (patch 0027).
 +///
-+/// An AyuGram audio sticker is a normal animated video sticker
++/// An Starkgram audio sticker is a normal animated video sticker
 +/// (VP9, 512x512, `video/webm`, sticker attribute) that additionally
-+/// carries an Opus audio track and two AyuGram markers:
-+///   * an in-file Matroska metadata tag (`AYUGRAM_AUDIO=1`), written by
-+///     the AyuGram creation flow in the sticker editor, and
-+///   * the document filename `ayugram-audio-sticker.webm`.
++/// carries an Opus audio track and two Starkgram markers:
++///   * an in-file Matroska metadata tag (`STARKGRAM_AUDIO=1`), written by
++///     the Starkgram creation flow in the sticker editor, and
++///   * the document filename `starkgram-audio-sticker.webm`.
 +///
 +/// Other clients ignore both markers and the audio track and simply
-+/// show a muted animated sticker. AyuGram plays the audio only after
++/// show a muted animated sticker. Starkgram plays the audio only after
 +/// strict validation (see `passesAttributePrefilter` plus the file
 +/// probe in MediaPlayer): a normal video, a GIF, a custom emoji or
 +/// somebody else's sticker can never be treated as an audio sticker,
 +/// because the sticker attribute, the exact 512x512 size, the
 +/// <= 10 second duration, the filename marker, the in-file tag and a
 +/// real Opus track are all required.
-+public enum AyuGramAudioSticker {
-+    public static let fileName = "ayugram-audio-sticker.webm"
-+    public static let metadataKey = "AYUGRAM_AUDIO"
++public enum StarkgramAudioSticker {
++    public static let fileName = "starkgram-audio-sticker.webm"
++    public static let metadataKey = "STARKGRAM_AUDIO"
 +    public static let metadataValue = "1"
 +    public static let maxDuration: Double = 10.0
 +    /// Opt-in public marker a user can put in their bio so other
-+    /// AyuGram users can recognise them. Only ever added by the user
-+    /// themselves; AyuGram never edits the bio automatically.
-+    public static let bioMarker = "AyuGram🎧"
++    /// Starkgram users can recognise them. Only ever added by the user
++    /// themselves; Starkgram never edits the bio automatically.
++    public static let bioMarker = "Starkgram🎧"
 +
 +    /// Synchronous attribute prefilter. No file access. Every check is
-+    /// required; failing any one means "not an AyuGram audio sticker".
++    /// required; failing any one means "not an Starkgram audio sticker".
 +    public static func passesAttributePrefilter(file: TelegramMediaFile) -> Bool {
 +        guard file.mimeType == "video/webm" else {
 +            return false
@@ -798,7 +798,7 @@ index 00000000..4834b060
 +
 +    /// Builds the TelegramMediaFile for a stored album sticker so it
 +    /// can be enqueued as a normal sticker message.
-+    public static func mediaFile(for sticker: AyuGramAudioStickerAlbums.Sticker) -> TelegramMediaFile? {
++    public static func mediaFile(for sticker: StarkgramAudioStickerAlbums.Sticker) -> TelegramMediaFile? {
 +        guard let datacenterId = sticker.cloudDatacenterId,
 +              let fileId = sticker.cloudFileId,
 +              let accessHash = sticker.cloudAccessHash else {
@@ -833,18 +833,18 @@ index 00000000..4834b060
 +    }
 +}
 +
-+/// Local registry of peers seen using AyuGram, for the profile badge.
++/// Local registry of peers seen using Starkgram, for the profile badge.
 +///
 +/// Telegram does not tell third-party clients which app another user
-+/// is using, and AyuGram has no server or relay, so there is no live
-+/// "using AyuGram right now" signal. The honest maximum: remember
-+/// when a verified AyuGram signal was received from a peer (an
-+/// AyuGram audio sticker passing the strict prefilter, not forwarded)
++/// is using, and Starkgram has no server or relay, so there is no live
++/// "using Starkgram right now" signal. The honest maximum: remember
++/// when a verified Starkgram signal was received from a peer (an
++/// Starkgram audio sticker passing the strict prefilter, not forwarded)
 +/// and show the active badge only while that signal is recent. Known
-+/// AyuGram peers without a recent signal get a "no recent AyuGram
++/// Starkgram peers without a recent signal get a "no recent Starkgram
 +/// signal" text, never a false claim about what they are using now.
 +/// Unknown peers get nothing.
-+public enum AyuGramBadgeRegistry {
++public enum StarkgramBadgeRegistry {
 +    /// How long a verified signal counts as "recent".
 +    public static let recentWindow: TimeInterval = 15.0 * 60.0
 +
@@ -856,7 +856,7 @@ index 00000000..4834b060
 +    private static let lock = NSLock()
 +
 +    private static func storageKey(accountPeerId: PeerId) -> String {
-+        return "ayugram.\(accountPeerId.toInt64()).badgePeers"
++        return "starkgram.\(accountPeerId.toInt64()).badgePeers"
 +    }
 +
 +    private static func load(accountPeerId: PeerId) -> [String: Record] {
@@ -867,7 +867,7 @@ index 00000000..4834b060
 +        return records
 +    }
 +
-+    /// Records a verified AyuGram signal from a peer. Idempotent:
++    /// Records a verified Starkgram signal from a peer. Idempotent:
 +    /// only writes (and bumps the UI) when the record actually moves
 +    /// forward by more than a minute.
 +    public static func recordSignal(accountPeerId: PeerId, peerId: PeerId, source: String, at timestamp: TimeInterval) {
@@ -882,7 +882,7 @@ index 00000000..4834b060
 +        if let data = try? JSONEncoder().encode(records) {
 +            UserDefaults.standard.set(data, forKey: storageKey(accountPeerId: accountPeerId))
 +        }
-+        AyuGramSettings.bumpUIVersion()
++        StarkgramSettings.bumpUIVersion()
 +    }
 +
 +    public enum State {
@@ -911,7 +911,7 @@ index 00000000..4834b060
 +/// (deduplicated by a content hash), so adding the same sticker to
 +/// several albums never duplicates the file. Albums are a purely
 +/// local organisation layer: Telegram sticker packs are untouched.
-+public enum AyuGramAudioStickerAlbums {
++public enum StarkgramAudioStickerAlbums {
 +    public struct Album: Codable, Identifiable {
 +        public var id: String
 +        public var title: String
@@ -946,7 +946,7 @@ index 00000000..4834b060
 +        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
 +            return nil
 +        }
-+        let dir = base.appendingPathComponent("AyuGram/audio-stickers-\(accountPeerId.toInt64())", isDirectory: true)
++        let dir = base.appendingPathComponent("Starkgram/audio-stickers-\(accountPeerId.toInt64())", isDirectory: true)
 +        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 +        return dir
 +    }
@@ -970,7 +970,7 @@ index 00000000..4834b060
 +            return
 +        }
 +        try? data.write(to: url, options: [.atomic])
-+        AyuGramSettings.bumpUIVersion()
++        StarkgramSettings.bumpUIVersion()
 +    }
 +
 +    public static func albums(accountPeerId: PeerId) -> [Album] {
@@ -997,7 +997,7 @@ index 00000000..4834b060
 +        defer { lock.unlock() }
 +        var store = load(accountPeerId: accountPeerId)
 +        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-+        let album = Album(id: UUID().uuidString, title: trimmed.isEmpty ? "AyuGram" : trimmed, createdAt: Date().timeIntervalSince1970)
++        let album = Album(id: UUID().uuidString, title: trimmed.isEmpty ? "Starkgram" : trimmed, createdAt: Date().timeIntervalSince1970)
 +        store.albums.append(album)
 +        save(accountPeerId: accountPeerId, store: store)
 +        return album
@@ -1147,7 +1147,7 @@ index 00000000..4834b060
 +    // MARK: - Pending destination album for the creation flow
 +
 +    private static func pendingAlbumKey(accountPeerId: PeerId) -> String {
-+        return "ayugram.\(accountPeerId.toInt64()).audioStickerPendingAlbumId"
++        return "starkgram.\(accountPeerId.toInt64()).audioStickerPendingAlbumId"
 +    }
 +
 +    public static func setPendingAlbumId(accountPeerId: PeerId, albumId: String?) {
@@ -1170,27 +1170,27 @@ index 00000000..4834b060
 +        if let first = existing.first {
 +            return first
 +        }
-+        return createAlbum(accountPeerId: accountPeerId, title: "AyuGram Audio")
++        return createAlbum(accountPeerId: accountPeerId, title: "Starkgram Audio")
 +    }
 +}
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
 index 3a281b2f..44a12f76 100644
---- a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
-@@ -241,6 +241,37 @@ public struct AyuGramStrings {
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -241,6 +241,37 @@ public struct StarkgramStrings {
          "history.deleteSaved": "Elimina cronologia salvata",
          "confirm.send": "Inviare?",
          "confirm.cancel": "Annulla",
 +        "formatToolbarEnabled": "Barra formattazione + invio multiplo (fino a 999)",
 +        "audioStickersEnabled": "Sticker animati con audio (creazione in app, max 10s)",
-+        "audioStickerTapPlay": "Riproduci audio sticker AyuGram al tocco",
-+        "profileBadgeEnabled": "Badge AyuGram sul mio profilo",
-+        "profileBadgeOthersEnabled": "Badge AyuGram sui profili degli altri",
-+        "badgeBioMarkerEnabled": "Riconosci marker AyuGram in bio",
-+        "action.audioAlbums": "Album sticker audio AyuGram",
++        "audioStickerTapPlay": "Riproduci audio sticker Starkgram al tocco",
++        "profileBadgeEnabled": "Badge Starkgram sul mio profilo",
++        "profileBadgeOthersEnabled": "Badge Starkgram sui profili degli altri",
++        "badgeBioMarkerEnabled": "Riconosci marker Starkgram in bio",
++        "action.audioAlbums": "Album sticker audio Starkgram",
 +        "footer.composer": "La barra applica lo stile a tutto il messaggio scritto. Invio multiplo: stesso messaggio fino a 999 volte, con stop; Telegram può limitare gli invii troppo rapidi.",
-+        "footer.media": "Gli sticker audio si creano solo nell'editor sticker AyuGram (max 10s, 512x512): gli altri client li vedono muti. Video, GIF e sticker altrui non vengono mai trattati come sticker audio.",
-+        "footer.badge": "Telegram non dice quale app usa un utente e AyuGram non ha server: badge attivo solo con segnale AyuGram verificato recente (sticker audio ricevuto). Per farti riconoscere aggiungi AyuGram🎧 alla tua bio.",
++        "footer.media": "Gli sticker audio si creano solo nell'editor sticker Starkgram (max 10s, 512x512): gli altri client li vedono muti. Video, GIF e sticker altrui non vengono mai trattati come sticker audio.",
++        "footer.badge": "Telegram non dice quale app usa un utente e Starkgram non ha server: badge attivo solo con segnale Starkgram verificato recente (sticker audio ricevuto). Per farti riconoscere aggiungi Starkgram🎧 alla tua bio.",
 +        "toolbar.repeatTitle": "Invio multiplo",
 +        "toolbar.repeatConfirm": "Inviare lo stesso messaggio %d volte?",
 +        "toolbar.stop": "Stop",
@@ -1205,30 +1205,30 @@ index 3a281b2f..44a12f76 100644
 +        "albums.moveTo": "Sposta in album",
 +        "albums.send": "Invia",
 +        "albums.notUploaded": "Sticker non ancora caricato: invialo una volta dall'editor per poterlo reinviare dall'album.",
-+        "albums.saveToAlbum": "Salva in album AyuGram e invia",
++        "albums.saveToAlbum": "Salva in album Starkgram e invia",
 +        "albums.newAlbumSend": "Nuovo album e invia",
 +        "albums.albumName": "Nome album",
-+        "badge.usingNow": "🎧 Sta usando AyuGram (segnale recente)",
-+        "badge.knownNoSignal": "Utente AyuGram: nessun segnale recente",
-+        "badge.bioMarker": "🎧 Utente AyuGram (marker in bio)",
-+        "badge.own": "🎧 AyuGram",
++        "badge.usingNow": "🎧 Sta usando Starkgram (segnale recente)",
++        "badge.knownNoSignal": "Utente Starkgram: nessun segnale recente",
++        "badge.bioMarker": "🎧 Utente Starkgram (marker in bio)",
++        "badge.own": "🎧 Starkgram",
      ]
      static let en: [String: String] = [
          "signIn.qr": "Log in with QR code",
-@@ -463,6 +494,37 @@ public struct AyuGramStrings {
+@@ -463,6 +494,37 @@ public struct StarkgramStrings {
          "history.deleteSaved": "Delete saved history",
          "confirm.send": "Send?",
          "confirm.cancel": "Cancel",
 +        "formatToolbarEnabled": "Format toolbar + repeat send (up to 999)",
 +        "audioStickersEnabled": "Animated stickers with audio (in-app creation, max 10s)",
-+        "audioStickerTapPlay": "Play AyuGram sticker audio on tap",
-+        "profileBadgeEnabled": "AyuGram badge on my profile",
-+        "profileBadgeOthersEnabled": "AyuGram badge on other profiles",
-+        "badgeBioMarkerEnabled": "Recognise AyuGram bio marker",
-+        "action.audioAlbums": "AyuGram audio sticker albums",
++        "audioStickerTapPlay": "Play Starkgram sticker audio on tap",
++        "profileBadgeEnabled": "Starkgram badge on my profile",
++        "profileBadgeOthersEnabled": "Starkgram badge on other profiles",
++        "badgeBioMarkerEnabled": "Recognise Starkgram bio marker",
++        "action.audioAlbums": "Starkgram audio sticker albums",
 +        "footer.composer": "The toolbar applies a style to the whole written message. Repeat send: the same message up to 999 times, with stop; Telegram may limit sends that are too fast.",
-+        "footer.media": "Audio stickers are created only in the AyuGram sticker editor (max 10s, 512x512): other clients see them muted. Videos, GIFs and other people's stickers are never treated as audio stickers.",
-+        "footer.badge": "Telegram does not reveal which app a user is on and AyuGram has no server: the active badge needs a recent verified AyuGram signal (audio sticker received). To be recognised, add AyuGram🎧 to your bio.",
++        "footer.media": "Audio stickers are created only in the Starkgram sticker editor (max 10s, 512x512): other clients see them muted. Videos, GIFs and other people's stickers are never treated as audio stickers.",
++        "footer.badge": "Telegram does not reveal which app a user is on and Starkgram has no server: the active badge needs a recent verified Starkgram signal (audio sticker received). To be recognised, add Starkgram🎧 to your bio.",
 +        "toolbar.repeatTitle": "Repeat send",
 +        "toolbar.repeatConfirm": "Send the same message %d times?",
 +        "toolbar.stop": "Stop",
@@ -1243,30 +1243,30 @@ index 3a281b2f..44a12f76 100644
 +        "albums.moveTo": "Move to album",
 +        "albums.send": "Send",
 +        "albums.notUploaded": "Sticker not uploaded yet: send it once from the editor before resending it from the album.",
-+        "albums.saveToAlbum": "Save to AyuGram album and send",
++        "albums.saveToAlbum": "Save to Starkgram album and send",
 +        "albums.newAlbumSend": "New album and send",
 +        "albums.albumName": "Album name",
-+        "badge.usingNow": "🎧 Using AyuGram (recent signal)",
-+        "badge.knownNoSignal": "AyuGram user: no recent signal",
-+        "badge.bioMarker": "🎧 AyuGram user (bio marker)",
-+        "badge.own": "🎧 AyuGram",
++        "badge.usingNow": "🎧 Using Starkgram (recent signal)",
++        "badge.knownNoSignal": "Starkgram user: no recent signal",
++        "badge.bioMarker": "🎧 Starkgram user (bio marker)",
++        "badge.own": "🎧 Starkgram",
      ]
      static let ru: [String: String] = [
          "signIn.qr": "Войти по QR-коду",
-@@ -685,5 +747,36 @@ public struct AyuGramStrings {
+@@ -685,5 +747,36 @@ public struct StarkgramStrings {
          "history.deleteSaved": "Удалить сохранённую историю",
          "confirm.send": "Отправить?",
          "confirm.cancel": "Отмена",
 +        "formatToolbarEnabled": "Панель форматирования + повторная отправка (до 999)",
 +        "audioStickersEnabled": "Анимированные стикеры со звуком (создание в приложении, макс. 10 с)",
-+        "audioStickerTapPlay": "Воспроизводить звук стикеров AyuGram по нажатию",
-+        "profileBadgeEnabled": "Значок AyuGram в моём профиле",
-+        "profileBadgeOthersEnabled": "Значок AyuGram в чужих профилях",
-+        "badgeBioMarkerEnabled": "Распознавать маркер AyuGram в био",
-+        "action.audioAlbums": "Альбомы аудио-стикеров AyuGram",
++        "audioStickerTapPlay": "Воспроизводить звук стикеров Starkgram по нажатию",
++        "profileBadgeEnabled": "Значок Starkgram в моём профиле",
++        "profileBadgeOthersEnabled": "Значок Starkgram в чужих профилях",
++        "badgeBioMarkerEnabled": "Распознавать маркер Starkgram в био",
++        "action.audioAlbums": "Альбомы аудио-стикеров Starkgram",
 +        "footer.composer": "Панель применяет стиль ко всему написанному сообщению. Повторная отправка: то же сообщение до 999 раз, с остановкой; Telegram может ограничивать слишком частые отправки.",
-+        "footer.media": "Аудио-стикеры создаются только в редакторе стикеров AyuGram (макс. 10 с, 512x512): другие клиенты видят их без звука. Видео, GIF и чужие стикеры никогда не считаются аудио-стикерами.",
-+        "footer.badge": "Telegram не сообщает, каким приложением пользуется человек, а у AyuGram нет сервера: активный значок требует недавнего проверенного сигнала AyuGram (полученный аудио-стикер). Чтобы вас узнавали, добавьте AyuGram🎧 в био.",
++        "footer.media": "Аудио-стикеры создаются только в редакторе стикеров Starkgram (макс. 10 с, 512x512): другие клиенты видят их без звука. Видео, GIF и чужие стикеры никогда не считаются аудио-стикерами.",
++        "footer.badge": "Telegram не сообщает, каким приложением пользуется человек, а у Starkgram нет сервера: активный значок требует недавнего проверенного сигнала Starkgram (полученный аудио-стикер). Чтобы вас узнавали, добавьте Starkgram🎧 в био.",
 +        "toolbar.repeatTitle": "Повторная отправка",
 +        "toolbar.repeatConfirm": "Отправить то же сообщение %d раз?",
 +        "toolbar.stop": "Стоп",
@@ -1281,20 +1281,20 @@ index 3a281b2f..44a12f76 100644
 +        "albums.moveTo": "Переместить в альбом",
 +        "albums.send": "Отправить",
 +        "albums.notUploaded": "Стикер ещё не загружен: отправьте его один раз из редактора, чтобы пересылать из альбома.",
-+        "albums.saveToAlbum": "Сохранить в альбом AyuGram и отправить",
++        "albums.saveToAlbum": "Сохранить в альбом Starkgram и отправить",
 +        "albums.newAlbumSend": "Новый альбом и отправить",
 +        "albums.albumName": "Название альбома",
-+        "badge.usingNow": "🎧 Использует AyuGram (недавний сигнал)",
-+        "badge.knownNoSignal": "Пользователь AyuGram: нет недавнего сигнала",
-+        "badge.bioMarker": "🎧 Пользователь AyuGram (маркер в био)",
-+        "badge.own": "🎧 AyuGram",
++        "badge.usingNow": "🎧 Использует Starkgram (недавний сигнал)",
++        "badge.knownNoSignal": "Пользователь Starkgram: нет недавнего сигнала",
++        "badge.bioMarker": "🎧 Пользователь Starkgram (маркер в био)",
++        "badge.own": "🎧 Starkgram",
      ]
  }
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
 index eba3e642..bdaa658c 100644
---- a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
-@@ -138,6 +138,13 @@ public enum AyuGramSetting: String, CaseIterable {
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -138,6 +138,13 @@ public enum StarkgramSetting: String, CaseIterable {
      case channelBackgroundClippingFix
      case giftsRearrangeGapFix
      case giftsRegularVisualFix
@@ -1308,7 +1308,7 @@ index eba3e642..bdaa658c 100644
  
      public var defaultValue: Bool {
          switch self {
-@@ -187,14 +194,18 @@ public enum AyuGramSetting: String, CaseIterable {
+@@ -187,14 +194,18 @@ public enum StarkgramSetting: String, CaseIterable {
               .hideSettingsWalletRow,
               .saveHistoryOwnMessages, .newYearMode, .newYearCountdown,
               .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled,
@@ -1319,7 +1319,7 @@ index eba3e642..bdaa658c 100644
 +             .badgeBioMarkerEnabled:
              return false
          case .translucentDeletedMessages, .filtersEnabled,
-              .ayuForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
               .messageShotEnabled, .contextMenuDetails,
               .contextMenuHideMessage, .contextMenuRepeatMessage,
               .contextMenuAddFilter, .contextMenuShadowBan,
@@ -1329,16 +1329,16 @@ index eba3e642..bdaa658c 100644
              return true
          }
      }
-@@ -263,7 +274,7 @@ public enum AyuGramSettings {
+@@ -263,7 +274,7 @@ public enum StarkgramSettings {
              // covering view exists before any account context.
-             defaults.set(value, forKey: "ayugram.global.streamerMode")
+             defaults.set(value, forKey: "starkgram.global.streamerMode")
          }
 -        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions].contains(setting) {
 +        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled].contains(setting) {
              // Avatar rendering has no reliable account id: mirror globally.
-             defaults.set(value, forKey: "ayugram.global.\(setting.rawValue)")
+             defaults.set(value, forKey: "starkgram.global.\(setting.rawValue)")
          }
-@@ -603,6 +614,25 @@ public enum AyuGramSettings {
+@@ -603,6 +614,25 @@ public enum StarkgramSettings {
          bumpUIVersion()
      }
  
@@ -1369,15 +1369,15 @@ index 083e3afa..b2824ecb 100644
 --- a/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
 +++ b/submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift
 @@ -139,6 +139,25 @@ extension ReplayContext {
-                     AyuGramStreaks.record(accountPeerId: accountPeerId, peerId: id.peerId, peerName: peer.nameOrPhone, incoming: message.flags.contains(.Incoming), timestamp: message.timestamp)
+                     StarkgramStreaks.record(accountPeerId: accountPeerId, peerId: id.peerId, peerName: peer.nameOrPhone, incoming: message.flags.contains(.Incoming), timestamp: message.timestamp)
                  }
              }
-+            // AyuGram badge signal (patch 0027): an incoming,
-+            // non-forwarded AyuGram audio sticker (strict attribute
++            // Starkgram badge signal (patch 0027): an incoming,
++            // non-forwarded Starkgram audio sticker (strict attribute
 +            // prefilter) from a non-bot user is a verified signal
-+            // that the author uses AyuGram. Nothing is sent anywhere;
++            // that the author uses Starkgram. Nothing is sent anywhere;
 +            // the record is local only.
-+            if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeOthersEnabled) {
++            if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeOthersEnabled) {
 +                for message in messages {
 +                    guard case let .Id(id) = message.id, id.namespace == Namespaces.Message.Cloud,
 +                          message.flags.contains(.Incoming), message.forwardInfo == nil else { continue }
@@ -1385,8 +1385,8 @@ index 083e3afa..b2824ecb 100644
 +                    guard authorId.namespace == Namespaces.Peer.CloudUser, authorId != accountPeerId,
 +                          let peer = transaction.getPeer(authorId) as? TelegramUser, peer.botInfo == nil else { continue }
 +                    for media in message.media {
-+                        if let file = media as? TelegramMediaFile, AyuGramAudioSticker.passesAttributePrefilter(file: file) {
-+                            AyuGramBadgeRegistry.recordSignal(accountPeerId: accountPeerId, peerId: authorId, source: "audioSticker", at: TimeInterval(message.timestamp))
++                        if let file = media as? TelegramMediaFile, StarkgramAudioSticker.passesAttributePrefilter(file: file) {
++                            StarkgramBadgeRegistry.recordSignal(accountPeerId: accountPeerId, peerId: authorId, source: "audioSticker", at: TimeInterval(message.timestamp))
 +                        }
 +                    }
 +                }
@@ -1412,7 +1412,7 @@ index 26320664..d64a4eb7 100644
                              }
                              attributes.append(.documentAttributeImageSize(.init(w: dimensions.width, h: dimensions.height)))
 +                            if let fileName {
-+                                // AyuGram audio sticker marker (filename).
++                                // Starkgram audio sticker marker (filename).
 +                                attributes.append(.documentAttributeFilename(.init(fileName: fileName)))
 +                            }
                              return account.network.request(Api.functions.messages.uploadMedia(flags: 0, businessConnectionId: nil, peer: inputPeer, media: Api.InputMedia.inputMediaUploadedDocument(.init(flags: flags, file: file, thumb: thumbnailFile, mimeType: mimeType, attributes: attributes, stickers: nil, videoCover: nil, videoTimestamp: nil, ttlSeconds: nil))))
@@ -1441,13 +1441,13 @@ index 6b2da6e4..ea116640 100644
                      return emojiTapAction(false)
                  }
                  if let file = self.telegramFile {
-+                    // AyuGram audio sticker (patch 0027): strict
++                    // Starkgram audio sticker (patch 0027): strict
 +                    // attribute prefilter first; the file probe then
 +                    // requires the in-file marker + Opus track. Normal
 +                    // videos, GIFs and other stickers never reach the
 +                    // player and keep the default tap behaviour.
-+                    if AyuGramAudioSticker.passesAttributePrefilter(file: file),
-+                       AyuGramSettings.bool(accountPeerId: item.context.account.peerId, setting: .audioStickerTapPlay) {
++                    if StarkgramAudioSticker.passesAttributePrefilter(file: file),
++                       StarkgramSettings.bool(accountPeerId: item.context.account.peerId, setting: .audioStickerTapPlay) {
 +                        return .optionalAction({ [weak self] in
 +                            guard let self else {
 +                                return
@@ -1463,7 +1463,7 @@ index 6b2da6e4..ea116640 100644
 +                                let path = data.storagePath
 +                                let complete = data.complete
 +                                Queue.concurrentDefaultQueue().async {
-+                                    let valid = complete && ayuGramIsValidAudioStickerFile(path: path)
++                                    let valid = complete && starkgramIsValidAudioStickerFile(path: path)
 +                                    Queue.mainQueue().async {
 +                                        if valid {
 +                                            if let animationNode = self.animationNode as? AnimatedStickerNode {
@@ -1488,11 +1488,11 @@ index 6b2da6e4..ea116640 100644
                      let noPremium = item.message.attributes.contains(where: { attribute in
                          if attribute is NonPremiumMessageAttribute {
                              return true
-diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift
 new file mode 100644
 index 00000000..46cf6e4a
 --- /dev/null
-+++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift
 @@ -0,0 +1,137 @@
 +import Foundation
 +import UIKit
@@ -1502,24 +1502,24 @@ index 00000000..46cf6e4a
 +import AccountContext
 +import SwiftSignalKit
 +
-+/// AyuGram audio-sticker album picker shown from the format toolbar
++/// Starkgram audio-sticker album picker shown from the format toolbar
 +/// in a chat (patch 0027): albums first, then stickers; tapping a
 +/// sticker sends it to the current chat. Organisation (create,
-+/// rename, delete, move) lives in AyuGram settings.
-+public final class AyuGramAudioAlbumPickerController: ViewController, UITableViewDataSource, UITableViewDelegate {
++/// rename, delete, move) lives in Starkgram settings.
++public final class StarkgramAudioAlbumPickerController: ViewController, UITableViewDataSource, UITableViewDelegate {
 +    private let context: AccountContext
 +    private let peerId: PeerId
-+    private let strings: AyuGramStrings
-+    private var albums: [AyuGramAudioStickerAlbums.Album] = []
-+    private var selectedAlbum: AyuGramAudioStickerAlbums.Album?
-+    private var stickers: [AyuGramAudioStickerAlbums.Sticker] = []
++    private let strings: StarkgramStrings
++    private var albums: [StarkgramAudioStickerAlbums.Album] = []
++    private var selectedAlbum: StarkgramAudioStickerAlbums.Album?
++    private var stickers: [StarkgramAudioStickerAlbums.Sticker] = []
 +    private let tableView = UITableView(frame: CGRect(), style: .insetGrouped)
 +
 +    public init(context: AccountContext, peerId: PeerId) {
 +        self.context = context
 +        self.peerId = peerId
 +        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-+        self.strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        self.strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +        super.init(navigationBarPresentationData: nil)
 +        self.title = self.strings.t("albums.title")
 +    }
@@ -1545,9 +1545,9 @@ index 00000000..46cf6e4a
 +    }
 +
 +    private func reload() {
-+        self.albums = AyuGramAudioStickerAlbums.albums(accountPeerId: self.context.account.peerId)
++        self.albums = StarkgramAudioStickerAlbums.albums(accountPeerId: self.context.account.peerId)
 +        if let selectedAlbum = self.selectedAlbum {
-+            self.stickers = AyuGramAudioStickerAlbums.stickers(accountPeerId: self.context.account.peerId, albumId: selectedAlbum.id)
++            self.stickers = StarkgramAudioStickerAlbums.stickers(accountPeerId: self.context.account.peerId, albumId: selectedAlbum.id)
 +        } else {
 +            self.stickers = []
 +        }
@@ -1582,7 +1582,7 @@ index 00000000..46cf6e4a
 +            content.secondaryText = nil
 +        } else {
 +            let album = self.albums[indexPath.row]
-+            let count = AyuGramAudioStickerAlbums.stickers(accountPeerId: self.context.account.peerId, albumId: album.id).count
++            let count = StarkgramAudioStickerAlbums.stickers(accountPeerId: self.context.account.peerId, albumId: album.id).count
 +            content.text = album.title
 +            content.secondaryText = String(format: self.strings.t("albums.stickerCount"), count)
 +        }
@@ -1602,7 +1602,7 @@ index 00000000..46cf6e4a
 +                return
 +            }
 +            let sticker = self.stickers[indexPath.row - 1]
-+            guard let file = AyuGramAudioSticker.mediaFile(for: sticker) else {
++            guard let file = StarkgramAudioSticker.mediaFile(for: sticker) else {
 +                let alert = UIAlertController(title: nil, message: self.strings.t("albums.notUploaded"), preferredStyle: .alert)
 +                alert.addAction(UIAlertAction(title: "OK", style: .default))
 +                self.present(alert, animated: true)
@@ -1631,21 +1631,21 @@ index 00000000..46cf6e4a
 +        self.reload()
 +    }
 +}
-diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramFormatToolbarView.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramFormatToolbarView.swift
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
 new file mode 100644
 index 00000000..632be0c5
 --- /dev/null
-+++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramFormatToolbarView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
 @@ -0,0 +1,183 @@
 +import Foundation
 +import UIKit
 +import TelegramCore
 +
-+/// AyuGram format toolbar (patch 0027): a row above the composer with
++/// Starkgram format toolbar (patch 0027): a row above the composer with
 +/// every Telegram text style, applied to the whole written message,
 +/// plus repeat-send count (1...999), a stop button while a repeat
 +/// sequence runs, and the audio-sticker album picker entry.
-+public enum AyuGramFormatAction {
++public enum StarkgramFormatAction {
 +    case bold
 +    case italic
 +    case underline
@@ -1656,8 +1656,8 @@ index 00000000..632be0c5
 +    case codeBlock
 +}
 +
-+public final class AyuGramFormatToolbarView: UIView {
-+    public var formatAction: ((AyuGramFormatAction) -> Void)?
++public final class StarkgramFormatToolbarView: UIView {
++    public var formatAction: ((StarkgramFormatAction) -> Void)?
 +    public var repeatCountChanged: ((Int) -> Void)?
 +    public var stopRequested: (() -> Void)?
 +    public var albumsRequested: (() -> Void)?
@@ -1688,7 +1688,7 @@ index 00000000..632be0c5
 +        self.stackView.alignment = .center
 +        self.scrollView.addSubview(self.stackView)
 +
-+        let styles: [(String, AyuGramFormatAction, UIFont)] = [
++        let styles: [(String, StarkgramFormatAction, UIFont)] = [
 +            ("B", .bold, UIFont.boldSystemFont(ofSize: 16.0)),
 +            ("I", .italic, UIFont.italicSystemFont(ofSize: 16.0)),
 +            ("U", .underline, UIFont.systemFont(ofSize: 16.0)),
@@ -1769,10 +1769,10 @@ index 00000000..632be0c5
 +
 +    private func updateCountTitle() {
 +        // The send path consumed and reset the count: reflect that.
-+        if AyuGramSettings.repeatSendCount == 1 && self.repeatCount != 1 && AyuGramSettings.repeatSendProgress.sent >= AyuGramSettings.repeatSendProgress.total {
++        if StarkgramSettings.repeatSendCount == 1 && self.repeatCount != 1 && StarkgramSettings.repeatSendProgress.sent >= StarkgramSettings.repeatSendProgress.total {
 +            self.repeatCount = 1
 +        }
-+        let progress = AyuGramSettings.repeatSendProgress
++        let progress = StarkgramSettings.repeatSendProgress
 +        if progress.total > 1 && progress.sent < progress.total {
 +            self.countButton.setTitle("\(progress.sent)/\(progress.total)", for: .normal)
 +            self.stopButton.isHidden = false
@@ -1828,14 +1828,14 @@ index fb26271b..82a6a1fc 100644
      // Bubble-free mode only: the "next channel" island growing out of the text field, while a topic is pulled up.
      private var overscrollIsland: ChatOverscrollIslandHost?
      private let accessoryPanelContainer: UIView
-+    // AyuGram format toolbar (patch 0027).
-+    private let ayuToolbarView = AyuGramFormatToolbarView()
-+    private let ayuToolbarHeight: CGFloat = 36.0
-+    private var ayuToolbarEnabled: Bool {
++    // Starkgram format toolbar (patch 0027).
++    private let starkToolbarView = StarkgramFormatToolbarView()
++    private let starkToolbarHeight: CGFloat = 36.0
++    private var starkToolbarEnabled: Bool {
 +        guard let context = self.context else {
 +            return false
 +        }
-+        return AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .formatToolbarEnabled)
++        return StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .formatToolbarEnabled)
 +    }
      public let textInputNodeClippingContainer: UIView
      public let textInputSeparator: GlassBackgroundView.ContentColorView
@@ -1844,30 +1844,30 @@ index fb26271b..82a6a1fc 100644
          self.glassBackgroundContainer.contentView.addSubview(self.textInputContainerBackgroundView)
          
          self.textInputContainerBackgroundView.contentView.addSubview(self.accessoryPanelContainer)
-+        self.accessoryPanelContainer.addSubview(self.ayuToolbarView)
-+        self.ayuToolbarView.formatAction = { [weak self] action in
-+            self?.ayuApplyFormatToAll(action)
++        self.accessoryPanelContainer.addSubview(self.starkToolbarView)
++        self.starkToolbarView.formatAction = { [weak self] action in
++            self?.starkApplyFormatToAll(action)
 +        }
-+        self.ayuToolbarView.repeatCountChanged = { count in
-+            AyuGramSettings.repeatSendCount = count
++        self.starkToolbarView.repeatCountChanged = { count in
++            StarkgramSettings.repeatSendCount = count
 +        }
-+        self.ayuToolbarView.stopRequested = {
-+            AyuGramSettings.repeatSendStopRequested = true
++        self.starkToolbarView.stopRequested = {
++            StarkgramSettings.repeatSendStopRequested = true
 +        }
-+        self.ayuToolbarView.albumsRequested = { [weak self] in
++        self.starkToolbarView.albumsRequested = { [weak self] in
 +            guard let self, let context = self.context, let peerId = self.presentationInterfaceState?.chatLocation.peerId else {
 +                return
 +            }
-+            let picker = AyuGramAudioAlbumPickerController(context: context, peerId: peerId)
++            let picker = StarkgramAudioAlbumPickerController(context: context, peerId: peerId)
 +            self.interfaceInteraction?.presentController(picker, nil)
 +        }
-+        self.ayuToolbarView.confirmRepeatCount = { [weak self] count, completion in
++        self.starkToolbarView.confirmRepeatCount = { [weak self] count, completion in
 +            guard let self else {
 +                completion(false)
 +                return
 +            }
-+            let languageCode = self.presentationInterfaceState?.strings.primaryComponent.languageCode ?? AyuGramSettings.telegramLanguageCode
-+            let strings = AyuGramStrings(languageCode: languageCode)
++            let languageCode = self.presentationInterfaceState?.strings.primaryComponent.languageCode ?? StarkgramSettings.telegramLanguageCode
++            let strings = StarkgramStrings(languageCode: languageCode)
 +            let alert = UIAlertController(title: strings.t("toolbar.repeatTitle"), message: String(format: strings.t("toolbar.repeatConfirm"), count), preferredStyle: .alert)
 +            alert.addAction(UIAlertAction(title: strings.t("confirm.cancel"), style: .cancel) { _ in
 +                completion(false)
@@ -1888,8 +1888,8 @@ index fb26271b..82a6a1fc 100644
      override public func minimalHeight(interfaceState: ChatPresentationInterfaceState, metrics: LayoutMetrics) -> CGFloat {
          let textFieldMinHeight = calclulateTextFieldMinHeight(interfaceState, metrics: metrics)
          var minimalHeight: CGFloat = 14.0 + textFieldMinHeight
-+        if self.ayuToolbarEnabled {
-+            minimalHeight += self.ayuToolbarHeight
++        if self.starkToolbarEnabled {
++            minimalHeight += self.starkToolbarHeight
 +        }
          // Collapsed, the agent composer is the regular one's size and stands as high.
          if self.resolveIsAgentLayout(interfaceState) && !self.resolveIsAgentCollapsed(interfaceState) {
@@ -1898,14 +1898,14 @@ index fb26271b..82a6a1fc 100644
              contentHeight += accessoryPanelSize.height
          }
          
-+        // AyuGram format toolbar row above the text field.
-+        if self.ayuToolbarEnabled {
-+            self.ayuToolbarView.isHidden = false
-+            let ayuToolbarFrame = CGRect(x: 0.0, y: contentHeight, width: textInputWidth, height: self.ayuToolbarHeight)
-+            transition.updateFrame(view: self.ayuToolbarView, frame: ayuToolbarFrame)
-+            contentHeight += self.ayuToolbarHeight
++        // Starkgram format toolbar row above the text field.
++        if self.starkToolbarEnabled {
++            self.starkToolbarView.isHidden = false
++            let starkToolbarFrame = CGRect(x: 0.0, y: contentHeight, width: textInputWidth, height: self.starkToolbarHeight)
++            transition.updateFrame(view: self.starkToolbarView, frame: starkToolbarFrame)
++            contentHeight += self.starkToolbarHeight
 +        } else {
-+            self.ayuToolbarView.isHidden = true
++            self.starkToolbarView.isHidden = true
 +        }
 +
          // The field's height once this layout is done (it grows for the text taken from a voice draft, or shrinks back to
@@ -1915,8 +1915,8 @@ index fb26271b..82a6a1fc 100644
          }
      }
      
-+    /// AyuGram: apply/remove a style on the WHOLE written message.
-+    private func ayuApplyFormatToAll(_ action: AyuGramFormatAction) {
++    /// Starkgram: apply/remove a style on the WHOLE written message.
++    private func starkApplyFormatToAll(_ action: StarkgramFormatAction) {
 +        guard let richTextInputNode = self.richTextInputNode else {
 +            return
 +        }
@@ -2020,7 +2020,7 @@ index a783cd23..beaac824 100644
          AVNumberOfChannelsKey: channels,
          AVChannelLayoutKey: Data(bytes: &layout, count: MemoryLayout<AudioChannelLayout>.size)
      ]
-+    // AyuGram audio stickers need 48 kHz PCM for the Opus encoder.
++    // Starkgram audio stickers need 48 kHz PCM for the Opus encoder.
 +    if let sampleRate = (encoderSettings[AVSampleRateKey] as? NSNumber)?.intValue, sampleRate == 48000 {
 +        settings[AVSampleRateKey] = 48000
 +        settings[AVLinearPCMBitDepthKey] = 16
@@ -2041,11 +2041,11 @@ index 55febddf..f7dd66ae 100644
      
      let audioSettings: [String: Any]
 -    if isSticker || isAvatar {
-+    // AyuGram audio sticker (patch 0027): only when the user enabled
-+    // it in AyuGram settings and is creating a sticker in-app. The
++    // Starkgram audio sticker (patch 0027): only when the user enabled
++    // it in Starkgram settings and is creating a sticker in-app. The
 +    // reader then delivers 48 kHz stereo PCM for the Opus track.
-+    let isAyuGramAudioSticker = isSticker && AyuGramSettings.globalBool(setting: .audioStickersEnabled)
-+    if isAyuGramAudioSticker {
++    let isStarkgramAudioSticker = isSticker && StarkgramSettings.globalBool(setting: .audioStickersEnabled)
++    if isStarkgramAudioSticker {
 +        audioSettings = [
 +            AVFormatIDKey: kAudioFormatMPEG4AAC,
 +            AVSampleRateKey: 48000,
@@ -2068,7 +2068,7 @@ index 55febddf..f7dd66ae 100644
          frameRate: frameRate,
          preferredDuration: isSticker ? duration: nil
      )
-+    configuration.isAyuGramAudioSticker = isAyuGramAudioSticker
++    configuration.isStarkgramAudioSticker = isStarkgramAudioSticker
 +    return configuration
  }
 diff --git a/submodules/TelegramUI/Components/MediaEditor/Sources/MediaEditorVideoExport.swift b/submodules/TelegramUI/Components/MediaEditor/Sources/MediaEditorVideoExport.swift
@@ -2079,9 +2079,9 @@ index fbc50d2b..f25c5f7c 100644
          public var values: MediaEditorValues
          public var frameRate: Float
          public var preferredDuration: Double?
-+        /// AyuGram audio sticker: keep the audio track (Opus) and the
-+        /// AyuGram marker instead of producing a muted sticker.
-+        public var isAyuGramAudioSticker: Bool = false
++        /// Starkgram audio sticker: keep the audio track (Opus) and the
++        /// Starkgram marker instead of producing a muted sticker.
++        public var isStarkgramAudioSticker: Bool = false
          
          public init(
              videoSettings: [String: Any],
@@ -2093,7 +2093,7 @@ index 4095ae05..87e07594 100644
      
      let ffmpegWriter = FFMpegVideoWriter()
      var pool: CVPixelBufferPool?
-+    private var isAyuGramAudioSticker = false
++    private var isStarkgramAudioSticker = false
      
      let conversionInfo: vImage_ARGBToYpCbCr
      
@@ -2102,8 +2102,8 @@ index 4095ae05..87e07594 100644
          self.pool = pool
          
 -        if !self.ffmpegWriter.setup(withOutputPath: outputPath, width: width, height: height, bitrate: 240 * 1000, framerate: 30) {
-+        self.isAyuGramAudioSticker = configuration.isAyuGramAudioSticker
-+        if !self.ffmpegWriter.setup(withOutputPath: outputPath, width: width, height: height, bitrate: 240 * 1000, framerate: 30, withAyuGramAudio: configuration.isAyuGramAudioSticker) {
++        self.isStarkgramAudioSticker = configuration.isStarkgramAudioSticker
++        if !self.ffmpegWriter.setup(withOutputPath: outputPath, width: width, height: height, bitrate: 240 * 1000, framerate: 30, withStarkgramAudio: configuration.isStarkgramAudioSticker) {
              self.status = .failed
          }
      }
@@ -2112,7 +2112,7 @@ index 4095ae05..87e07594 100644
      
      func requestAudioDataWhenReady(on queue: DispatchQueue, using block: @escaping () -> Void) {
 -        
-+        if self.isAyuGramAudioSticker {
++        if self.isStarkgramAudioSticker {
 +            queue.async {
 +                block()
 +            }
@@ -2125,13 +2125,13 @@ index 4095ae05..87e07594 100644
      
      var isReadyForMoreAudioData: Bool {
 -        return false
-+        return self.isAyuGramAudioSticker
++        return self.isStarkgramAudioSticker
      }
 -    
 +
      func appendAudioBuffer(_ buffer: CMSampleBuffer) -> Bool {
 -        return false
-+        guard self.isAyuGramAudioSticker else {
++        guard self.isStarkgramAudioSticker else {
 +            return false
 +        }
 +        guard let formatDescription = CMSampleBufferGetFormatDescription(buffer),
@@ -2162,14 +2162,14 @@ index f02af4f2..6e0030b2 100644
          return filtered
      }
      
-+    /// AyuGram audio sticker creation is opt-in in AyuGram settings
++    /// Starkgram audio sticker creation is opt-in in Starkgram settings
 +    /// and only happens through this in-app sticker editor flow.
-+    private var ayuGramAudioStickerEnabled: Bool {
-+        return AyuGramSettings.bool(accountPeerId: self.context.account.peerId, setting: .audioStickersEnabled)
++    private var starkgramAudioStickerEnabled: Bool {
++        return StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: .audioStickersEnabled)
 +    }
 +
      private func preferredStickerDuration() -> Double {
-+        let cap = self.ayuGramAudioStickerEnabled ? AyuGramAudioSticker.maxDuration : 3.0
++        let cap = self.starkgramAudioStickerEnabled ? StarkgramAudioSticker.maxDuration : 3.0
          if let duration = self.node.mediaEditor?.duration, duration > 0.0 {
 -            return min(3.0, duration)
 +            return min(cap, duration)
@@ -2193,7 +2193,7 @@ index f02af4f2..6e0030b2 100644
              imagesReady.set(true)
          }
 -        var file = stickerFile(resource: resource, thumbnailResource: thumbnailResource, size: Int64(0), dimensions: PixelDimensions(image.size), duration: self.preferredStickerDuration(), isVideo: isVideo)
-+        var file = stickerFile(resource: resource, thumbnailResource: thumbnailResource, size: Int64(0), dimensions: PixelDimensions(image.size), duration: self.preferredStickerDuration(), isVideo: isVideo, ayuGramAudio: self.ayuGramAudioStickerEnabled)
++        var file = stickerFile(resource: resource, thumbnailResource: thumbnailResource, size: Int64(0), dimensions: PixelDimensions(image.size), duration: self.preferredStickerDuration(), isVideo: isVideo, starkgramAudio: self.starkgramAudioStickerEnabled)
          
          var menuItems: [ContextMenuItem] = []
          var hasEmojiSelection = true
@@ -2202,12 +2202,12 @@ index f02af4f2..6e0030b2 100644
                      c?.pushItems(items: .single(items))
                  })))
 +
-+                if isVideo && self.ayuGramAudioStickerEnabled {
-+                    // AyuGram: choose the destination audio album
++                if isVideo && self.starkgramAudioStickerEnabled {
++                    // Starkgram: choose the destination audio album
 +                    // (existing or new) before sending. The sticker is
 +                    // stored in that album, not in a new album each time.
-+                    let ayuStrings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
-+                    menuItems.append(.action(ContextMenuActionItem(text: ayuStrings.t("albums.saveToAlbum"), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddSticker"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, f in
++                    let starkStrings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++                    menuItems.append(.action(ContextMenuActionItem(text: starkStrings.t("albums.saveToAlbum"), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddSticker"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, f in
 +                        guard let self else {
 +                            return
 +                        }
@@ -2219,13 +2219,13 @@ index f02af4f2..6e0030b2 100644
 +                        })))
 +                        contextItems.append(.separator)
 +                        let accountPeerId = self.context.account.peerId
-+                        for album in AyuGramAudioStickerAlbums.albums(accountPeerId: accountPeerId) {
++                        for album in StarkgramAudioStickerAlbums.albums(accountPeerId: accountPeerId) {
 +                            contextItems.append(.action(ContextMenuActionItem(text: album.title, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Sticker"), color: theme.contextMenu.primaryColor) }, action: { [weak self] _, f in
 +                                f(.default)
 +                                guard let self else {
 +                                    return
 +                                }
-+                                AyuGramAudioStickerAlbums.setPendingAlbumId(accountPeerId: accountPeerId, albumId: album.id)
++                                StarkgramAudioStickerAlbums.setPendingAlbumId(accountPeerId: accountPeerId, albumId: album.id)
 +                                let _ = (imagesReady.get()
 +                                |> filter { $0 }
 +                                |> take(1)
@@ -2234,19 +2234,19 @@ index f02af4f2..6e0030b2 100644
 +                                })
 +                            })))
 +                        }
-+                        contextItems.append(.action(ContextMenuActionItem(text: ayuStrings.t("albums.newAlbumSend"), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddCircle"), color: theme.contextMenu.primaryColor) }, iconPosition: .left, action: { [weak self] _, f in
++                        contextItems.append(.action(ContextMenuActionItem(text: starkStrings.t("albums.newAlbumSend"), icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddCircle"), color: theme.contextMenu.primaryColor) }, iconPosition: .left, action: { [weak self] _, f in
 +                            guard let self else {
 +                                return
 +                            }
 +                            var dismissImpl: (() -> Void)?
-+                            let controller = stickerPackEditTitleAlertScreen(context: self.context, forceDark: true, title: ayuStrings.t("albums.new"), text: ayuStrings.t("albums.albumName"), placeholder: ayuStrings.t("albums.albumName"), actionTitle: presentationData.strings.Common_Done, value: nil, maxLength: 64, apply: { [weak self] title in
++                            let controller = stickerPackEditTitleAlertScreen(context: self.context, forceDark: true, title: starkStrings.t("albums.new"), text: starkStrings.t("albums.albumName"), placeholder: starkStrings.t("albums.albumName"), actionTitle: presentationData.strings.Common_Done, value: nil, maxLength: 64, apply: { [weak self] title in
 +                                dismissImpl?()
 +                                f(.default)
 +                                guard let self, let title else {
 +                                    return
 +                                }
-+                                let album = AyuGramAudioStickerAlbums.createAlbum(accountPeerId: accountPeerId, title: title)
-+                                AyuGramAudioStickerAlbums.setPendingAlbumId(accountPeerId: accountPeerId, albumId: album.id)
++                                let album = StarkgramAudioStickerAlbums.createAlbum(accountPeerId: accountPeerId, title: title)
++                                StarkgramAudioStickerAlbums.setPendingAlbumId(accountPeerId: accountPeerId, albumId: album.id)
 +                                let _ = (imagesReady.get()
 +                                |> filter { $0 }
 +                                |> take(1)
@@ -2287,7 +2287,7 @@ index f02af4f2..6e0030b2 100644
                          return .single((.progress(1.0), nil)) |> then(.single((.complete(EngineMediaResource(resource), mimeType), nil)))
                      } else {
 -                        return context.engine.stickers.uploadSticker(peer: peer, resource: EngineMediaResource(resource), thumbnail: file.previewRepresentations.first.flatMap { EngineMediaResource($0.resource) }, alt: "", dimensions: dimensions, duration: duration, mimeType: mimeType)
-+                        return context.engine.stickers.uploadSticker(peer: peer, resource: EngineMediaResource(resource), thumbnail: file.previewRepresentations.first.flatMap { EngineMediaResource($0.resource) }, alt: "", dimensions: dimensions, duration: duration, mimeType: mimeType, fileName: (isVideo && AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .audioStickersEnabled)) ? AyuGramAudioSticker.fileName : nil)
++                        return context.engine.stickers.uploadSticker(peer: peer, resource: EngineMediaResource(resource), thumbnail: file.previewRepresentations.first.flatMap { EngineMediaResource($0.resource) }, alt: "", dimensions: dimensions, duration: duration, mimeType: mimeType, fileName: (isVideo && StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .audioStickersEnabled)) ? StarkgramAudioSticker.fileName : nil)
                          |> mapToSignal { status -> Signal<(UploadStickerStatus, (StickerPackReference, String)?), UploadStickerError> in
                              switch status {
                              case let .progress(progress):
@@ -2295,7 +2295,7 @@ index f02af4f2..6e0030b2 100644
                              case let .complete(resource, _):
                                  let rawResource = resource._asResource() as! TelegramMediaResource
 -                                let file = stickerFile(resource: rawResource, thumbnailResource: file.previewRepresentations.first?.resource, size: file.size ?? 0, dimensions: dimensions, duration: file.duration, isVideo: isVideo)
-+                                let file = stickerFile(resource: rawResource, thumbnailResource: file.previewRepresentations.first?.resource, size: file.size ?? 0, dimensions: dimensions, duration: file.duration, isVideo: isVideo, ayuGramAudio: AyuGramSettings.globalBool(setting: .audioStickersEnabled))
++                                let file = stickerFile(resource: rawResource, thumbnailResource: file.previewRepresentations.first?.resource, size: file.size ?? 0, dimensions: dimensions, duration: file.duration, isVideo: isVideo, starkgramAudio: StarkgramSettings.globalBool(setting: .audioStickersEnabled))
                                  switch action {
                                  case .send:
                                      return .single((status, nil))
@@ -2303,20 +2303,20 @@ index f02af4f2..6e0030b2 100644
                  })
              case let .complete(resource, _):
                  let rawResource = resource._asResource() as! TelegramMediaResource
-+                // AyuGram audio sticker: store the exported file in the
++                // Starkgram audio sticker: store the exported file in the
 +                // destination album chosen at creation (existing album,
 +                // never one album per sticker), with its cloud reference
 +                // so it can be resent from the album section.
-+                if isVideo && self.ayuGramAudioStickerEnabled {
++                if isVideo && self.starkgramAudioStickerEnabled {
 +                    let accountPeerId = self.context.account.peerId
-+                    let album = AyuGramAudioStickerAlbums.destinationAlbum(accountPeerId: accountPeerId)
++                    let album = StarkgramAudioStickerAlbums.destinationAlbum(accountPeerId: accountPeerId)
 +                    let cloud = rawResource as? CloudDocumentMediaResource
 +                    let stickerDuration = self.preferredStickerDuration()
 +                    let _ = (self.context.account.postbox.mediaBox.resourceData(file.resource)
 +                    |> take(1)
 +                    |> deliverOnMainQueue).startStandalone(next: { data in
 +                        if data.complete {
-+                            AyuGramAudioStickerAlbums.addSticker(accountPeerId: accountPeerId, albumId: album.id, sourceFilePath: data.storagePath, title: album.title, duration: stickerDuration, cloudDatacenterId: cloud?.datacenterId, cloudFileId: cloud?.fileId, cloudAccessHash: cloud?.accessHash)
++                            StarkgramAudioStickerAlbums.addSticker(accountPeerId: accountPeerId, albumId: album.id, sourceFilePath: data.storagePath, title: album.title, duration: stickerDuration, cloudDatacenterId: cloud?.datacenterId, cloudFileId: cloud?.fileId, cloudAccessHash: cloud?.accessHash)
 +                        }
 +                    })
 +                }
@@ -2328,7 +2328,7 @@ index f02af4f2..6e0030b2 100644
                      result = MediaEditorScreenImpl.Result(media: .sticker(file: file, emoji: emojis))
                  case .upload, .send:
 -                    let file = stickerFile(resource: rawResource, thumbnailResource: file.previewRepresentations.first?.resource, size: rawResource.size ?? 0, dimensions: dimensions, duration: self.preferredStickerDuration(), isVideo: isVideo)
-+                    let file = stickerFile(resource: rawResource, thumbnailResource: file.previewRepresentations.first?.resource, size: rawResource.size ?? 0, dimensions: dimensions, duration: self.preferredStickerDuration(), isVideo: isVideo, ayuGramAudio: self.ayuGramAudioStickerEnabled)
++                    let file = stickerFile(resource: rawResource, thumbnailResource: file.previewRepresentations.first?.resource, size: rawResource.size ?? 0, dimensions: dimensions, duration: self.preferredStickerDuration(), isVideo: isVideo, starkgramAudio: self.starkgramAudioStickerEnabled)
                      result = MediaEditorScreenImpl.Result(media: .sticker(file: file, emoji: emojis))
                  default:
                      result = MediaEditorScreenImpl.Result()
@@ -2337,10 +2337,10 @@ index f02af4f2..6e0030b2 100644
  }
  
 -private func stickerFile(resource: TelegramMediaResource, thumbnailResource: TelegramMediaResource?, size: Int64, dimensions: PixelDimensions, duration: Double?, isVideo: Bool) -> TelegramMediaFile {
-+private func stickerFile(resource: TelegramMediaResource, thumbnailResource: TelegramMediaResource?, size: Int64, dimensions: PixelDimensions, duration: Double?, isVideo: Bool, ayuGramAudio: Bool = false) -> TelegramMediaFile {
++private func stickerFile(resource: TelegramMediaResource, thumbnailResource: TelegramMediaResource?, size: Int64, dimensions: PixelDimensions, duration: Double?, isVideo: Bool, starkgramAudio: Bool = false) -> TelegramMediaFile {
      var fileAttributes: [TelegramMediaFileAttribute] = []
 -    fileAttributes.append(.FileName(fileName: isVideo ? "sticker.webm" : "sticker.webp"))
-+    fileAttributes.append(.FileName(fileName: ayuGramAudio && isVideo ? AyuGramAudioSticker.fileName : (isVideo ? "sticker.webm" : "sticker.webp")))
++    fileAttributes.append(.FileName(fileName: starkgramAudio && isVideo ? StarkgramAudioSticker.fileName : (isVideo ? "sticker.webm" : "sticker.webp")))
      fileAttributes.append(.Sticker(displayText: "", packReference: nil, maskData: nil))
      if isVideo {
          fileAttributes.append(.Video(duration: duration ?? 3.0, size: dimensions, flags: [], preloadSize: nil, coverTime: nil, videoCodec: nil))
@@ -2352,37 +2352,37 @@ index 11549647..d1f8adaa 100644
          }))
      }
  
-+    // AyuGram profile badge (patch 0027). Telegram does not reveal
-+    // which client another user is on and AyuGram has no server, so
-+    // the active badge requires a recent verified AyuGram signal
-+    // (audio sticker received). Known AyuGram users without a recent
++    // Starkgram profile badge (patch 0027). Telegram does not reveal
++    // which client another user is on and Starkgram has no server, so
++    // the active badge requires a recent verified Starkgram signal
++    // (audio sticker received). Known Starkgram users without a recent
 +    // signal get an honest "no recent signal" text; unknown users
 +    // get nothing. The bio marker is opt-in and user-added.
 +    do {
 +        let peerId = data.peer.id
 +        let accountPeerId = context.account.peerId
-+        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +        var badgeText: String?
-+        if peerId == accountPeerId || AyuGramSettings.isOwnAccount(peerId: peerId) {
-+            if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeEnabled) {
++        if peerId == accountPeerId || StarkgramSettings.isOwnAccount(peerId: peerId) {
++            if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeEnabled) {
 +                badgeText = strings.t("badge.own")
 +            }
-+        } else if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeOthersEnabled) {
-+            switch AyuGramBadgeRegistry.state(accountPeerId: accountPeerId, peerId: peerId) {
++        } else if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeOthersEnabled) {
++            switch StarkgramBadgeRegistry.state(accountPeerId: accountPeerId, peerId: peerId) {
 +            case .recentSignal:
 +                badgeText = strings.t("badge.usingNow")
 +            case .knownNoRecentSignal:
 +                badgeText = strings.t("badge.knownNoSignal")
 +            case .unknown:
-+                if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .badgeBioMarkerEnabled),
++                if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .badgeBioMarkerEnabled),
 +                   let cachedData = data.cachedData as? CachedUserData,
-+                   let about = cachedData.about, about.contains(AyuGramAudioSticker.bioMarker) {
++                   let about = cachedData.about, about.contains(StarkgramAudioSticker.bioMarker) {
 +                    badgeText = strings.t("badge.bioMarker")
 +                }
 +            }
 +        }
 +        if let badgeText {
-+            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3100, label: "AyuGram", text: badgeText, textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
++            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3100, label: "Starkgram", text: badgeText, textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
 +                interaction.requestLayout(animated)
 +            }))
 +        }
@@ -2399,14 +2399,14 @@ index f29a9efe..db5e5fc1 100644
                      }
                  }
                  
-+                // AyuGram repeat send (patch 0027): copies of the same
++                // Starkgram repeat send (patch 0027): copies of the same
 +                // written message, dispatched sequentially below.
 +                // Forwards are never repeated.
-+                let ayuRepeatCount: Int
++                let starkRepeatCount: Int
 +                if self.chatPresentationInterfaceState.interfaceState.forwardMessageIds == nil && !messages.isEmpty {
-+                    ayuRepeatCount = AyuGramSettings.consumeRepeatSendCount()
++                    starkRepeatCount = StarkgramSettings.consumeRepeatSendCount()
 +                } else {
-+                    ayuRepeatCount = 1
++                    starkRepeatCount = 1
 +                }
 +
                  let doSend: (Int64?) -> Void = { [weak self] overrideThreadId in
@@ -2416,29 +2416,29 @@ index f29a9efe..db5e5fc1 100644
                      // refused (the text stays) by this.
                      if isAccepted {
                          textInputPanelNode?.textMessageEnqueued()
-+                        if ayuRepeatCount > 1 {
++                        if starkRepeatCount > 1 {
 +                            // Sequential copies with a small delay so
 +                            // Telegram rate limits are respected as far
 +                            // as possible; the toolbar stop button and
 +                            // a refused send end the sequence. Ghost /
 +                            // silent handling happens downstream in
 +                            // PendingMessageManager for every copy.
-+                            AyuGramSettings.repeatSendGeneration += 1
-+                            let generation = AyuGramSettings.repeatSendGeneration
-+                            AyuGramSettings.repeatSendStopRequested = false
-+                            AyuGramSettings.repeatSendProgress = (1, ayuRepeatCount)
++                            StarkgramSettings.repeatSendGeneration += 1
++                            let generation = StarkgramSettings.repeatSendGeneration
++                            StarkgramSettings.repeatSendStopRequested = false
++                            StarkgramSettings.repeatSendProgress = (1, starkRepeatCount)
 +                            let baseMessages = messages.map { message in
 +                                return message.withUpdatedReplyToMessageId(nil).withUpdatedCorrelationId(nil)
 +                            }
-+                            for index in 2 ... ayuRepeatCount {
++                            for index in 2 ... starkRepeatCount {
 +                                let delay = 0.4 * Double(index - 1)
 +                                Queue.mainQueue().after(delay) { [weak self] in
 +                                    guard let self else {
 +                                        return
 +                                    }
-+                                    guard AyuGramSettings.repeatSendGeneration == generation,
-+                                          !AyuGramSettings.repeatSendStopRequested else {
-+                                        AyuGramSettings.repeatSendProgress = (0, 0)
++                                    guard StarkgramSettings.repeatSendGeneration == generation,
++                                          !StarkgramSettings.repeatSendStopRequested else {
++                                        StarkgramSettings.repeatSendProgress = (0, 0)
 +                                        return
 +                                    }
 +                                    var copyMessages = baseMessages
@@ -2449,19 +2449,19 @@ index f29a9efe..db5e5fc1 100644
 +                                    }
 +                                    let copyAccepted = self.sendMessages(copyMessages, silentPosting, scheduleTime, repeatPeriod, false, postpone)
 +                                    if copyAccepted {
-+                                        AyuGramSettings.repeatSendProgress = (index, ayuRepeatCount)
-+                                        if index == ayuRepeatCount {
++                                        StarkgramSettings.repeatSendProgress = (index, starkRepeatCount)
++                                        if index == starkRepeatCount {
 +                                            Queue.mainQueue().after(1.0) {
-+                                                if AyuGramSettings.repeatSendGeneration == generation {
-+                                                    AyuGramSettings.repeatSendProgress = (0, 0)
++                                                if StarkgramSettings.repeatSendGeneration == generation {
++                                                    StarkgramSettings.repeatSendProgress = (0, 0)
 +                                                }
 +                                            }
 +                                        }
 +                                    } else {
 +                                        // Refused (slowmode, paid, flood):
 +                                        // stop instead of looping.
-+                                        AyuGramSettings.repeatSendStopRequested = true
-+                                        AyuGramSettings.repeatSendProgress = (0, 0)
++                                        StarkgramSettings.repeatSendStopRequested = true
++                                        StarkgramSettings.repeatSendProgress = (0, 0)
 +                                    }
 +                                }
 +                            }

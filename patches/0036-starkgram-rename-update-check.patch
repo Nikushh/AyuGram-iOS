@@ -30,14 +30,14 @@ index 2893df9e..dc785cee 100644
 +    <dict>
 +        <key>CFBundleIconFiles</key>
 +        <array>
-+            <string>AyuGramIconIpad</string>
-+            <string>AyuGramIconLargeIpad</string>
-+            <string>AyuGramNotificationIcon</string>
++            <string>StarkgramIconIpad</string>
++            <string>StarkgramIconLargeIpad</string>
++            <string>StarkgramNotificationIcon</string>
 +        </array>
 +        <key>UIPrerenderedIcon</key>
 +        <true/>
 +    </dict>
-     <key>AyuGram</key>
+     <key>Starkgram</key>
      <dict>
          <key>CFBundleIconFiles</key>
 diff --git a/Telegram/Telegram-iOS/AlternateIcons.plist b/Telegram/Telegram-iOS/AlternateIcons.plist
@@ -50,13 +50,13 @@ index 1b331aee..629af458 100644
 +    <dict>
 +        <key>CFBundleIconFiles</key>
 +        <array>
-+            <string>AyuGramIcon</string>
-+            <string>AyuGramNotificationIcon</string>
++            <string>StarkgramIcon</string>
++            <string>StarkgramNotificationIcon</string>
 +        </array>
 +        <key>UIPrerenderedIcon</key>
 +        <true/>
 +    </dict>
-     <key>AyuGram</key>
+     <key>Starkgram</key>
      <dict>
          <key>CFBundleIconFiles</key>
 diff --git a/Telegram/Telegram-iOS/Config-Fork.xcconfig b/Telegram/Telegram-iOS/Config-Fork.xcconfig
@@ -77,7 +77,7 @@ index 7c15fb9c..d177e526 100644
  	<key>NSSupportsLiveActivities</key>
  	<true/>
  	<key>NSSpeechRecognitionUsageDescription</key>
--	<string>AyuGram transcribes voice messages on this device.</string>
+-	<string>Starkgram transcribes voice messages on this device.</string>
 +	<string>Starkgram transcribes voice messages on this device.</string>
  </dict>
  </plist>
@@ -89,37 +89,37 @@ index 95f91cc8..2675e48a 100644
  	<key>NSSupportsLiveActivities</key>
  	<true/>
  	<key>NSSpeechRecognitionUsageDescription</key>
--	<string>AyuGram transcribes voice messages on this device.</string>
+-	<string>Starkgram transcribes voice messages on this device.</string>
 +	<string>Starkgram transcribes voice messages on this device.</string>
  </dict>
  </plist>
-diff --git a/Telegram/WidgetKitWidget/AyuGramWidgets.swift b/Telegram/WidgetKitWidget/AyuGramWidgets.swift
+diff --git a/Telegram/WidgetKitWidget/StarkgramWidgets.swift b/Telegram/WidgetKitWidget/StarkgramWidgets.swift
 index ba36fbf3..d071bde2 100644
---- a/Telegram/WidgetKitWidget/AyuGramWidgets.swift
-+++ b/Telegram/WidgetKitWidget/AyuGramWidgets.swift
-@@ -16,7 +16,7 @@ struct AyuGramStreakEntry: TimelineEntry {
+--- a/Telegram/WidgetKitWidget/StarkgramWidgets.swift
++++ b/Telegram/WidgetKitWidget/StarkgramWidgets.swift
+@@ -16,7 +16,7 @@ struct StarkgramStreakEntry: TimelineEntry {
  
- struct AyuGramStreakProvider: TimelineProvider {
-     func placeholder(in context: Context) -> AyuGramStreakEntry {
--        return AyuGramStreakEntry(date: Date(), rows: [("AyuGram", 7, true)])
-+        return AyuGramStreakEntry(date: Date(), rows: [("Starkgram", 7, true)])
+ struct StarkgramStreakProvider: TimelineProvider {
+     func placeholder(in context: Context) -> StarkgramStreakEntry {
+-        return StarkgramStreakEntry(date: Date(), rows: [("Starkgram", 7, true)])
++        return StarkgramStreakEntry(date: Date(), rows: [("Starkgram", 7, true)])
      }
-     func getSnapshot(in context: Context, completion: @escaping (AyuGramStreakEntry) -> Void) {
+     func getSnapshot(in context: Context, completion: @escaping (StarkgramStreakEntry) -> Void) {
          completion(load())
-@@ -60,7 +60,7 @@ struct AyuGramStreakView: View {
+@@ -60,7 +60,7 @@ struct StarkgramStreakView: View {
      }
      var body: some View {
          VStack(alignment: .leading, spacing: 4) {
--            Text("🔥 AyuGram Streaks").font(.headline)
+-            Text("🔥 Starkgram Streaks").font(.headline)
 +            Text("🔥 Starkgram Streaks").font(.headline)
              if entry.rows.isEmpty {
                  Text("—").font(.subheadline)
              } else {
-@@ -91,7 +91,7 @@ struct AyuGramStreaksWidget: Widget {
-         StaticConfiguration(kind: "AyuGramStreaksWidget", provider: AyuGramStreakProvider()) { entry in
-             AyuGramStreakView(entry: entry)
+@@ -91,7 +91,7 @@ struct StarkgramStreaksWidget: Widget {
+         StaticConfiguration(kind: "StarkgramStreaksWidget", provider: StarkgramStreakProvider()) { entry in
+             StarkgramStreakView(entry: entry)
          }
--        .configurationDisplayName("AyuGram Streaks")
+-        .configurationDisplayName("Starkgram Streaks")
 +        .configurationDisplayName("Starkgram Streaks")
          .description("Who to message today to keep your streaks.")
          .supportedFamilies(supportedFamilies)
@@ -131,28 +131,28 @@ index 89f63dc6..5e4d7990 100755
 @@ -9,7 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
  
  - (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate;
- /// AyuGram audio sticker variant: adds an Opus audio stream (48 kHz)
--/// and the AYUGRAM_AUDIO=1 Matroska metadata tag. Feed interleaved
+ /// Starkgram audio sticker variant: adds an Opus audio stream (48 kHz)
+-/// and the STARKGRAM_AUDIO=1 Matroska metadata tag. Feed interleaved
 +/// and the STARKGRAM_AUDIO=1 Matroska metadata tag. Feed interleaved
  /// 48 kHz PCM with encodeAudioPCMData:sampleRate:channels:isFloat:.
- - (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate withAyuGramAudio:(bool)withAyuGramAudio;
+ - (bool)setupWithOutputPath:(NSString *)outputPath width:(int)width height:(int)height bitrate:(int64_t)bitrate framerate:(int32_t)framerate withStarkgramAudio:(bool)withStarkgramAudio;
  - (bool)encodeFrame:(FFMpegAVFrame *)frame;
-diff --git a/submodules/FFMpegBinding/Sources/FFMpegAyuGramProbe.m b/submodules/FFMpegBinding/Sources/FFMpegAyuGramProbe.m
+diff --git a/submodules/FFMpegBinding/Sources/FFMpegStarkgramProbe.m b/submodules/FFMpegBinding/Sources/FFMpegStarkgramProbe.m
 index 287dc4f1..bf6f244d 100644
---- a/submodules/FFMpegBinding/Sources/FFMpegAyuGramProbe.m
-+++ b/submodules/FFMpegBinding/Sources/FFMpegAyuGramProbe.m
+--- a/submodules/FFMpegBinding/Sources/FFMpegStarkgramProbe.m
++++ b/submodules/FFMpegBinding/Sources/FFMpegStarkgramProbe.m
 @@ -47,18 +47,26 @@
          duration = (double)formatContext->duration / (double)AV_TIME_BASE;
      }
  
 +    // Starkgram audio-sticker marker (patch 0036 renamed it from
-+    // AYUGRAM_AUDIO; stickers created by older builds must keep
++    // STARKGRAM_AUDIO; stickers created by older builds must keep
 +    // validating, so the legacy tag is accepted too).
      bool hasMarker = false;
--    AVDictionaryEntry *entry = av_dict_get(formatContext->metadata, "AYUGRAM_AUDIO", NULL, 0);
+-    AVDictionaryEntry *entry = av_dict_get(formatContext->metadata, "STARKGRAM_AUDIO", NULL, 0);
 -    if (entry && entry->value && strcmp(entry->value, "1") == 0) {
 -        hasMarker = true;
-+    const char *markerKeys[] = { "STARKGRAM_AUDIO", "AYUGRAM_AUDIO" };
++    const char *markerKeys[] = { "STARKGRAM_AUDIO", "STARKGRAM_AUDIO" };
 +    for (int k = 0; k < 2 && !hasMarker; k++) {
 +        AVDictionaryEntry *entry = av_dict_get(formatContext->metadata, markerKeys[k], NULL, 0);
 +        if (entry && entry->value && strcmp(entry->value, "1") == 0) {
@@ -163,7 +163,7 @@ index 287dc4f1..bf6f244d 100644
      // muxer version; accept the exact tag there too.
      if (!hasMarker) {
          for (unsigned int i = 0; i < formatContext->nb_streams && !hasMarker; i++) {
--            AVDictionaryEntry *streamEntry = av_dict_get(formatContext->streams[i]->metadata, "AYUGRAM_AUDIO", NULL, 0);
+-            AVDictionaryEntry *streamEntry = av_dict_get(formatContext->streams[i]->metadata, "STARKGRAM_AUDIO", NULL, 0);
 -            if (streamEntry && streamEntry->value && strcmp(streamEntry->value, "1") == 0) {
 -                hasMarker = true;
 +            for (int k = 0; k < 2 && !hasMarker; k++) {
@@ -182,130 +182,130 @@ index c37d0a25..634f28b8 100755
          }
          _audioBuffer = [NSMutableData data];
          _audioPts = 0;
--        av_dict_set(&_formatContext->metadata, "AYUGRAM_AUDIO", "1", 0);
+-        av_dict_set(&_formatContext->metadata, "STARKGRAM_AUDIO", "1", 0);
 +        av_dict_set(&_formatContext->metadata, "STARKGRAM_AUDIO", "1", 0);
      }
  
      ret = avformat_write_header(_formatContext, nil);
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramFilterEditorController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramFilterEditorController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
 index bb21e449..6bda7e52 100644
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramFilterEditorController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramFilterEditorController.swift
-@@ -119,14 +119,14 @@ public func ayuGramFilterEditorController(context: AccountContext, initialPatter
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
+@@ -119,14 +119,14 @@ public func starkgramFilterEditorController(context: AccountContext, initialPatter
          presentationData = presentationData.withUpdated(theme: updatedTheme)
-         let valid = !state.pattern.isEmpty && AyuGramMessageFilter.isValidPattern(state.pattern)
-         let entries: [AyuGramFilterEntry] = [
--            .header("NUOVO FILTRO AYUGRAM"),
+         let valid = !state.pattern.isEmpty && StarkgramMessageFilter.isValidPattern(state.pattern)
+         let entries: [StarkgramFilterEntry] = [
+-            .header("NUOVO FILTRO STARKGRAM"),
 +            .header("NUOVO FILTRO STARKGRAM"),
              .input(state.pattern),
              .toggle("Ignora maiuscole/minuscole", state.caseInsensitive, 0),
              .toggle("Invertito (nascondi chi NON corrisponde)", state.reversed, 1),
              .save(valid),
--            .footer("Il filtro nasconde i messaggi corrispondenti in questa e nelle altre chat secondo le impostazioni AyuGram. I messaggi restano salvati: rimuovendo il filtro ricompaiono.")
+-            .footer("Il filtro nasconde i messaggi corrispondenti in questa e nelle altre chat secondo le impostazioni Starkgram. I messaggi restano salvati: rimuovendo il filtro ricompaiono.")
 +            .footer("Il filtro nasconde i messaggi corrispondenti in questa e nelle altre chat secondo le impostazioni Starkgram. I messaggi restano salvati: rimuovendo il filtro ricompaiono.")
          ]
--        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Filtro AyuGram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Filtro Starkgram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
 +        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Filtro Starkgram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
          let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
          return (controllerState, (listState, arguments))
      }
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageDetailsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageDetailsController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
 index 49441737..9586f5a7 100644
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageDetailsController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageDetailsController.swift
-@@ -96,9 +96,9 @@ public func ayuGramMessageDetailsController(context: AccountContext, message: En
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
+@@ -96,9 +96,9 @@ public func starkgramMessageDetailsController(context: AccountContext, message: En
      }
-     if let marker = message.ayuGramHistoryAttribute {
+     if let marker = message.starkgramHistoryAttribute {
          if marker.deletedAt != nil {
--            rows.append("Stato AyuGram: eliminato (conservato localmente)")
+-            rows.append("Stato Starkgram: eliminato (conservato localmente)")
 +            rows.append("Stato Starkgram: eliminato (conservato localmente)")
          } else if marker.editedAt != nil {
--            rows.append("Stato AyuGram: modificato (versioni in cronologia)")
+-            rows.append("Stato Starkgram: modificato (versioni in cronologia)")
 +            rows.append("Stato Starkgram: modificato (versioni in cronologia)")
          }
      }
      if !message.text.isEmpty {
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
 index 45f6061c..7ebf12ee 100644
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
 @@ -17,7 +17,7 @@ import LocalizedPeerData
- /// (never re-downloaded). Theme: follow app / light / dark (AyuGram setting).
- public func ayuGramMessageShotImage(context: AccountContext, message: EngineMessage) -> UIImage? {
+ /// (never re-downloaded). Theme: follow app / light / dark (Starkgram setting).
+ public func starkgramMessageShotImage(context: AccountContext, message: EngineMessage) -> UIImage? {
      let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
--    let author = message.author?.displayTitle(strings: strings, displayOrder: .firstLast) ?? "AyuGram"
+-    let author = message.author?.displayTitle(strings: strings, displayOrder: .firstLast) ?? "Starkgram"
 +    let author = message.author?.displayTitle(strings: strings, displayOrder: .firstLast) ?? "Starkgram"
      let formatter = DateFormatter()
      formatter.dateStyle = .medium
      formatter.timeStyle = .short
-@@ -204,7 +204,7 @@ public func ayuGramMessageShotController(context: AccountContext, message: Engin
+@@ -204,7 +204,7 @@ public func starkgramMessageShotController(context: AccountContext, message: Engin
          .action(0, "Condividi immagine"),
          .action(1, "Copia immagine"),
          .action(2, "Salva in Foto"),
--        .footer("Message Shot AyuGram: autore, data, testo con spoiler rivelati, descrizione media, reazioni e contatori. Il media in cache viene disegnato vero; quello non scaricato resta descritto, senza riscaricarlo.")
+-        .footer("Message Shot Starkgram: autore, data, testo con spoiler rivelati, descrizione media, reazioni e contatori. Il media in cache viene disegnato vero; quello non scaricato resta descritto, senza riscaricarlo.")
 +        .footer("Message Shot Starkgram: autore, data, testo con spoiler rivelati, descrizione media, reazioni e contatori. Il media in cache viene disegnato vero; quello non scaricato resta descritto, senza riscaricarlo.")
      ]
      let signal = context.sharedContext.presentationData
      |> deliverOnMainQueue
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
 index 3f4c80c7..04bc495f 100644
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
-@@ -109,8 +109,8 @@ private enum AyuGramEntry: ItemListNodeEntry {
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -109,8 +109,8 @@ private enum StarkgramEntry: ItemListNodeEntry {
  // 10 bubble radius, 11 avatar radius, 12 chat width, 13 import font,
  // 14 channel button, 15 message shot theme, 16 swipe threshold,
  // 17 streaks list, 18 audio albums, 19 saved history by chat,
 -// 100+ delete filter.
--private func ayuGramEntries(accountPeerId: PeerId, strings: AyuGramStrings, query: String) -> [AyuGramEntry] {
+-private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, query: String) -> [StarkgramEntry] {
 +// 20 check for Starkgram updates, 100+ delete filter.
-+private func ayuGramEntries(accountPeerId: PeerId, strings: AyuGramStrings, query: String, updateCheckInFlight: Bool) -> [AyuGramEntry] {
++private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, query: String, updateCheckInFlight: Bool) -> [StarkgramEntry] {
      let accountId = accountPeerId.toInt64()
-     func value(_ s: AyuGramSetting) -> Bool { return AyuGramSettings.bool(accountId: accountId, setting: s) }
+     func value(_ s: StarkgramSetting) -> Bool { return StarkgramSettings.bool(accountId: accountId, setting: s) }
      let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-@@ -164,6 +164,7 @@ private func ayuGramEntries(accountPeerId: PeerId, strings: AyuGramStrings, quer
+@@ -164,6 +164,7 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, quer
              disclosure("action.clearShadowBan", shadow == 0 ? strings.t("action.empty") : "\(shadow)", 1)
-             let hidden = AyuGramSettings.hiddenMessageKeys(accountPeerId: accountPeerId).count
+             let hidden = StarkgramSettings.hiddenMessageKeys(accountPeerId: accountPeerId).count
              disclosure("action.restoreHidden", hidden == 0 ? strings.t("action.none") : "\(hidden)", 2)
 +            disclosure("action.checkUpdates", updateCheckInFlight ? strings.t("update.checking") : String(format: strings.t("update.currentBuild"), starkgramCurrentBuildNumber()), 20)
          default:
              break
          }
-@@ -187,6 +188,7 @@ public func ayuGramSettingsController(context: AccountContext) -> ViewController
+@@ -187,6 +188,7 @@ public func starkgramSettingsController(context: AccountContext) -> ViewController
      let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
      var refreshCounter = 0
      var query = ""
 +    var updateCheckInFlight = false
      func bump() { refreshCounter += 1; refresh.set(refreshCounter) }
      weak var weakController: ViewController?
-     let arguments = AyuGramSettingsArguments(update: { setting, value in
-@@ -226,6 +228,15 @@ public func ayuGramSettingsController(context: AccountContext) -> ViewController
-             weakController?.push(ayuGramAudioAlbumsController(context: context))
+     let arguments = StarkgramSettingsArguments(update: { setting, value in
+@@ -226,6 +228,15 @@ public func starkgramSettingsController(context: AccountContext) -> ViewController
+             weakController?.push(starkgramAudioAlbumsController(context: context))
          case 19:
-             weakController?.push(ayuGramSavedHistoryByChatController(context: context))
+             weakController?.push(starkgramSavedHistoryByChatController(context: context))
 +        case 20:
 +            if !updateCheckInFlight {
 +                updateCheckInFlight = true
 +                bump()
-+                ayuGramCheckForUpdates(context: context, presenter: weakController, completion: {
++                starkgramCheckForUpdates(context: context, presenter: weakController, completion: {
 +                    updateCheckInFlight = false
 +                    bump()
 +                })
 +            }
          case 10...16:
-             ayuGramCycleValue(context: context, accountId: accountId, index: index, presenter: weakController, completion: bump)
+             starkgramCycleValue(context: context, accountId: accountId, index: index, presenter: weakController, completion: bump)
          default:
-@@ -250,8 +261,8 @@ public func ayuGramSettingsController(context: AccountContext) -> ViewController
-         AyuGramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
-         let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+@@ -250,8 +261,8 @@ public func starkgramSettingsController(context: AccountContext) -> ViewController
+         StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
          presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
--        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("AyuGram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
--        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ayuGramEntries(accountPeerId: accountPeerId, strings: strings, query: query), style: .blocks, animateChanges: true)
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Starkgram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: starkgramEntries(accountPeerId: accountPeerId, strings: strings, query: query), style: .blocks, animateChanges: true)
 +        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Starkgram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: ayuGramEntries(accountPeerId: accountPeerId, strings: strings, query: query, updateCheckInFlight: updateCheckInFlight), style: .blocks, animateChanges: true)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: starkgramEntries(accountPeerId: accountPeerId, strings: strings, query: query, updateCheckInFlight: updateCheckInFlight), style: .blocks, animateChanges: true)
          return (controllerState, (listState, arguments))
      }
      let controller = ItemListController(context: context, state: signal)
-@@ -259,6 +270,145 @@ public func ayuGramSettingsController(context: AccountContext) -> ViewController
+@@ -259,6 +270,145 @@ public func starkgramSettingsController(context: AccountContext) -> ViewController
      return controller
  }
  
@@ -332,10 +332,10 @@ index 3f4c80c7..04bc495f 100644
 +/// still answers under its pre-rename name; after the rename GitHub
 +/// redirects the old name and URLSession follows redirects for GET,
 +/// so this URL keeps working either way. Both starkgram-build-* and
-+/// legacy ayugram-build-* tags are recognised; drafts are skipped.
-+private func ayuGramCheckForUpdates(context: AccountContext, presenter: ViewController?, completion: @escaping () -> Void) {
++/// legacy starkgram-build-* tags are recognised; drafts are skipped.
++private func starkgramCheckForUpdates(context: AccountContext, presenter: ViewController?, completion: @escaping () -> Void) {
 +    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-+    let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +    let state = StarkgramUpdateCheckState()
 +    weak var weakPresenter = presenter
 +    weak var weakCheckingAlert: ViewController?
@@ -374,7 +374,7 @@ index 3f4c80c7..04bc495f 100644
 +    weakCheckingAlert = checkingAlert
 +    presenter?.present(checkingAlert, in: .window(.root))
 +
-+    guard let url = URL(string: "https://api.github.com/repos/Nikushh/AyuGram-iOS/releases?per_page=20") else {
++    guard let url = URL(string: "https://api.github.com/repos/Nikushh/Starkgram-iOS/releases?per_page=20") else {
 +        fail()
 +        return
 +    }
@@ -407,11 +407,11 @@ index 3f4c80c7..04bc495f 100644
 +                    continue
 +                }
 +                let isStarkgramTag = tag.hasPrefix("starkgram-build-")
-+                guard isStarkgramTag || tag.hasPrefix("ayugram-build-"),
++                guard isStarkgramTag || tag.hasPrefix("starkgram-build-"),
 +                      tag.hasSuffix("-by-nikush") else {
 +                    continue
 +                }
-+                let numberPart = tag.dropFirst(isStarkgramTag ? "starkgram-build-".count : "ayugram-build-".count).dropLast("-by-nikush".count)
++                let numberPart = tag.dropFirst(isStarkgramTag ? "starkgram-build-".count : "starkgram-build-".count).dropLast("-by-nikush".count)
 +                guard let build = Int(numberPart), build > 0 else {
 +                    continue
 +                }
@@ -448,9 +448,9 @@ index 3f4c80c7..04bc495f 100644
 +    task.resume()
 +}
 +
- private func ayuGramClearSavedHistory(context: AccountContext, accountPeerId: PeerId, presenter: ViewController?, completion: @escaping () -> Void) {
+ private func starkgramClearSavedHistory(context: AccountContext, accountPeerId: PeerId, presenter: ViewController?, completion: @escaping () -> Void) {
      let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-     let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+     let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 diff --git a/submodules/SettingsUI/Sources/Privacy and Security/PrivacyAndSecurityController.swift b/submodules/SettingsUI/Sources/Privacy and Security/PrivacyAndSecurityController.swift
 index 32aae658..8d4874eb 100644
 --- a/submodules/SettingsUI/Sources/Privacy and Security/PrivacyAndSecurityController.swift	
@@ -459,43 +459,43 @@ index 32aae658..8d4874eb 100644
      entries.append(.dataSettingsInfo(presentationData.theme, presentationData.strings.PrivacySettings_DataSettingsHelp))
      
      entries.append(.openLinksIn(presentationData.theme, presentationData.strings.ChatSettings_OpenLinksIn, defaultWebBrowser))
--    entries.append(.ayuGram(presentationData.theme, "AyuGram", "Ghost Mode, anti-recall"))
-+    entries.append(.ayuGram(presentationData.theme, "Starkgram", "Ghost Mode, anti-recall"))
+-    entries.append(.starkgram(presentationData.theme, "Starkgram", "Ghost Mode, anti-recall"))
++    entries.append(.starkgram(presentationData.theme, "Starkgram", "Ghost Mode, anti-recall"))
  
      return entries
  }
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramAudioStickers.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramAudioStickers.swift
 index b10e62a2..dea5516e 100644
---- a/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramAudioStickers.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramAudioStickers.swift
 @@ -19,8 +19,13 @@ import Postbox
  /// <= 3 second duration, the filename marker, the in-file tag and a
  /// real Opus track are all required.
- public enum AyuGramAudioSticker {
--    public static let fileName = "ayugram-audio-sticker.webm"
--    public static let metadataKey = "AYUGRAM_AUDIO"
+ public enum StarkgramAudioSticker {
+-    public static let fileName = "starkgram-audio-sticker.webm"
+-    public static let metadataKey = "STARKGRAM_AUDIO"
 +    public static let fileName = "starkgram-audio-sticker.webm"
 +    /// Pre-rename (patch 0036) filename, still accepted on receive so
 +    /// stickers sent by older builds keep playing and signalling.
-+    public static let legacyFileName = "ayugram-audio-sticker.webm"
++    public static let legacyFileName = "starkgram-audio-sticker.webm"
 +    public static let metadataKey = "STARKGRAM_AUDIO"
 +    /// Pre-rename in-file tag, still accepted by the file probe.
-+    public static let legacyMetadataKey = "AYUGRAM_AUDIO"
++    public static let legacyMetadataKey = "STARKGRAM_AUDIO"
      public static let metadataValue = "1"
      /// Creation cap in seconds: exactly Telegram's official
      /// 3 second animated-sticker limit, so the server does not
-@@ -30,7 +35,9 @@ public enum AyuGramAudioSticker {
+@@ -30,7 +35,9 @@ public enum StarkgramAudioSticker {
      /// Opt-in public marker a user can put in their bio so other
-     /// AyuGram users can recognise them. Only ever added by the user
-     /// themselves; AyuGram never edits the bio automatically.
--    public static let bioMarker = "AyuGram🎧"
+     /// Starkgram users can recognise them. Only ever added by the user
+     /// themselves; Starkgram never edits the bio automatically.
+-    public static let bioMarker = "Starkgram🎧"
 +    public static let bioMarker = "Starkgram🎧"
 +    /// Pre-rename bio marker, still recognised on other profiles.
-+    public static let legacyBioMarker = "AyuGram🎧"
++    public static let legacyBioMarker = "Starkgram🎧"
  
      /// Synchronous attribute prefilter. No file access. Every check is
-     /// required; failing any one means "not an AyuGram audio sticker".
-@@ -38,7 +45,7 @@ public enum AyuGramAudioSticker {
+     /// required; failing any one means "not an Starkgram audio sticker".
+@@ -38,7 +45,7 @@ public enum StarkgramAudioSticker {
          guard file.mimeType == "video/webm" else {
              return false
          }
@@ -504,52 +504,52 @@ index b10e62a2..dea5516e 100644
              return false
          }
          var hasSticker = false
-@@ -270,7 +277,7 @@ public enum AyuGramAudioStickerAlbums {
+@@ -270,7 +277,7 @@ public enum StarkgramAudioStickerAlbums {
          defer { lock.unlock() }
          var store = load(accountPeerId: accountPeerId)
          let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
--        let album = Album(id: UUID().uuidString, title: trimmed.isEmpty ? "AyuGram" : trimmed, createdAt: Date().timeIntervalSince1970)
+-        let album = Album(id: UUID().uuidString, title: trimmed.isEmpty ? "Starkgram" : trimmed, createdAt: Date().timeIntervalSince1970)
 +        let album = Album(id: UUID().uuidString, title: trimmed.isEmpty ? "Starkgram" : trimmed, createdAt: Date().timeIntervalSince1970)
          store.albums.append(album)
          save(accountPeerId: accountPeerId, store: store)
          return album
-@@ -443,6 +450,6 @@ public enum AyuGramAudioStickerAlbums {
+@@ -443,6 +450,6 @@ public enum StarkgramAudioStickerAlbums {
          if let first = existing.first {
              return first
          }
--        return createAlbum(accountPeerId: accountPeerId, title: "AyuGram Audio")
+-        return createAlbum(accountPeerId: accountPeerId, title: "Starkgram Audio")
 +        return createAlbum(accountPeerId: accountPeerId, title: "Starkgram Audio")
      }
  }
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
 index d6a04bd3..b5f96938 100644
---- a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
 @@ -1,6 +1,6 @@
  import Foundation
  
--/// AyuGram localization keyed to the language chosen in Telegram
+-/// Starkgram localization keyed to the language chosen in Telegram
 +/// Starkgram localization keyed to the language chosen in Telegram
  /// (`presentationData.strings.primaryComponent.languageCode`), not the
  /// iPhone language. Italian, English and Russian are complete; every
  /// other Telegram language falls back to English until translated.
-@@ -27,18 +27,18 @@ public struct AyuGramStrings {
+@@ -27,18 +27,18 @@ public struct StarkgramStrings {
          "streaks.restore": "Ripristina",
          "streaks.restoreConfirm": "Ripristinare la streak finita ieri? Vale fino a mezzanotte.",
          "streaks.empty": "Nessuna streak attiva.",
--        "footer.streaks": "Streak locali: giorni con messaggi in entrambe le direzioni in chat private. Widget Home/Lock Screen dai widget AyuGram.",
+-        "footer.streaks": "Streak locali: giorni con messaggi in entrambe le direzioni in chat private. Widget Home/Lock Screen dai widget Starkgram.",
 +        "footer.streaks": "Streak locali: giorni con messaggi in entrambe le direzioni in chat private. Widget Home/Lock Screen dai widget Starkgram.",
          "countdown.newYear": "Capodanno",
          "countdown.lunarNewYear": "Capodanno lunare",
          "countdown.nowruz": "Nowruz",
--        "menu.history": "Cronologia AyuGram",
--        "menu.details": "Dettagli messaggio (AyuGram)",
--        "menu.hide": "Nascondi messaggio (AyuGram)",
--        "menu.repeat": "Ripeti messaggio (AyuGram)",
--        "menu.userMessages": "Messaggi di questo utente (AyuGram)",
--        "menu.addFilter": "Aggiungi filtro AyuGram",
--        "menu.shadowBan": "Nascondi autore ovunque (AyuGram)",
--        "menu.unshadowBan": "Mostra di nuovo autore (AyuGram)",
+-        "menu.history": "Cronologia Starkgram",
+-        "menu.details": "Dettagli messaggio (Starkgram)",
+-        "menu.hide": "Nascondi messaggio (Starkgram)",
+-        "menu.repeat": "Ripeti messaggio (Starkgram)",
+-        "menu.userMessages": "Messaggi di questo utente (Starkgram)",
+-        "menu.addFilter": "Aggiungi filtro Starkgram",
+-        "menu.shadowBan": "Nascondi autore ovunque (Starkgram)",
+-        "menu.unshadowBan": "Mostra di nuovo autore (Starkgram)",
 +        "menu.history": "Cronologia Starkgram",
 +        "menu.details": "Dettagli messaggio (Starkgram)",
 +        "menu.hide": "Nascondi messaggio (Starkgram)",
@@ -561,69 +561,69 @@ index d6a04bd3..b5f96938 100644
          "menu.reactions": "Reazioni",
          "menu.views": "Visualizzazioni",
          "menu.forwards": "Inoltri",
-@@ -54,7 +54,7 @@ public struct AyuGramStrings {
+@@ -54,7 +54,7 @@ public struct StarkgramStrings {
          "adaptiveCoverColor": "Colore copertina adattivo",
          "adminShortcuts": "Scorciatoie admin rapide",
          "autoOpenBotWebApp": "Apri automaticamente webapp bot",
--        "ayuForwardEnabled": "AyuForward (inoltro da chat ristrette)",
-+        "ayuForwardEnabled": "StarkForward (inoltro da chat ristrette)",
+-        "starkForwardEnabled": "StarkForward (inoltro da chat ristrette)",
++        "starkForwardEnabled": "StarkForward (inoltro da chat ristrette)",
          "channelBackgroundClippingFix": "Correggi sfondo canale negli angoli profilo",
          "confirmGifSend": "Conferma prima di inviare GIF",
          "confirmStickerSend": "Conferma prima di inviare sticker",
-@@ -233,8 +233,8 @@ public struct AyuGramStrings {
+@@ -233,8 +233,8 @@ public struct StarkgramStrings {
          "footer.translator": "Usa traduzione Telegram/Apple esistente; nessun nuovo servizio terzo.",
          "footer.streamer": "Push/lockscreen senza relay restano un limite iOS.",
          "footer.extra": "Countdown Dynamic Island e widget richiedono estensioni: vedi limiti in FEATURES. Trascrizione solo sul dispositivo quando il modello lingua è disponibile.",
--        "footer.data": "Nessun server AyuGram, nessuna telemetria: impostazioni e cronologia restano sul dispositivo. Lo storage cronologia cresce finché non elimini manualmente.",
--        "history.title": "Cronologia AyuGram",
+-        "footer.data": "Nessun server Starkgram, nessuna telemetria: impostazioni e cronologia restano sul dispositivo. Lo storage cronologia cresce finché non elimini manualmente.",
+-        "history.title": "Cronologia Starkgram",
 +        "footer.data": "Nessun server Starkgram, nessuna telemetria: impostazioni e cronologia restano sul dispositivo. Lo storage cronologia cresce finché non elimini manualmente.",
 +        "history.title": "Cronologia Starkgram",
          "history.deleted": "Messaggio eliminato",
          "history.previous": "Versione precedente",
          "history.copy": "Copia",
-@@ -255,7 +255,7 @@ public struct AyuGramStrings {
+@@ -255,7 +255,7 @@ public struct StarkgramStrings {
          "history.byChat.openVersions": "Apri versioni salvate",
          "history.byChat.deleteOneConfirm": "Eliminare definitivamente la cronologia salvata di questo messaggio (%@)?",
          "history.byChat.deleteChat": "Elimina tutta la cronologia di questa chat",
--        "history.byChat.deleteChatConfirm": "Eliminare definitivamente tutta la cronologia salvata di \"%@\"? Messaggi salvati: %d (%d eliminati, %d modificati). I messaggi eliminati conservati spariscono anche dalla chat; ai modificati viene tolto solo il marchio AyuGram.",
+-        "history.byChat.deleteChatConfirm": "Eliminare definitivamente tutta la cronologia salvata di \"%@\"? Messaggi salvati: %d (%d eliminati, %d modificati). I messaggi eliminati conservati spariscono anche dalla chat; ai modificati viene tolto solo il marchio Starkgram.",
 +        "history.byChat.deleteChatConfirm": "Eliminare definitivamente tutta la cronologia salvata di \"%@\"? Messaggi salvati: %d (%d eliminati, %d modificati). I messaggi eliminati conservati spariscono anche dalla chat; ai modificati viene tolto solo il marchio Starkgram.",
          "history.byChat.chatFooter": "Tocca un messaggio per aprire le versioni salvate o eliminarlo. Eliminazione solo manuale, sempre con conferma.",
          "history.byChat.versions": "%d versioni salvate",
          "history.byChat.deletedAndEdited": "Eliminato e modificato",
-@@ -263,14 +263,14 @@ public struct AyuGramStrings {
+@@ -263,14 +263,14 @@ public struct StarkgramStrings {
          "confirm.cancel": "Annulla",
          "formatToolbarEnabled": "Barra formattazione + invio multiplo (fino a 999)",
          "audioStickersEnabled": "Sticker animati con audio (creazione in app, max 3s)",
--        "audioStickerTapPlay": "Riproduci audio sticker AyuGram al tocco",
--        "profileBadgeEnabled": "Badge AyuGram sul mio profilo",
--        "profileBadgeOthersEnabled": "Badge AyuGram sui profili degli altri",
--        "badgeBioMarkerEnabled": "Riconosci marker AyuGram in bio",
--        "action.audioAlbums": "Album sticker audio AyuGram",
+-        "audioStickerTapPlay": "Riproduci audio sticker Starkgram al tocco",
+-        "profileBadgeEnabled": "Badge Starkgram sul mio profilo",
+-        "profileBadgeOthersEnabled": "Badge Starkgram sui profili degli altri",
+-        "badgeBioMarkerEnabled": "Riconosci marker Starkgram in bio",
+-        "action.audioAlbums": "Album sticker audio Starkgram",
 +        "audioStickerTapPlay": "Riproduci audio sticker Starkgram al tocco",
 +        "profileBadgeEnabled": "Badge Starkgram sul mio profilo",
 +        "profileBadgeOthersEnabled": "Badge Starkgram sui profili degli altri",
 +        "badgeBioMarkerEnabled": "Riconosci marker Starkgram in bio",
 +        "action.audioAlbums": "Album sticker audio Starkgram",
          "footer.composer": "La barra applica lo stile a tutto il messaggio scritto. Invio multiplo: stesso messaggio fino a 999 volte, con stop; Telegram può limitare gli invii troppo rapidi.",
--        "footer.media": "Gli sticker audio si creano solo nell'editor sticker AyuGram (max 3s, 512x512): gli altri client li vedono muti. Video, GIF e sticker altrui non vengono mai trattati come sticker audio.",
--        "footer.badge": "Telegram non dice quale app usa un utente e AyuGram non ha server: badge attivo solo con segnale AyuGram verificato recente (sticker audio ricevuto). Per farti riconoscere aggiungi AyuGram🎧 alla tua bio.",
+-        "footer.media": "Gli sticker audio si creano solo nell'editor sticker Starkgram (max 3s, 512x512): gli altri client li vedono muti. Video, GIF e sticker altrui non vengono mai trattati come sticker audio.",
+-        "footer.badge": "Telegram non dice quale app usa un utente e Starkgram non ha server: badge attivo solo con segnale Starkgram verificato recente (sticker audio ricevuto). Per farti riconoscere aggiungi Starkgram🎧 alla tua bio.",
 +        "footer.media": "Gli sticker audio si creano solo nell'editor sticker Starkgram (max 3s, 512x512): gli altri client li vedono muti. Video, GIF e sticker altrui non vengono mai trattati come sticker audio.",
 +        "footer.badge": "Telegram non dice quale app usa un utente e Starkgram non ha server: badge attivo solo con segnale Starkgram verificato recente (sticker audio ricevuto). Per farti riconoscere aggiungi Starkgram🎧 alla tua bio.",
          "toolbar.repeatTitle": "Invio multiplo",
          "toolbar.repeatConfirm": "Inviare lo stesso messaggio %d volte?",
          "toolbar.stop": "Stop",
-@@ -285,13 +285,21 @@ public struct AyuGramStrings {
+@@ -285,13 +285,21 @@ public struct StarkgramStrings {
          "albums.moveTo": "Sposta in album",
          "albums.send": "Invia",
          "albums.notUploaded": "Sticker non ancora caricato: invialo una volta dall'editor per poterlo reinviare dall'album.",
--        "albums.saveToAlbum": "Salva in album AyuGram e invia",
+-        "albums.saveToAlbum": "Salva in album Starkgram e invia",
 +        "albums.saveToAlbum": "Salva in album Starkgram e invia",
          "albums.newAlbumSend": "Nuovo album e invia",
          "albums.albumName": "Nome album",
--        "badge.usingNow": "🎧 Sta usando AyuGram (segnale recente)",
--        "badge.knownNoSignal": "Utente AyuGram: nessun segnale recente",
--        "badge.bioMarker": "🎧 Utente AyuGram (marker in bio)",
--        "badge.own": "🎧 AyuGram",
+-        "badge.usingNow": "🎧 Sta usando Starkgram (segnale recente)",
+-        "badge.knownNoSignal": "Utente Starkgram: nessun segnale recente",
+-        "badge.bioMarker": "🎧 Utente Starkgram (marker in bio)",
+-        "badge.own": "🎧 Starkgram",
 +        "badge.usingNow": "🎧 Sta usando Starkgram (segnale recente)",
 +        "badge.knownNoSignal": "Utente Starkgram: nessun segnale recente",
 +        "badge.bioMarker": "🎧 Utente Starkgram (marker in bio)",
@@ -639,23 +639,23 @@ index d6a04bd3..b5f96938 100644
      ]
      static let en: [String: String] = [
          "signIn.qr": "Log in with QR code",
-@@ -300,18 +308,18 @@ public struct AyuGramStrings {
+@@ -300,18 +308,18 @@ public struct StarkgramStrings {
          "streaks.restore": "Restore",
          "streaks.restoreConfirm": "Restore the streak that ended yesterday? Valid until midnight.",
          "streaks.empty": "No active streaks.",
--        "footer.streaks": "Local streaks: days with messages both ways in private chats. Home/Lock Screen widget from AyuGram widgets.",
+-        "footer.streaks": "Local streaks: days with messages both ways in private chats. Home/Lock Screen widget from Starkgram widgets.",
 +        "footer.streaks": "Local streaks: days with messages both ways in private chats. Home/Lock Screen widget from Starkgram widgets.",
          "countdown.newYear": "New Year",
          "countdown.lunarNewYear": "Lunar New Year",
          "countdown.nowruz": "Nowruz",
--        "menu.history": "AyuGram History",
--        "menu.details": "Message details (AyuGram)",
--        "menu.hide": "Hide message (AyuGram)",
--        "menu.repeat": "Repeat message (AyuGram)",
--        "menu.userMessages": "Messages from this user (AyuGram)",
--        "menu.addFilter": "Add AyuGram filter",
--        "menu.shadowBan": "Hide author everywhere (AyuGram)",
--        "menu.unshadowBan": "Show author again (AyuGram)",
+-        "menu.history": "Starkgram History",
+-        "menu.details": "Message details (Starkgram)",
+-        "menu.hide": "Hide message (Starkgram)",
+-        "menu.repeat": "Repeat message (Starkgram)",
+-        "menu.userMessages": "Messages from this user (Starkgram)",
+-        "menu.addFilter": "Add Starkgram filter",
+-        "menu.shadowBan": "Hide author everywhere (Starkgram)",
+-        "menu.unshadowBan": "Show author again (Starkgram)",
 +        "menu.history": "Starkgram History",
 +        "menu.details": "Message details (Starkgram)",
 +        "menu.hide": "Hide message (Starkgram)",
@@ -667,69 +667,69 @@ index d6a04bd3..b5f96938 100644
          "menu.reactions": "Reactions",
          "menu.views": "Views",
          "menu.forwards": "Forwards",
-@@ -327,7 +335,7 @@ public struct AyuGramStrings {
+@@ -327,7 +335,7 @@ public struct StarkgramStrings {
          "adaptiveCoverColor": "Adaptive cover color",
          "adminShortcuts": "Quick admin shortcuts",
          "autoOpenBotWebApp": "Auto-open bot web apps",
--        "ayuForwardEnabled": "AyuForward (forward from restricted chats)",
-+        "ayuForwardEnabled": "StarkForward (forward from restricted chats)",
+-        "starkForwardEnabled": "StarkForward (forward from restricted chats)",
++        "starkForwardEnabled": "StarkForward (forward from restricted chats)",
          "channelBackgroundClippingFix": "Fix channel background profile corners",
          "confirmGifSend": "Confirm before sending GIFs",
          "confirmStickerSend": "Confirm before sending stickers",
-@@ -506,8 +514,8 @@ public struct AyuGramStrings {
+@@ -506,8 +514,8 @@ public struct StarkgramStrings {
          "footer.translator": "Uses existing Telegram/Apple translation; no new third-party service.",
          "footer.streamer": "Push/lock screen without a relay remains an iOS limit.",
          "footer.extra": "Dynamic Island countdown and widgets need extensions: see limits in FEATURES. Transcription is on-device only when the language model is available.",
--        "footer.data": "No AyuGram server, no telemetry: settings and history stay on device. History storage grows until you delete manually.",
--        "history.title": "AyuGram History",
+-        "footer.data": "No Starkgram server, no telemetry: settings and history stay on device. History storage grows until you delete manually.",
+-        "history.title": "Starkgram History",
 +        "footer.data": "No Starkgram server, no telemetry: settings and history stay on device. History storage grows until you delete manually.",
 +        "history.title": "Starkgram History",
          "history.deleted": "Deleted message",
          "history.previous": "Previous version",
          "history.copy": "Copy",
-@@ -528,7 +536,7 @@ public struct AyuGramStrings {
+@@ -528,7 +536,7 @@ public struct StarkgramStrings {
          "history.byChat.openVersions": "Open saved versions",
          "history.byChat.deleteOneConfirm": "Permanently delete the saved history of this message (%@)?",
          "history.byChat.deleteChat": "Delete all saved history of this chat",
--        "history.byChat.deleteChatConfirm": "Permanently delete all saved history of \"%@\"? Saved messages: %d (%d deleted, %d edited). Kept deleted messages also disappear from the chat; edited ones only lose the AyuGram mark.",
+-        "history.byChat.deleteChatConfirm": "Permanently delete all saved history of \"%@\"? Saved messages: %d (%d deleted, %d edited). Kept deleted messages also disappear from the chat; edited ones only lose the Starkgram mark.",
 +        "history.byChat.deleteChatConfirm": "Permanently delete all saved history of \"%@\"? Saved messages: %d (%d deleted, %d edited). Kept deleted messages also disappear from the chat; edited ones only lose the Starkgram mark.",
          "history.byChat.chatFooter": "Tap a message to open its saved versions or delete it. Manual deletion only, always with confirmation.",
          "history.byChat.versions": "%d saved versions",
          "history.byChat.deletedAndEdited": "Deleted and edited",
-@@ -536,14 +544,14 @@ public struct AyuGramStrings {
+@@ -536,14 +544,14 @@ public struct StarkgramStrings {
          "confirm.cancel": "Cancel",
          "formatToolbarEnabled": "Format toolbar + repeat send (up to 999)",
          "audioStickersEnabled": "Animated stickers with audio (in-app creation, max 3s)",
--        "audioStickerTapPlay": "Play AyuGram sticker audio on tap",
--        "profileBadgeEnabled": "AyuGram badge on my profile",
--        "profileBadgeOthersEnabled": "AyuGram badge on other profiles",
--        "badgeBioMarkerEnabled": "Recognise AyuGram bio marker",
--        "action.audioAlbums": "AyuGram audio sticker albums",
+-        "audioStickerTapPlay": "Play Starkgram sticker audio on tap",
+-        "profileBadgeEnabled": "Starkgram badge on my profile",
+-        "profileBadgeOthersEnabled": "Starkgram badge on other profiles",
+-        "badgeBioMarkerEnabled": "Recognise Starkgram bio marker",
+-        "action.audioAlbums": "Starkgram audio sticker albums",
 +        "audioStickerTapPlay": "Play Starkgram sticker audio on tap",
 +        "profileBadgeEnabled": "Starkgram badge on my profile",
 +        "profileBadgeOthersEnabled": "Starkgram badge on other profiles",
 +        "badgeBioMarkerEnabled": "Recognise Starkgram bio marker",
 +        "action.audioAlbums": "Starkgram audio sticker albums",
          "footer.composer": "The toolbar applies a style to the whole written message. Repeat send: the same message up to 999 times, with stop; Telegram may limit sends that are too fast.",
--        "footer.media": "Audio stickers are created only in the AyuGram sticker editor (max 3s, 512x512): other clients see them muted. Videos, GIFs and other people's stickers are never treated as audio stickers.",
--        "footer.badge": "Telegram does not reveal which app a user is on and AyuGram has no server: the active badge needs a recent verified AyuGram signal (audio sticker received). To be recognised, add AyuGram🎧 to your bio.",
+-        "footer.media": "Audio stickers are created only in the Starkgram sticker editor (max 3s, 512x512): other clients see them muted. Videos, GIFs and other people's stickers are never treated as audio stickers.",
+-        "footer.badge": "Telegram does not reveal which app a user is on and Starkgram has no server: the active badge needs a recent verified Starkgram signal (audio sticker received). To be recognised, add Starkgram🎧 to your bio.",
 +        "footer.media": "Audio stickers are created only in the Starkgram sticker editor (max 3s, 512x512): other clients see them muted. Videos, GIFs and other people's stickers are never treated as audio stickers.",
 +        "footer.badge": "Telegram does not reveal which app a user is on and Starkgram has no server: the active badge needs a recent verified Starkgram signal (audio sticker received). To be recognised, add Starkgram🎧 to your bio.",
          "toolbar.repeatTitle": "Repeat send",
          "toolbar.repeatConfirm": "Send the same message %d times?",
          "toolbar.stop": "Stop",
-@@ -558,13 +566,21 @@ public struct AyuGramStrings {
+@@ -558,13 +566,21 @@ public struct StarkgramStrings {
          "albums.moveTo": "Move to album",
          "albums.send": "Send",
          "albums.notUploaded": "Sticker not uploaded yet: send it once from the editor before resending it from the album.",
--        "albums.saveToAlbum": "Save to AyuGram album and send",
+-        "albums.saveToAlbum": "Save to Starkgram album and send",
 +        "albums.saveToAlbum": "Save to Starkgram album and send",
          "albums.newAlbumSend": "New album and send",
          "albums.albumName": "Album name",
--        "badge.usingNow": "🎧 Using AyuGram (recent signal)",
--        "badge.knownNoSignal": "AyuGram user: no recent signal",
--        "badge.bioMarker": "🎧 AyuGram user (bio marker)",
--        "badge.own": "🎧 AyuGram",
+-        "badge.usingNow": "🎧 Using Starkgram (recent signal)",
+-        "badge.knownNoSignal": "Starkgram user: no recent signal",
+-        "badge.bioMarker": "🎧 Starkgram user (bio marker)",
+-        "badge.own": "🎧 Starkgram",
 +        "badge.usingNow": "🎧 Using Starkgram (recent signal)",
 +        "badge.knownNoSignal": "Starkgram user: no recent signal",
 +        "badge.bioMarker": "🎧 Starkgram user (bio marker)",
@@ -745,18 +745,18 @@ index d6a04bd3..b5f96938 100644
      ]
      static let ru: [String: String] = [
          "signIn.qr": "Войти по QR-коду",
-@@ -577,14 +593,14 @@ public struct AyuGramStrings {
+@@ -577,14 +593,14 @@ public struct StarkgramStrings {
          "countdown.newYear": "Новый год",
          "countdown.lunarNewYear": "Лунный Новый год",
          "countdown.nowruz": "Новруз",
--        "menu.history": "История AyuGram",
--        "menu.details": "Сведения о сообщении (AyuGram)",
--        "menu.hide": "Скрыть сообщение (AyuGram)",
--        "menu.repeat": "Повторить сообщение (AyuGram)",
--        "menu.userMessages": "Сообщения этого пользователя (AyuGram)",
--        "menu.addFilter": "Добавить фильтр AyuGram",
--        "menu.shadowBan": "Скрыть автора везде (AyuGram)",
--        "menu.unshadowBan": "Снова показать автора (AyuGram)",
+-        "menu.history": "История Starkgram",
+-        "menu.details": "Сведения о сообщении (Starkgram)",
+-        "menu.hide": "Скрыть сообщение (Starkgram)",
+-        "menu.repeat": "Повторить сообщение (Starkgram)",
+-        "menu.userMessages": "Сообщения этого пользователя (Starkgram)",
+-        "menu.addFilter": "Добавить фильтр Starkgram",
+-        "menu.shadowBan": "Скрыть автора везде (Starkgram)",
+-        "menu.unshadowBan": "Снова показать автора (Starkgram)",
 +        "menu.history": "История Starkgram",
 +        "menu.details": "Сведения о сообщении (Starkgram)",
 +        "menu.hide": "Скрыть сообщение (Starkgram)",
@@ -768,69 +768,69 @@ index d6a04bd3..b5f96938 100644
          "menu.reactions": "Реакции",
          "menu.views": "Просмотры",
          "menu.forwards": "Пересылки",
-@@ -600,7 +616,7 @@ public struct AyuGramStrings {
+@@ -600,7 +616,7 @@ public struct StarkgramStrings {
          "adaptiveCoverColor": "Адаптивный цвет обложки",
          "adminShortcuts": "Быстрые ярлыки администратора",
          "autoOpenBotWebApp": "Автооткрытие веб-приложений ботов",
--        "ayuForwardEnabled": "AyuForward (пересылка из ограниченных чатов)",
-+        "ayuForwardEnabled": "StarkForward (пересылка из ограниченных чатов)",
+-        "starkForwardEnabled": "StarkForward (пересылка из ограниченных чатов)",
++        "starkForwardEnabled": "StarkForward (пересылка из ограниченных чатов)",
          "channelBackgroundClippingFix": "Исправить углы фона канала в профиле",
          "confirmGifSend": "Подтверждать отправку GIF",
          "confirmStickerSend": "Подтверждать отправку стикеров",
-@@ -779,8 +795,8 @@ public struct AyuGramStrings {
+@@ -779,8 +795,8 @@ public struct StarkgramStrings {
          "footer.translator": "Используется существующий перевод Telegram/Apple; без новых сторонних сервисов.",
          "footer.streamer": "Push/экран блокировки без релея остаются ограничением iOS.",
          "footer.extra": "Обратный отсчёт Dynamic Island и виджеты требуют расширений: см. ограничения в FEATURES. Расшифровка только на устройстве при доступной языковой модели.",
--        "footer.data": "Без сервера AyuGram и телеметрии: настройки и история остаются на устройстве. Хранилище истории растёт, пока не удалите вручную.",
--        "history.title": "История AyuGram",
+-        "footer.data": "Без сервера Starkgram и телеметрии: настройки и история остаются на устройстве. Хранилище истории растёт, пока не удалите вручную.",
+-        "history.title": "История Starkgram",
 +        "footer.data": "Без сервера Starkgram и телеметрии: настройки и история остаются на устройстве. Хранилище истории растёт, пока не удалите вручную.",
 +        "history.title": "История Starkgram",
          "history.deleted": "Удалённое сообщение",
          "history.previous": "Предыдущая версия",
          "history.copy": "Копировать",
-@@ -801,7 +817,7 @@ public struct AyuGramStrings {
+@@ -801,7 +817,7 @@ public struct StarkgramStrings {
          "history.byChat.openVersions": "Открыть сохранённые версии",
          "history.byChat.deleteOneConfirm": "Навсегда удалить сохранённую историю этого сообщения (%@)?",
          "history.byChat.deleteChat": "Удалить всю сохранённую историю этого чата",
--        "history.byChat.deleteChatConfirm": "Навсегда удалить всю сохранённую историю чата \"%@\"? Сохранённых сообщений: %d (%d удалённых, %d изменённых). Сохранённые удалённые сообщения исчезнут и из чата; у изменённых снимется только метка AyuGram.",
+-        "history.byChat.deleteChatConfirm": "Навсегда удалить всю сохранённую историю чата \"%@\"? Сохранённых сообщений: %d (%d удалённых, %d изменённых). Сохранённые удалённые сообщения исчезнут и из чата; у изменённых снимется только метка Starkgram.",
 +        "history.byChat.deleteChatConfirm": "Навсегда удалить всю сохранённую историю чата \"%@\"? Сохранённых сообщений: %d (%d удалённых, %d изменённых). Сохранённые удалённые сообщения исчезнут и из чата; у изменённых снимется только метка Starkgram.",
          "history.byChat.chatFooter": "Нажмите сообщение, чтобы открыть сохранённые версии или удалить его. Удаление только вручную, всегда с подтверждением.",
          "history.byChat.versions": "%d сохранённых версий",
          "history.byChat.deletedAndEdited": "Удалено и изменено",
-@@ -809,14 +825,14 @@ public struct AyuGramStrings {
+@@ -809,14 +825,14 @@ public struct StarkgramStrings {
          "confirm.cancel": "Отмена",
          "formatToolbarEnabled": "Панель форматирования + повторная отправка (до 999)",
          "audioStickersEnabled": "Анимированные стикеры со звуком (создание в приложении, макс. 3 с)",
--        "audioStickerTapPlay": "Воспроизводить звук стикеров AyuGram по нажатию",
--        "profileBadgeEnabled": "Значок AyuGram в моём профиле",
--        "profileBadgeOthersEnabled": "Значок AyuGram в чужих профилях",
--        "badgeBioMarkerEnabled": "Распознавать маркер AyuGram в био",
--        "action.audioAlbums": "Альбомы аудио-стикеров AyuGram",
+-        "audioStickerTapPlay": "Воспроизводить звук стикеров Starkgram по нажатию",
+-        "profileBadgeEnabled": "Значок Starkgram в моём профиле",
+-        "profileBadgeOthersEnabled": "Значок Starkgram в чужих профилях",
+-        "badgeBioMarkerEnabled": "Распознавать маркер Starkgram в био",
+-        "action.audioAlbums": "Альбомы аудио-стикеров Starkgram",
 +        "audioStickerTapPlay": "Воспроизводить звук стикеров Starkgram по нажатию",
 +        "profileBadgeEnabled": "Значок Starkgram в моём профиле",
 +        "profileBadgeOthersEnabled": "Значок Starkgram в чужих профилях",
 +        "badgeBioMarkerEnabled": "Распознавать маркер Starkgram в био",
 +        "action.audioAlbums": "Альбомы аудио-стикеров Starkgram",
          "footer.composer": "Панель применяет стиль ко всему написанному сообщению. Повторная отправка: то же сообщение до 999 раз, с остановкой; Telegram может ограничивать слишком частые отправки.",
--        "footer.media": "Аудио-стикеры создаются только в редакторе стикеров AyuGram (макс. 3 с, 512x512): другие клиенты видят их без звука. Видео, GIF и чужие стикеры никогда не считаются аудио-стикерами.",
--        "footer.badge": "Telegram не сообщает, каким приложением пользуется человек, а у AyuGram нет сервера: активный значок требует недавнего проверенного сигнала AyuGram (полученный аудио-стикер). Чтобы вас узнавали, добавьте AyuGram🎧 в био.",
+-        "footer.media": "Аудио-стикеры создаются только в редакторе стикеров Starkgram (макс. 3 с, 512x512): другие клиенты видят их без звука. Видео, GIF и чужие стикеры никогда не считаются аудио-стикерами.",
+-        "footer.badge": "Telegram не сообщает, каким приложением пользуется человек, а у Starkgram нет сервера: активный значок требует недавнего проверенного сигнала Starkgram (полученный аудио-стикер). Чтобы вас узнавали, добавьте Starkgram🎧 в био.",
 +        "footer.media": "Аудио-стикеры создаются только в редакторе стикеров Starkgram (макс. 3 с, 512x512): другие клиенты видят их без звука. Видео, GIF и чужие стикеры никогда не считаются аудио-стикерами.",
 +        "footer.badge": "Telegram не сообщает, каким приложением пользуется человек, а у Starkgram нет сервера: активный значок требует недавнего проверенного сигнала Starkgram (полученный аудио-стикер). Чтобы вас узнавали, добавьте Starkgram🎧 в био.",
          "toolbar.repeatTitle": "Повторная отправка",
          "toolbar.repeatConfirm": "Отправить то же сообщение %d раз?",
          "toolbar.stop": "Стоп",
-@@ -831,12 +847,20 @@ public struct AyuGramStrings {
+@@ -831,12 +847,20 @@ public struct StarkgramStrings {
          "albums.moveTo": "Переместить в альбом",
          "albums.send": "Отправить",
          "albums.notUploaded": "Стикер ещё не загружен: отправьте его один раз из редактора, чтобы пересылать из альбома.",
--        "albums.saveToAlbum": "Сохранить в альбом AyuGram и отправить",
+-        "albums.saveToAlbum": "Сохранить в альбом Starkgram и отправить",
 +        "albums.saveToAlbum": "Сохранить в альбом Starkgram и отправить",
          "albums.newAlbumSend": "Новый альбом и отправить",
          "albums.albumName": "Название альбома",
--        "badge.usingNow": "🎧 Использует AyuGram (недавний сигнал)",
--        "badge.knownNoSignal": "Пользователь AyuGram: нет недавнего сигнала",
--        "badge.bioMarker": "🎧 Пользователь AyuGram (маркер в био)",
--        "badge.own": "🎧 AyuGram",
+-        "badge.usingNow": "🎧 Использует Starkgram (недавний сигнал)",
+-        "badge.knownNoSignal": "Пользователь Starkgram: нет недавнего сигнала",
+-        "badge.bioMarker": "🎧 Пользователь Starkgram (маркер в био)",
+-        "badge.own": "🎧 Starkgram",
 +        "badge.usingNow": "🎧 Использует Starkgram (недавний сигнал)",
 +        "badge.knownNoSignal": "Пользователь Starkgram: нет недавнего сигнала",
 +        "badge.bioMarker": "🎧 Пользователь Starkgram (маркер в био)",
@@ -850,30 +850,30 @@ index 2f11d387..09389077 100644
 --- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
 +++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
 @@ -930,7 +930,7 @@ extension ChatListV2Screen {
-            AyuGramSettings.bool(accountPeerId: self.context.account.peerId, setting: .suggestGhostBeforeStory),
-            !AyuGramSettings.bool(accountPeerId: self.context.account.peerId, setting: .ghostModeEnabled) {
+            StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: .suggestGhostBeforeStory),
+            !StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: .ghostModeEnabled) {
              let accountId = self.context.account.peerId.toInt64()
--            self.present(textAlertController(context: self.context, title: "Ghost Mode (AyuGram)", text: "Vuoi attivare Ghost Mode prima di vedere questa storia? Così non verrà inviato il \"visto\".", actions: [
+-            self.present(textAlertController(context: self.context, title: "Ghost Mode (Starkgram)", text: "Vuoi attivare Ghost Mode prima di vedere questa storia? Così non verrà inviato il \"visto\".", actions: [
 +            self.present(textAlertController(context: self.context, title: "Ghost Mode (Starkgram)", text: "Vuoi attivare Ghost Mode prima di vedere questa storia? Così non verrà inviato il \"visto\".", actions: [
                  TextAlertAction(type: .defaultAction, title: "Attiva Ghost e apri", action: { [weak self] in
-                     AyuGramSettings.setBool(accountId: accountId, setting: .ghostModeEnabled, value: true)
-                     AyuGramSettings.setBool(accountId: accountId, setting: .sendReadStories, value: false)
+                     StarkgramSettings.setBool(accountId: accountId, setting: .ghostModeEnabled, value: true)
+                     StarkgramSettings.setBool(accountId: accountId, setting: .sendReadStories, value: false)
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
 index bc57eff9..4ee22de7 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
 @@ -1011,13 +1011,13 @@ func infoItems(
              case .unknown:
-                 if AyuGramSettings.bool(accountPeerId: accountPeerId, setting: .badgeBioMarkerEnabled),
+                 if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .badgeBioMarkerEnabled),
                     let cachedData = data.cachedData as? CachedUserData,
--                   let about = cachedData.about, about.contains(AyuGramAudioSticker.bioMarker) {
-+                   let about = cachedData.about, (about.contains(AyuGramAudioSticker.bioMarker) || about.contains(AyuGramAudioSticker.legacyBioMarker)) {
+-                   let about = cachedData.about, about.contains(StarkgramAudioSticker.bioMarker) {
++                   let about = cachedData.about, (about.contains(StarkgramAudioSticker.bioMarker) || about.contains(StarkgramAudioSticker.legacyBioMarker)) {
                      badgeText = strings.t("badge.bioMarker")
                  }
              }
          }
          if let badgeText {
--            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3100, label: "AyuGram", text: badgeText, textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
+-            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3100, label: "Starkgram", text: badgeText, textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
 +            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3100, label: "Starkgram", text: badgeText, textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
                  interaction.requestLayout(animated)
              }))
@@ -885,10 +885,10 @@ index b3a375e5..f113a468 100644
 @@ -289,7 +289,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
          interaction.openSettings(.language)
      }))
-     // AyuGram settings also from the Settings root (not only Privacy).
--    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 7, text: "AyuGram", icon: PresentationResourcesSettings.security, action: {
+     // Starkgram settings also from the Settings root (not only Privacy).
+-    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 7, text: "Starkgram", icon: PresentationResourcesSettings.security, action: {
 +    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 7, text: "Starkgram", icon: PresentationResourcesSettings.security, action: {
-         interaction.openSettings(.ayuGram)
+         interaction.openSettings(.starkgram)
      }))
      
 diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
@@ -899,8 +899,8 @@ index 04ca2d3e..05153b8d 100644
          }, getAvailableAlternateIcons: {
              if #available(iOS 10.3, *) {
                  var icons = [
--                    PresentationAppIcon(name: "AyuGram", imageName: "AyuGramIcon"),
-+                    PresentationAppIcon(name: "Starkgram", imageName: "AyuGramIcon"),
+-                    PresentationAppIcon(name: "Starkgram", imageName: "StarkgramIcon"),
++                    PresentationAppIcon(name: "Starkgram", imageName: "StarkgramIcon"),
                      PresentationAppIcon(name: "BlueIcon", imageName: "BlueIcon", isDefault: buildConfig.isAppStoreBuild),
                      PresentationAppIcon(name: "New2", imageName: "New2"),
                      PresentationAppIcon(name: "New1", imageName: "New1"),
@@ -911,8 +911,8 @@ index 7f3f9cfc..992b8145 100644
 @@ -2079,7 +2079,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                  }
              }
-             if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .messageShotEnabled), !message.containsSecretMedia {
--                actions.append(.action(ContextMenuActionItem(text: "Message Shot (AyuGram)", icon: { theme in
+             if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .messageShotEnabled), !message.containsSecretMedia {
+-                actions.append(.action(ContextMenuActionItem(text: "Message Shot (Starkgram)", icon: { theme in
 +                actions.append(.action(ContextMenuActionItem(text: "Message Shot (Starkgram)", icon: { theme in
                      return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Share"), color: theme.actionSheet.primaryTextColor)
                  }, action: { _, f in

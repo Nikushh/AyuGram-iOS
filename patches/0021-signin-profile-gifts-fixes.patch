@@ -1,13 +1,13 @@
 From 62888704e8219c78fd10121582717592806d3780 Mon Sep 17 00:00:00 2001
-From: AyuGram <ayugram@local>
+From: Starkgram <starkgram@local>
 Date: Sat, 26 Dec 2026 20:33:30 +0000
-Subject: [PATCH] AyuGram sign-in QR/flag/transitions and profile/gifts fixes
+Subject: [PATCH] Starkgram sign-in QR/flag/transitions and profile/gifts fixes
 
 ---
  .../AuthorizationSequenceController.swift     |  2 +-
  ...tionSequencePhoneEntryControllerNode.swift | 19 +++++++++++++++++
  .../Sources/CountryFlagAnimation.swift        |  8 ++++++-
- .../Sources/AyuGram/AyuGramLocalization.swift |  3 +++
+ .../Sources/Starkgram/StarkgramLocalization.swift |  3 +++
  .../Sources/PeerInfoHeaderNode.swift          |  9 +++++++-
  .../Sources/GiftsListView.swift               | 21 ++++++++++++++++++-
  6 files changed, 58 insertions(+), 4 deletions(-)
@@ -21,7 +21,7 @@ index 51a2637a..6262dadc 100644
      override public func setViewControllers(_ viewControllers: [UIViewController], animated: Bool) {
          let wasEmpty = self.viewControllers.isEmpty
 -        super.setViewControllers(viewControllers, animated: animated)
-+        super.setViewControllers(viewControllers, animated: animated && AyuGramSettings.globalBool(setting: .signInSmoothTransitions))
++        super.setViewControllers(viewControllers, animated: animated && StarkgramSettings.globalBool(setting: .signInSmoothTransitions))
          if wasEmpty {
              if self.topViewController is AuthorizationSequenceSplashController {
              } else {
@@ -41,8 +41,8 @@ index 47bf5e3c..c66bd8dc 100644
          self.addSubnode(self.phoneAndCountryNode)
          self.addSubnode(self.contactSyncNode)
          self.addSubnode(self.proceedNode)
-+        if AyuGramSettings.globalBool(setting: .signInQrEnabled), self.account != nil {
-+            self.qrButtonNode.setTitle(AyuGramStrings(languageCode: self.strings.primaryComponent.languageCode).t("signIn.qr"), with: Font.regular(17.0), with: self.theme.list.itemAccentColor, for: [])
++        if StarkgramSettings.globalBool(setting: .signInQrEnabled), self.account != nil {
++            self.qrButtonNode.setTitle(StarkgramStrings(languageCode: self.strings.primaryComponent.languageCode).t("signIn.qr"), with: Font.regular(17.0), with: self.theme.list.itemAccentColor, for: [])
 +            self.qrButtonNode.addTarget(self, action: #selector(self.debugQrTap(_:)), forControlEvents: .touchUpInside)
 +            self.addSubnode(self.qrButtonNode)
 +        }
@@ -93,8 +93,8 @@ index 37a88041..4d39c2db 100644
  
      public func setCountryTitle(countryId: String, name: String, font: UIFont, color: UIColor) {
 -        self.setAttributedTitle(countryFlagAndNameAttributedString(countryId: countryId, name: name, font: font, textColor: color), for: [])
-+        // AyuGram: tap-the-flag country picker can be turned off (name only).
-+        if AyuGramSettings.globalBool(setting: .signInCountryFlagEnabled) {
++        // Starkgram: tap-the-flag country picker can be turned off (name only).
++        if StarkgramSettings.globalBool(setting: .signInCountryFlagEnabled) {
 +            self.setAttributedTitle(countryFlagAndNameAttributedString(countryId: countryId, name: name, font: font, textColor: color), for: [])
 +        } else {
 +            self.setTitle(name, with: font, with: color, for: [])
@@ -102,11 +102,11 @@ index 37a88041..4d39c2db 100644
          // The title begins with the flag's placeholder; VoiceOver reads the country's name.
          self.accessibilityLabel = name
          self.accessibilityTraits = .button
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
 index 0ceeecbe..3a281b2f 100644
---- a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
-@@ -21,6 +21,7 @@ public struct AyuGramStrings {
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -21,6 +21,7 @@ public struct StarkgramStrings {
          return (t(key) + " " + (Self.en[key] ?? "") + " " + key).lowercased()
      }
      static let it: [String: String] = [
@@ -114,7 +114,7 @@ index 0ceeecbe..3a281b2f 100644
          "streaks.title": "Streak",
          "streaks.today": "Scrivi oggi",
          "streaks.restore": "Ripristina",
-@@ -242,6 +243,7 @@ public struct AyuGramStrings {
+@@ -242,6 +243,7 @@ public struct StarkgramStrings {
          "confirm.cancel": "Annulla",
      ]
      static let en: [String: String] = [
@@ -122,7 +122,7 @@ index 0ceeecbe..3a281b2f 100644
          "streaks.title": "Streaks",
          "streaks.today": "Message today",
          "streaks.restore": "Restore",
-@@ -463,6 +465,7 @@ public struct AyuGramStrings {
+@@ -463,6 +465,7 @@ public struct StarkgramStrings {
          "confirm.cancel": "Cancel",
      ]
      static let ru: [String: String] = [
@@ -139,9 +139,9 @@ index e0f1b153..b436f841 100644
          navigationTransition.updateAlpha(node: self.buttonsContainerNode, alpha: backgroundBannerAlpha)
          
 -        let bannerInset: CGFloat = 3.0
-+        // AyuGram: channel/profile background must not bleed past rounded corners.
-+        let bannerInset: CGFloat = AyuGramSettings.globalBool(setting: .channelBackgroundClippingFix) ? 0.0 : 3.0
-+        if AyuGramSettings.globalBool(setting: .channelBackgroundClippingFix) {
++        // Starkgram: channel/profile background must not bleed past rounded corners.
++        let bannerInset: CGFloat = StarkgramSettings.globalBool(setting: .channelBackgroundClippingFix) ? 0.0 : 3.0
++        if StarkgramSettings.globalBool(setting: .channelBackgroundClippingFix) {
 +            self.backgroundBannerView.layer.cornerRadius = 38.0
 +            self.backgroundBannerView.layer.cornerCurve = .continuous
 +            self.backgroundBannerView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
@@ -158,9 +158,9 @@ index 08011565..d9099412 100644
                      }
                      
                      for item in stateItems {
-+                        // AyuGram gap fix: reference-less (regular) gifts were dropped
++                        // Starkgram gap fix: reference-less (regular) gifts were dropped
 +                        // from the reordered list, leaving holes after reordering.
-+                        if item.reference == nil, AyuGramSettings.globalBool(setting: .giftsRearrangeGapFix) {
++                        if item.reference == nil, StarkgramSettings.globalBool(setting: .giftsRearrangeGapFix) {
 +                            fixedStateItems.append(item)
 +                            continue
 +                        }
@@ -172,8 +172,8 @@ index 08011565..d9099412 100644
                  self.pinnedReferences = Array(stateItems.filter { $0.pinnedToTop }.compactMap { $0.reference })
              } else {
 -                self.starsProducts = state.filteredGifts
-+                if AyuGramSettings.globalBool(setting: .giftsRegularVisualFix) {
-+                    // AyuGram: regular (non-unique, not yet upgraded) gifts must
++                if StarkgramSettings.globalBool(setting: .giftsRegularVisualFix) {
++                    // Starkgram: regular (non-unique, not yet upgraded) gifts must
 +                    // stay visible even when the filtered list omits them.
 +                    var merged = state.filteredGifts
 +                    let present = Set(merged.compactMap { $0.reference })

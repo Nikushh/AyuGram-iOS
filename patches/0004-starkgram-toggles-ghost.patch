@@ -1,0 +1,205 @@
+From c1b2e02cb69587e7fc7d2f686958e4a4b5e9c049 Mon Sep 17 00:00:00 2001
+From: Starkgram <ayu@local>
+Date: Sat, 26 Dec 2026 19:33:51 +0000
+Subject: [PATCH] Starkgram sponsored/stories/streamer toggles and Ghost read
+ contents
+
+---
+ submodules/AppLock/Sources/AppLock.swift         | 11 ++++++++++-
+ .../Sources/ChatListControllerNode.swift         |  6 +++---
+ .../ManagedConsumePersonalMessagesActions.swift  | 16 ++++------------
+ .../TelegramEngine/Messages/AdMessages.swift     | 13 ++++++++++++-
+ .../Sources/ChatListV2ScreenStories.swift        |  4 +++-
+ .../TelegramUI/Sources/ApplicationContext.swift  |  2 +-
+ 6 files changed, 33 insertions(+), 19 deletions(-)
+
+diff --git a/submodules/AppLock/Sources/AppLock.swift b/submodules/AppLock/Sources/AppLock.swift
+index 0820026f..7b383629 100644
+--- a/submodules/AppLock/Sources/AppLock.swift
++++ b/submodules/AppLock/Sources/AppLock.swift
+@@ -211,6 +211,11 @@ public final class AppLockContextImpl: AppLockContext {
+                 if let _ = passcodeSettings.autolockTimeout, !isApplicationActive, !strongSelf.biometricAuthenticationState.suppressCoveringView {
+                     shouldDisplayCoveringView = true
+                 }
++                // Starkgram streamer mode: cover the app-switcher preview even
++                // without a passcode.
++                if StarkgramSettings.streamerModeEnabledGlobally && !isApplicationActive {
++                    shouldDisplayCoveringView = true
++                }
+                 
+                 if !isApplicationActive {
+                     if let autolockTimeout = passcodeSettings.autolockTimeout {
+@@ -275,13 +280,17 @@ public final class AppLockContextImpl: AppLockContext {
+                 }
+             }
+             
++            if StarkgramSettings.streamerModeEnabledGlobally && !isApplicationActive {
++                shouldDisplayCoveringView = true
++            }
+             strongSelf.updateTimestampRenewTimer(shouldRun: isApplicationActive && !isCurrentlyLocked)
+             strongSelf.lockStatus.update(isPasscodeLocked: isCurrentlyLocked, isApplicationActive: isApplicationActive, isApplicationInForeground: isApplicationInForeground)
+             
+             if shouldDisplayCoveringView {
+                 if strongSelf.coveringView == nil, let window = strongSelf.window {
+                     let coveringView = LockedWindowCoveringView(theme: presentationData.theme)
+-                    coveringView.updateSnapshot(getCoveringViewSnaphot(window: window))
++                    // In streamer mode use a solid cover, not a blurred snapshot.
++                    coveringView.updateSnapshot(StarkgramSettings.streamerModeEnabledGlobally ? nil : getCoveringViewSnaphot(window: window))
+                     strongSelf.coveringView = coveringView
+                     window.coveringView = coveringView
+                     
+diff --git a/submodules/ChatListUI/Sources/ChatListControllerNode.swift b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
+index 12600a57..d131a34e 100644
+--- a/submodules/ChatListUI/Sources/ChatListControllerNode.swift
++++ b/submodules/ChatListUI/Sources/ChatListControllerNode.swift
+@@ -272,7 +272,7 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
+             if !self.isInlineMode, itemNode.listNode.isTracking && !self.currentItemNode.startedScrollingAtUpperBound && self.tempTopInset == 0.0 {
+                 if case let .known(value) = offset {
+                     if value < -1.0 {
+-                        if let controller = self.controller, let storySubscriptions = controller.orderedStorySubscriptions, shouldDisplayStoriesInChatListHeader(storySubscriptions: storySubscriptions, isHidden: controller.location == .chatList(groupId: .archive)) {
++                        if let controller = self.controller, let storySubscriptions = controller.orderedStorySubscriptions, !StarkgramSettings.bool(accountPeerId: controller.context.account.peerId, setting: .disableStories), shouldDisplayStoriesInChatListHeader(storySubscriptions: storySubscriptions, isHidden: controller.location == .chatList(groupId: .archive)) {
+                             self.currentItemNode.startedScrollingAtUpperBound = true
+                             self.tempTopInset = ChatListNavigationBar.storiesScrollHeight
+                         }
+@@ -316,7 +316,7 @@ public final class ChatListContainerNode: ASDisplayNode, ASGestureRecognizerDele
+             if validLayout.inlineNavigationLocation != nil {
+                 tempTopInset = 0.0
+             } else if self.currentItemNode.startedScrollingAtUpperBound && !self.isInlineMode {
+-                if let controller = self.controller, let storySubscriptions = controller.orderedStorySubscriptions, shouldDisplayStoriesInChatListHeader(storySubscriptions: storySubscriptions, isHidden: controller.location == .chatList(groupId: .archive)) {
++                if let controller = self.controller, let storySubscriptions = controller.orderedStorySubscriptions, !StarkgramSettings.bool(accountPeerId: controller.context.account.peerId, setting: .disableStories), shouldDisplayStoriesInChatListHeader(storySubscriptions: storySubscriptions, isHidden: controller.location == .chatList(groupId: .archive)) {
+                     tempTopInset = ChatListNavigationBar.storiesScrollHeight
+                 } else {
+                     tempTopInset = 0.0
+@@ -1884,7 +1884,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
+             // A thread list, like a forum's: stories would take the header's title.
+             effectiveStorySubscriptions = nil
+         } else {
+-            if let controller = self.controller, let storySubscriptions = controller.orderedStorySubscriptions, shouldDisplayStoriesInChatListHeader(storySubscriptions: storySubscriptions, isHidden: controller.location == .chatList(groupId: .archive)) {
++            if let controller = self.controller, let storySubscriptions = controller.orderedStorySubscriptions, !StarkgramSettings.bool(accountPeerId: controller.context.account.peerId, setting: .disableStories), shouldDisplayStoriesInChatListHeader(storySubscriptions: storySubscriptions, isHidden: controller.location == .chatList(groupId: .archive)) {
+                 effectiveStorySubscriptions = controller.orderedStorySubscriptions
+             } else {
+                 effectiveStorySubscriptions = EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
+diff --git a/submodules/TelegramCore/Sources/State/ManagedConsumePersonalMessagesActions.swift b/submodules/TelegramCore/Sources/State/ManagedConsumePersonalMessagesActions.swift
+index b05d265c..4d51b73d 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedConsumePersonalMessagesActions.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedConsumePersonalMessagesActions.swift
+@@ -224,11 +224,7 @@ func managedReadReactionOrPollVoteActions(postbox: Postbox, network: Network, st
+ 
+ private func synchronizeConsumeMessageContents(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, id: MessageId) -> Signal<Void, NoError> {
+     if id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup {
+-        return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "messages.readMessageContents" })
+-            |> map(Optional.init)
+-            |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in
+-                return .single(nil)
+-            }
++        return (StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId) ? Signal<Api.messages.AffectedMessages?, NoError>.single(nil) : (requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "messages.readMessageContents" }) |> map(Optional.init) |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in return .single(nil) }))
+             |> mapToSignal { result -> Signal<Void, NoError> in
+                 if let result = result {
+                     switch result {
+@@ -259,7 +255,7 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, postbox
+             }
+     } else if id.peerId.namespace == Namespaces.Peer.CloudChannel {
+         if let peer = transaction.getPeer(id.peerId), let inputChannel = apiInputChannel(peer) {
+-            return requestRetryingTransientErrors(network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "channels.readMessageContents" })
++            return (StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId) ? Signal<Api.Bool, MTRpcError>.single(.boolFalse) : requestRetryingTransientErrors(network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "channels.readMessageContents" }))
+                 |> `catch` { _ -> Signal<Api.Bool, NoError> in
+                     return .single(.boolFalse)
+                 } |> mapToSignal { result -> Signal<Void, NoError> in
+@@ -293,11 +289,7 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, postbox
+ 
+ private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, id: MessageId) -> Signal<Void, NoError> {
+     if id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup {
+-        return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "messages.readMessageContents" })
+-        |> map(Optional.init)
+-        |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in
+-            return .single(nil)
+-        }
++        return (StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId) ? Signal<Api.messages.AffectedMessages?, NoError>.single(nil) : (requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "messages.readMessageContents" }) |> map(Optional.init) |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in return .single(nil) }))
+         |> mapToSignal { result -> Signal<Void, NoError> in
+             if let result = result {
+                 switch result {
+@@ -335,7 +327,7 @@ private func synchronizeReadMessageReactionsOrPollVotes(transaction: Transaction
+         }
+     } else if id.peerId.namespace == Namespaces.Peer.CloudChannel {
+         if let peer = transaction.getPeer(id.peerId), let inputChannel = apiInputChannel(peer) {
+-            return requestRetryingTransientErrors(network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "channels.readMessageContents" })
++            return (StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId) ? Signal<Api.Bool, MTRpcError>.single(.boolFalse) : requestRetryingTransientErrors(network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: [id.id])), logTag: "ConsumePersonalMessagesActions", describe: { "channels.readMessageContents" }))
+             |> `catch` { _ -> Signal<Api.Bool, NoError> in
+                 return .single(.boolFalse)
+             }
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift
+index d5b37f2c..c99a90c7 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/AdMessages.swift
+@@ -145,7 +145,9 @@ private class AdMessagesHistoryContextImpl {
+ 
+         self.stateValue = State(interPostInterval: nil, messages: [])
+ 
+-        if messageId == nil {
++        // Starkgram: sponsored messages hidden locally, cache included.
++        let starkgramHideSponsored = StarkgramSettings.bool(accountPeerId: account.peerId, setting: .hideSponsoredMessages)
++        if messageId == nil && !starkgramHideSponsored {
+             self.state.set(CachedState.getCached(postbox: account.postbox, peerId: peerId)
+             |> mapToSignal { cachedState -> Signal<State, NoError> in
+                 if let cachedState = cachedState, cachedState.timestamp >= Int32(Date().timeIntervalSince1970) - 5 * 60 {
+@@ -171,6 +173,9 @@ private class AdMessagesHistoryContextImpl {
+     }
+     
+     func activate() {
++        if StarkgramSettings.bool(accountPeerId: self.account.peerId, setting: .hideSponsoredMessages) {
++            return
++        }
+         if self.isActivated {
+             return
+         }
+@@ -235,6 +240,9 @@ private class AdMessagesHistoryContextImpl {
+     }
+ 
+     func markAsSeen(opaqueId: Data) {
++        if StarkgramSettings.bool(accountPeerId: self.account.peerId, setting: .hideSponsoredMessages) {
++            return
++        }
+         let signal: Signal<Never, NoError> = self.account.network.request(Api.functions.messages.viewSponsoredMessage(randomId: Buffer(data: opaqueId)))
+         |> `catch` { _ -> Signal<Api.Bool, NoError> in
+             return .single(.boolFalse)
+@@ -244,6 +252,9 @@ private class AdMessagesHistoryContextImpl {
+     }
+     
+     func markAction(opaqueId: Data, media: Bool, fullscreen: Bool) {
++        if StarkgramSettings.bool(accountPeerId: self.account.peerId, setting: .hideSponsoredMessages) {
++            return
++        }
+         _internal_markAdAction(account: self.account, opaqueId: opaqueId, media: media, fullscreen: fullscreen)
+     }
+     
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+index 2e1ee6eb..4385e3d2 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+@@ -700,7 +700,9 @@ extension ChatListV2Screen {
+         }
+         let ordered = EngineStorySubscriptions(accountItem: raw.accountItem, items: items, hasMoreToken: raw.hasMoreToken)
+         self.shared.fixedStoryOrder = items.map(\.peer.id)
+-        if shouldDisplayStoriesInChatListHeader(storySubscriptions: raw, isHidden: isArchive) {
++        // Starkgram: hide the stories strip entirely.
++        if !StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: .disableStories),
++           shouldDisplayStoriesInChatListHeader(storySubscriptions: raw, isHidden: isArchive) {
+             self.shared.storySubscriptions = ordered
+             self.shared.storiesShown = true
+         } else {
+diff --git a/submodules/TelegramUI/Sources/ApplicationContext.swift b/submodules/TelegramUI/Sources/ApplicationContext.swift
+index 36e9aaa0..89a75d3f 100644
+--- a/submodules/TelegramUI/Sources/ApplicationContext.swift
++++ b/submodules/TelegramUI/Sources/ApplicationContext.swift
+@@ -426,7 +426,7 @@ final class AuthorizedApplicationContext {
+                                 }
+                             }
+                             
+-                            if inAppNotificationSettings.displayPreviews {
++                            if inAppNotificationSettings.displayPreviews && !StarkgramSettings.bool(accountPeerId: strongSelf.context.account.peerId, setting: .streamerMode) {
+                                 let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+                                 strongSelf.notificationController.enqueue(ChatMessageNotificationItem(context: strongSelf.context, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, messages: messages, threadData: threadData, tapAction: {
+                                     if let strongSelf = self {
+-- 
+2.43.0
+

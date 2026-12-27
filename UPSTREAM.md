@@ -10,7 +10,7 @@
   (2026-12-14). La sorgente pubblica corrispondente non è ancora uscita:
   appena Telegram pubblica il tag 13.5.1/13.6 si aggiorna `upstream.json`.
 
-## AyuGram Desktop (riferimento funzioni)
+## Riferimento funzioni desktop (attribuzione)
 
 - Repository: https://github.com/AyuGram/AyuGramDesktop
 - Branch `dev`, commit `b4ae06c3e4b9831027c863e5dbb0a70fe8b66404`
@@ -21,7 +21,7 @@
 - Swiftgram/Telegram-iOS `ce4d535a` (13.5.1): chiamate automatiche a
   `api.swiftgram.app`, bot Swiftgram e remote-config a ogni avvio; nessuna
   funzione ghost/anti-recall.
-- mapix3/AyuGram-iOS `c1656d06`: relay `relay.mapixdev.com` attivo di
+- Fork iOS di mapix3 `c1656d06`: relay `relay.mapixdev.com` attivo di
   default, moderation/ban remoto con hash account non salati, push relay
   che decifra notifiche, AI/marketplace via relay, anti-tamper anti-fork.
 - Wraithgram/ios `1bce7ff3` (13.5): snapshot GPL-2.0 con ghost/anti-delete

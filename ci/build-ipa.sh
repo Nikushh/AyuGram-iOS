@@ -59,22 +59,22 @@ config = {
     "enable_siri": False,
     "enable_icloud": False,
 }
-with open("ayugram-configuration.json", "w") as f:
+with open("starkgram-configuration.json", "w") as f:
     json.dump(config, f, indent=2)
 print("configuration written (api values not printed)")
 PY
 
-# Refresh the expired fake profiles into ./ayugram-codesigning and import +
+# Refresh the expired fake profiles into ./starkgram-codesigning and import +
 # verify the signing identity (fails early, before the long compile, if the
 # identity is not visible to codesign).
 python3 -u "$ROOT/ci/refresh-fake-codesigning.py" \
   --source build-system/fake-codesigning \
-  --destination ayugram-codesigning
+  --destination starkgram-codesigning
 python3 -u build-system/Make/Make.py \
   --cacheDir="${BAZEL_CACHE_DIR:-$HOME/telegram-bazel-cache}" \
   build \
-  --configurationPath="ayugram-configuration.json" \
-  --codesigningInformationPath=ayugram-codesigning \
+  --configurationPath="starkgram-configuration.json" \
+  --codesigningInformationPath=starkgram-codesigning \
   --configuration=release_arm64 \
   --buildNumber="$BUILD_NUMBER"
 

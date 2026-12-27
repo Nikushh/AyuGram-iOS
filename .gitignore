@@ -1,4 +1,4 @@
 upstream/
 build-output/
 *.ipa
-ayugram-configuration.json
+starkgram-configuration.json

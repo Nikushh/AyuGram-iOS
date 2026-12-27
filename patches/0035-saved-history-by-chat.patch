@@ -4,22 +4,22 @@ index 52fff351..99521fa0 100644
 +++ b/submodules/Postbox/AllowedPostboxAccess.txt
 @@ -86,7 +86,6 @@ submodules/PremiumUI/Sources/StickersCarouselComponent.swift
  submodules/SelectablePeerNode/Sources/SelectablePeerNode.swift
- submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
- submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
--submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+ submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
+ submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
+-submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
  submodules/SettingsUI/Sources/Data and Storage/DataAndStorageSettingsController.swift
  submodules/SettingsUI/Sources/Data and Storage/StorageUsageExceptionsScreen.swift
  submodules/SettingsUI/Sources/Data and Storage/WebBrowserDomainExceptionItem.swift
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
 index df06de69..eeb06d1d 100644
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramHistoryController.swift
-@@ -63,15 +63,39 @@ private enum AyuGramHistoryEntry: ItemListNodeEntry {
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
+@@ -63,15 +63,39 @@ private enum StarkgramHistoryEntry: ItemListNodeEntry {
      }
  }
  
--private func ayuGramDateString(_ timestamp: Int32, languageCode: String) -> String {
-+private func ayuGramDateString(_ timestamp: Int32, languageCode: String, short: Bool = false) -> String {
+-private func starkgramDateString(_ timestamp: Int32, languageCode: String) -> String {
++private func starkgramDateString(_ timestamp: Int32, languageCode: String, short: Bool = false) -> String {
      let formatter = DateFormatter()
      formatter.locale = Locale(identifier: languageCode)
 -    formatter.dateStyle = .medium
@@ -29,23 +29,23 @@ index df06de69..eeb06d1d 100644
      return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
  }
  
--public func ayuGramHistoryController(context: AccountContext, messageId: MessageId) -> ViewController {
-+/// Removes AyuGram history markers from messages still in Postbox, the
+-public func starkgramHistoryController(context: AccountContext, messageId: MessageId) -> ViewController {
++/// Removes Starkgram history markers from messages still in Postbox, the
 +/// same cleanup as the existing delete-all: a kept deleted message is
 +/// deleted from the chat, an edited-only message only loses its marker
 +/// and stays. Store entries are removed by the caller.
-+func ayuGramRemoveSavedHistoryMarkers(context: AccountContext, messageIds: [MessageId]) {
++func starkgramRemoveSavedHistoryMarkers(context: AccountContext, messageIds: [MessageId]) {
 +    guard !messageIds.isEmpty else {
 +        return
 +    }
 +    let _ = context.account.postbox.transaction { transaction -> Void in
 +        for messageId in messageIds {
 +            if let message = transaction.getMessage(messageId) {
-+                if message.ayuGramHistoryAttribute?.deletedAt != nil {
++                if message.starkgramHistoryAttribute?.deletedAt != nil {
 +                    transaction.deleteMessages([messageId], forEachMedia: nil)
-+                } else if message.ayuGramHistoryAttribute != nil {
++                } else if message.starkgramHistoryAttribute != nil {
 +                    transaction.updateMessage(messageId) { current -> PostboxUpdateMessage in
-+                        let attributes = current.attributes.filter { !($0 is AyuGramHistoryAttribute) }
++                        let attributes = current.attributes.filter { !($0 is StarkgramHistoryAttribute) }
 +                        return .update(StoreMessage(updating: current, attributes: attributes, tags: current.tags))
 +                    }
 +                }
@@ -54,37 +54,37 @@ index df06de69..eeb06d1d 100644
 +    }.startStandalone()
 +}
 +
-+public func ayuGramHistoryController(context: AccountContext, messageId: MessageId, onDelete: (() -> Void)? = nil) -> ViewController {
++public func starkgramHistoryController(context: AccountContext, messageId: MessageId, onDelete: (() -> Void)? = nil) -> ViewController {
      weak var weakController: ViewController?
      let deleteSaved: () -> Void = {
          let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-@@ -79,18 +103,8 @@ public func ayuGramHistoryController(context: AccountContext, messageId: Message
+@@ -79,18 +103,8 @@ public func starkgramHistoryController(context: AccountContext, messageId: Message
              TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
              TextAlertAction(type: .defaultDestructiveAction, title: presentationData.strings.Common_Delete, action: {
-                 AyuGramHistoryStore.remove(accountPeerId: context.account.peerId, messageId: messageId)
+                 StarkgramHistoryStore.remove(accountPeerId: context.account.peerId, messageId: messageId)
 -                let _ = context.account.postbox.transaction { transaction -> Void in
 -                    if let message = transaction.getMessage(messageId) {
--                        if message.ayuGramHistoryAttribute?.deletedAt != nil {
+-                        if message.starkgramHistoryAttribute?.deletedAt != nil {
 -                            transaction.deleteMessages([messageId], forEachMedia: nil)
--                        } else if message.ayuGramHistoryAttribute != nil {
+-                        } else if message.starkgramHistoryAttribute != nil {
 -                            transaction.updateMessage(messageId) { current -> PostboxUpdateMessage in
--                                let attributes = current.attributes.filter { !($0 is AyuGramHistoryAttribute) }
+-                                let attributes = current.attributes.filter { !($0 is StarkgramHistoryAttribute) }
 -                                return .update(StoreMessage(updating: current, attributes: attributes, tags: current.tags))
 -                            }
 -                        }
 -                    }
 -                }.startStandalone()
-+                ayuGramRemoveSavedHistoryMarkers(context: context, messageIds: [messageId])
++                starkgramRemoveSavedHistoryMarkers(context: context, messageIds: [messageId])
 +                onDelete?()
                  weakController?.navigationController?.popViewController(animated: true)
              })
          ]), in: .window(.root))
-@@ -130,3 +144,447 @@ public func ayuGramHistoryController(context: AccountContext, messageId: Message
+@@ -130,3 +144,447 @@ public func starkgramHistoryController(context: AccountContext, messageId: Message
      weakController = controller
      return controller
  }
 +
-+// MARK: - Saved history by chat (AyuGram → Data & cache)
++// MARK: - Saved history by chat (Starkgram → Data & cache)
 +
 +/// Chat types in the order shown by the saved-history browser:
 +/// private, bots, groups, supergroups, channels, then blocked and own
@@ -93,7 +93,7 @@ index df06de69..eeb06d1d 100644
 +/// Messages, blocked is a private chat with a blocked user (a blocked
 +/// bot stays under Bots), and own/blocked authors inside other chats
 +/// stay under that chat.
-+private enum AyuGramSavedChatKind: Int32, CaseIterable {
++private enum StarkgramSavedChatKind: Int32, CaseIterable {
 +    case privateChat
 +    case bot
 +    case group
@@ -117,10 +117,10 @@ index df06de69..eeb06d1d 100644
 +    }
 +}
 +
-+private struct AyuGramSavedChatSummary {
++private struct StarkgramSavedChatSummary {
 +    let peerId: PeerId
 +    let name: String?
-+    let kind: AyuGramSavedChatKind
++    let kind: StarkgramSavedChatKind
 +    let deletedCount: Int
 +    let editedCount: Int
 +    let latestRecordedAt: Int32
@@ -130,18 +130,18 @@ index df06de69..eeb06d1d 100644
 +/// Postbox. Counts are saved messages: a message with both a deleted
 +/// and an edited version counts in both, so deleted + edited can be
 +/// more than the total.
-+private func ayuGramSavedChatSummaries(context: AccountContext) -> Signal<[AyuGramSavedChatSummary], NoError> {
++private func starkgramSavedChatSummaries(context: AccountContext) -> Signal<[StarkgramSavedChatSummary], NoError> {
 +    let accountPeerId = context.account.peerId
-+    let saved = AyuGramHistoryStore.savedMessages(accountPeerId: accountPeerId)
-+    var byPeer: [PeerId: [AyuGramSavedMessageHistory]] = [:]
++    let saved = StarkgramHistoryStore.savedMessages(accountPeerId: accountPeerId)
++    var byPeer: [PeerId: [StarkgramSavedMessageHistory]] = [:]
 +    for message in saved {
 +        byPeer[message.messageId.peerId, default: []].append(message)
 +    }
-+    return context.account.postbox.transaction { transaction -> [AyuGramSavedChatSummary] in
-+        var result: [AyuGramSavedChatSummary] = []
++    return context.account.postbox.transaction { transaction -> [StarkgramSavedChatSummary] in
++        var result: [StarkgramSavedChatSummary] = []
 +        for (peerId, messages) in byPeer {
 +            let peer = transaction.getPeer(peerId)
-+            let kind: AyuGramSavedChatKind
++            let kind: StarkgramSavedChatKind
 +            if peerId == accountPeerId {
 +                kind = .own
 +            } else if let user = peer as? TelegramUser {
@@ -190,7 +190,7 @@ index df06de69..eeb06d1d 100644
 +                }
 +            }
 +            let name = peer?.debugDisplayTitle
-+            result.append(AyuGramSavedChatSummary(peerId: peerId, name: (name?.isEmpty == false) ? name : nil, kind: kind, deletedCount: deletedCount, editedCount: editedCount, latestRecordedAt: latestRecordedAt))
++            result.append(StarkgramSavedChatSummary(peerId: peerId, name: (name?.isEmpty == false) ? name : nil, kind: kind, deletedCount: deletedCount, editedCount: editedCount, latestRecordedAt: latestRecordedAt))
 +        }
 +        result.sort(by: { lhs, rhs in
 +            if lhs.kind.rawValue != rhs.kind.rawValue {
@@ -210,9 +210,9 @@ index df06de69..eeb06d1d 100644
 +    }
 +}
 +
-+private enum AyuGramSavedByChatEntry: ItemListNodeEntry {
-+    case header(AyuGramSavedChatKind, String)
-+    case chat(Int, PeerId, String, String, AyuGramSavedChatKind)
++private enum StarkgramSavedByChatEntry: ItemListNodeEntry {
++    case header(StarkgramSavedChatKind, String)
++    case chat(Int, PeerId, String, String, StarkgramSavedChatKind)
 +    case footer(String)
 +    case empty(String)
 +
@@ -238,7 +238,7 @@ index df06de69..eeb06d1d 100644
 +        }
 +    }
 +
-+    static func <(lhs: AyuGramSavedByChatEntry, rhs: AyuGramSavedByChatEntry) -> Bool {
++    static func <(lhs: StarkgramSavedByChatEntry, rhs: StarkgramSavedByChatEntry) -> Bool {
 +        return lhs.stableId < rhs.stableId
 +    }
 +
@@ -247,7 +247,7 @@ index df06de69..eeb06d1d 100644
 +        case let .header(_, text):
 +            return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
 +        case let .chat(_, peerId, title, label, kind):
-+            let openChat = arguments as! (PeerId, String, AyuGramSavedChatKind) -> Void
++            let openChat = arguments as! (PeerId, String, StarkgramSavedChatKind) -> Void
 +            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
 +                openChat(peerId, title, kind)
 +            })
@@ -257,7 +257,7 @@ index df06de69..eeb06d1d 100644
 +    }
 +}
 +
-+public func ayuGramSavedHistoryByChatController(context: AccountContext) -> ViewController {
++public func starkgramSavedHistoryByChatController(context: AccountContext) -> ViewController {
 +    let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
 +    var counter = 0
 +    weak var weakController: ViewController?
@@ -265,21 +265,21 @@ index df06de69..eeb06d1d 100644
 +        counter += 1
 +        refresh.set(counter)
 +    }
-+    let openChat: (PeerId, String, AyuGramSavedChatKind) -> Void = { peerId, name, kind in
-+        weakController?.push(ayuGramSavedHistoryChatController(context: context, peerId: peerId, chatName: name, kind: kind, onChange: bump))
++    let openChat: (PeerId, String, StarkgramSavedChatKind) -> Void = { peerId, name, kind in
++        weakController?.push(starkgramSavedHistoryChatController(context: context, peerId: peerId, chatName: name, kind: kind, onChange: bump))
 +    }
 +    let chatsSignal = refresh.get()
-+    |> mapToSignal { _ -> Signal<[AyuGramSavedChatSummary], NoError> in
-+        return ayuGramSavedChatSummaries(context: context)
++    |> mapToSignal { _ -> Signal<[StarkgramSavedChatSummary], NoError> in
++        return starkgramSavedChatSummaries(context: context)
 +    }
 +    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, chatsSignal)
 +    |> deliverOnMainQueue
 +    |> map { presentationData, chats -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        var presentationData = presentationData
-+        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +        presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
-+        var entries: [AyuGramSavedByChatEntry] = []
-+        for kind in AyuGramSavedChatKind.allCases {
++        var entries: [StarkgramSavedByChatEntry] = []
++        for kind in StarkgramSavedChatKind.allCases {
 +            let kindChats = chats.filter { $0.kind == kind }
 +            if kindChats.isEmpty {
 +                continue
@@ -311,7 +311,7 @@ index df06de69..eeb06d1d 100644
 +    return controller
 +}
 +
-+private final class AyuGramSavedChatArguments {
++private final class StarkgramSavedChatArguments {
 +    let openMessage: (MessageId) -> Void
 +    let deleteAll: () -> Void
 +    init(openMessage: @escaping (MessageId) -> Void, deleteAll: @escaping () -> Void) {
@@ -320,7 +320,7 @@ index df06de69..eeb06d1d 100644
 +    }
 +}
 +
-+private enum AyuGramSavedChatEntry: ItemListNodeEntry {
++private enum StarkgramSavedChatEntry: ItemListNodeEntry {
 +    case summary(String)
 +    case deleteAll(String, String)
 +    case header(String)
@@ -353,12 +353,12 @@ index df06de69..eeb06d1d 100644
 +        }
 +    }
 +
-+    static func <(lhs: AyuGramSavedChatEntry, rhs: AyuGramSavedChatEntry) -> Bool {
++    static func <(lhs: StarkgramSavedChatEntry, rhs: StarkgramSavedChatEntry) -> Bool {
 +        return lhs.stableId < rhs.stableId
 +    }
 +
 +    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
-+        let arguments = arguments as! AyuGramSavedChatArguments
++        let arguments = arguments as! StarkgramSavedChatArguments
 +        switch self {
 +        case let .summary(text), let .footer(text):
 +            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
@@ -377,8 +377,8 @@ index df06de69..eeb06d1d 100644
 +}
 +
 +/// Saved messages of one chat, newest saved first.
-+private func ayuGramSavedMessagesInChat(accountPeerId: PeerId, peerId: PeerId) -> [AyuGramSavedMessageHistory] {
-+    var result = AyuGramHistoryStore.savedMessages(accountPeerId: accountPeerId).filter { $0.messageId.peerId == peerId }
++private func starkgramSavedMessagesInChat(accountPeerId: PeerId, peerId: PeerId) -> [StarkgramSavedMessageHistory] {
++    var result = StarkgramHistoryStore.savedMessages(accountPeerId: accountPeerId).filter { $0.messageId.peerId == peerId }
 +    result.sort(by: { lhs, rhs in
 +        if lhs.latestRecordedAt != rhs.latestRecordedAt {
 +            return lhs.latestRecordedAt > rhs.latestRecordedAt
@@ -391,8 +391,8 @@ index df06de69..eeb06d1d 100644
 +    return result
 +}
 +
-+private func ayuGramSavedMessagePreview(_ saved: AyuGramSavedMessageHistory, strings: AyuGramStrings) -> String {
-+    var latest: AyuGramMessageVersion?
++private func starkgramSavedMessagePreview(_ saved: StarkgramSavedMessageHistory, strings: StarkgramStrings) -> String {
++    var latest: StarkgramMessageVersion?
 +    for version in saved.versions {
 +        if latest == nil || version.recordedAt >= (latest?.recordedAt ?? 0) {
 +            latest = version
@@ -413,7 +413,7 @@ index df06de69..eeb06d1d 100644
 +    return text
 +}
 +
-+private func ayuGramSavedMessageKindText(_ saved: AyuGramSavedMessageHistory, strings: AyuGramStrings) -> String {
++private func starkgramSavedMessageKindText(_ saved: StarkgramSavedMessageHistory, strings: StarkgramStrings) -> String {
 +    if saved.hasDeletedVersion && saved.hasEditedVersion {
 +        return strings.t("history.byChat.deletedAndEdited")
 +    } else if saved.hasDeletedVersion {
@@ -423,7 +423,7 @@ index df06de69..eeb06d1d 100644
 +    }
 +}
 +
-+private func ayuGramSavedHistoryChatController(context: AccountContext, peerId: PeerId, chatName: String, kind: AyuGramSavedChatKind, onChange: @escaping () -> Void) -> ViewController {
++private func starkgramSavedHistoryChatController(context: AccountContext, peerId: PeerId, chatName: String, kind: StarkgramSavedChatKind, onChange: @escaping () -> Void) -> ViewController {
 +    let accountPeerId = context.account.peerId
 +    let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
 +    var counter = 0
@@ -432,32 +432,32 @@ index df06de69..eeb06d1d 100644
 +        counter += 1
 +        refresh.set(counter)
 +    }
-+    let arguments = AyuGramSavedChatArguments(openMessage: { messageId in
-+        let messages = ayuGramSavedMessagesInChat(accountPeerId: accountPeerId, peerId: peerId)
++    let arguments = StarkgramSavedChatArguments(openMessage: { messageId in
++        let messages = starkgramSavedMessagesInChat(accountPeerId: accountPeerId, peerId: peerId)
 +        guard let saved = messages.first(where: { $0.messageId == messageId }) else {
 +            bump()
 +            return
 +        }
 +        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-+        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +        let counts = String(format: strings.t("history.byChat.versions"), saved.versions.count)
-+        weakController?.present(textAlertController(context: context, title: ayuGramSavedMessagePreview(saved, strings: strings), text: String(format: strings.t("history.byChat.deleteOneConfirm"), counts), actions: [
++        weakController?.present(textAlertController(context: context, title: starkgramSavedMessagePreview(saved, strings: strings), text: String(format: strings.t("history.byChat.deleteOneConfirm"), counts), actions: [
 +            TextAlertAction(type: .genericAction, title: strings.t("history.byChat.openVersions"), action: {
-+                weakController?.push(ayuGramHistoryController(context: context, messageId: messageId, onDelete: {
++                weakController?.push(starkgramHistoryController(context: context, messageId: messageId, onDelete: {
 +                    bump()
 +                    onChange()
 +                }))
 +            }),
 +            TextAlertAction(type: .defaultDestructiveAction, title: strings.t("history.deleteOne"), action: {
-+                AyuGramHistoryStore.remove(accountPeerId: accountPeerId, messageId: messageId)
-+                ayuGramRemoveSavedHistoryMarkers(context: context, messageIds: [messageId])
++                StarkgramHistoryStore.remove(accountPeerId: accountPeerId, messageId: messageId)
++                starkgramRemoveSavedHistoryMarkers(context: context, messageIds: [messageId])
 +                bump()
 +                onChange()
 +            }),
 +            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
 +        ]), in: .window(.root))
 +    }, deleteAll: {
-+        let messages = ayuGramSavedMessagesInChat(accountPeerId: accountPeerId, peerId: peerId)
++        let messages = starkgramSavedMessagesInChat(accountPeerId: accountPeerId, peerId: peerId)
 +        guard !messages.isEmpty else {
 +            bump()
 +            return
@@ -474,15 +474,15 @@ index df06de69..eeb06d1d 100644
 +        }
 +        let messageIds = messages.map { $0.messageId }
 +        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-+        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +        let text = String(format: strings.t("history.byChat.deleteChatConfirm"), chatName, messages.count, deletedCount, editedCount)
 +        weakController?.present(textAlertController(context: context, title: nil, text: text, actions: [
 +            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
 +            TextAlertAction(type: .defaultDestructiveAction, title: presentationData.strings.Common_Delete, action: {
 +                // Exactly the messages counted in the confirmation:
 +                // anything saved while the alert was open stays.
-+                AyuGramHistoryStore.remove(accountPeerId: accountPeerId, messageIds: messageIds)
-+                ayuGramRemoveSavedHistoryMarkers(context: context, messageIds: messageIds)
++                StarkgramHistoryStore.remove(accountPeerId: accountPeerId, messageIds: messageIds)
++                starkgramRemoveSavedHistoryMarkers(context: context, messageIds: messageIds)
 +                onChange()
 +                weakController?.navigationController?.popViewController(animated: true)
 +            })
@@ -492,9 +492,9 @@ index df06de69..eeb06d1d 100644
 +    |> deliverOnMainQueue
 +    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
 +        var presentationData = presentationData
-+        let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
 +        presentationData = presentationData.withUpdated(theme: presentationData.theme.withModalBlocksBackground())
-+        let messages = ayuGramSavedMessagesInChat(accountPeerId: accountPeerId, peerId: peerId)
++        let messages = starkgramSavedMessagesInChat(accountPeerId: accountPeerId, peerId: peerId)
 +        var deletedCount = 0
 +        var editedCount = 0
 +        for message in messages {
@@ -505,7 +505,7 @@ index df06de69..eeb06d1d 100644
 +                editedCount += 1
 +            }
 +        }
-+        var entries: [AyuGramSavedChatEntry] = []
++        var entries: [StarkgramSavedChatEntry] = []
 +        let summary = "\(strings.t(kind.titleKey)) • " + String(format: strings.t("history.byChat.counts"), deletedCount, editedCount)
 +        entries.append(.summary(summary))
 +        if messages.isEmpty {
@@ -514,8 +514,8 @@ index df06de69..eeb06d1d 100644
 +            entries.append(.deleteAll(strings.t("history.byChat.deleteChat"), "\(messages.count)"))
 +            entries.append(.header(strings.t("action.savedHistoryByChat")))
 +            for (index, saved) in messages.enumerated() {
-+                let label = "\(ayuGramSavedMessageKindText(saved, strings: strings)) • \(ayuGramDateString(saved.latestRecordedAt, languageCode: strings.languageCode, short: true))"
-+                entries.append(.message(index, saved.messageId, ayuGramSavedMessagePreview(saved, strings: strings), label))
++                let label = "\(starkgramSavedMessageKindText(saved, strings: strings)) • \(starkgramDateString(saved.latestRecordedAt, languageCode: strings.languageCode, short: true))"
++                entries.append(.message(index, saved.messageId, starkgramSavedMessagePreview(saved, strings: strings), label))
 +            }
 +            entries.append(.footer(strings.t("history.byChat.chatFooter")))
 +        }
@@ -527,83 +527,83 @@ index df06de69..eeb06d1d 100644
 +    weakController = controller
 +    return controller
 +}
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
 index 15f551b5..3f4c80c7 100644
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramSettingsController.swift
-@@ -108,7 +108,8 @@ private enum AyuGramEntry: ItemListNodeEntry {
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -108,7 +108,8 @@ private enum StarkgramEntry: ItemListNodeEntry {
  // 3 quick ghost, 4 quick streamer, 5 delete saved history,
  // 10 bubble radius, 11 avatar radius, 12 chat width, 13 import font,
  // 14 channel button, 15 message shot theme, 16 swipe threshold,
 -// 17 streaks list, 100+ delete filter.
 +// 17 streaks list, 18 audio albums, 19 saved history by chat,
 +// 100+ delete filter.
- private func ayuGramEntries(accountPeerId: PeerId, strings: AyuGramStrings, query: String) -> [AyuGramEntry] {
+ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, query: String) -> [StarkgramEntry] {
      let accountId = accountPeerId.toInt64()
-     func value(_ s: AyuGramSetting) -> Bool { return AyuGramSettings.bool(accountId: accountId, setting: s) }
-@@ -157,6 +158,7 @@ private func ayuGramEntries(accountPeerId: PeerId, strings: AyuGramStrings, quer
+     func value(_ s: StarkgramSetting) -> Bool { return StarkgramSettings.bool(accountId: accountId, setting: s) }
+@@ -157,6 +158,7 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, quer
              disclosure("action.quickStreamer", strings.t(value(.streamerMode) ? "action.on" : "action.off"), 4)
          case .data:
-             let saved = AyuGramHistoryStore.savedMessageCount(accountPeerId: accountPeerId)
+             let saved = StarkgramHistoryStore.savedMessageCount(accountPeerId: accountPeerId)
 +            disclosure("action.savedHistoryByChat", saved == 0 ? strings.t("action.empty") : "\(saved)", 19)
              disclosure("action.deleteAllHistory", saved == 0 ? strings.t("action.empty") : "\(saved)", 5)
-             let shadow = AyuGramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId).count
+             let shadow = StarkgramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId).count
              disclosure("action.clearShadowBan", shadow == 0 ? strings.t("action.empty") : "\(shadow)", 1)
-@@ -222,6 +224,8 @@ public func ayuGramSettingsController(context: AccountContext) -> ViewController
-             weakController?.push(ayuGramStreaksController(context: context))
+@@ -222,6 +224,8 @@ public func starkgramSettingsController(context: AccountContext) -> ViewController
+             weakController?.push(starkgramStreaksController(context: context))
          case 18:
-             weakController?.push(ayuGramAudioAlbumsController(context: context))
+             weakController?.push(starkgramAudioAlbumsController(context: context))
 +        case 19:
-+            weakController?.push(ayuGramSavedHistoryByChatController(context: context))
++            weakController?.push(starkgramSavedHistoryByChatController(context: context))
          case 10...16:
-             ayuGramCycleValue(context: context, accountId: accountId, index: index, presenter: weakController, completion: bump)
+             starkgramCycleValue(context: context, accountId: accountId, index: index, presenter: weakController, completion: bump)
          default:
-@@ -261,23 +265,14 @@ private func ayuGramClearSavedHistory(context: AccountContext, accountPeerId: Pe
+@@ -261,23 +265,14 @@ private func starkgramClearSavedHistory(context: AccountContext, accountPeerId: Pe
      presenter?.present(textAlertController(context: context, title: nil, text: strings.t("action.deleteAllHistory") + "?", actions: [
          TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
          TextAlertAction(type: .defaultDestructiveAction, title: presentationData.strings.Common_Delete, action: {
--            let savedKeys = AyuGramHistoryStore.savedMessageKeys(accountPeerId: accountPeerId)
+-            let savedKeys = StarkgramHistoryStore.savedMessageKeys(accountPeerId: accountPeerId)
 -            let _ = context.account.postbox.transaction { transaction -> Void in
 -                for key in savedKeys {
 -                    let parts = key.split(separator: ":")
 -                    guard parts.count == 3, let peerIdValue = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) else { continue }
 -                    let messageId = MessageId(peerId: PeerId(peerIdValue), namespace: namespace, id: id)
 -                    if let message = transaction.getMessage(messageId) {
--                        if message.ayuGramHistoryAttribute?.deletedAt != nil {
+-                        if message.starkgramHistoryAttribute?.deletedAt != nil {
 -                            transaction.deleteMessages([messageId], forEachMedia: nil)
--                        } else if message.ayuGramHistoryAttribute != nil {
+-                        } else if message.starkgramHistoryAttribute != nil {
 -                            transaction.updateMessage(messageId) { current -> PostboxUpdateMessage in
--                                return .update(StoreMessage(updating: current, attributes: current.attributes.filter { !($0 is AyuGramHistoryAttribute) }, tags: current.tags))
+-                                return .update(StoreMessage(updating: current, attributes: current.attributes.filter { !($0 is StarkgramHistoryAttribute) }, tags: current.tags))
 -                            }
 -                        }
 -                    }
 +            var messageIds: [MessageId] = []
-+            for key in AyuGramHistoryStore.savedMessageKeys(accountPeerId: accountPeerId) {
++            for key in StarkgramHistoryStore.savedMessageKeys(accountPeerId: accountPeerId) {
 +                let parts = key.split(separator: ":")
 +                if parts.count == 3, let peerIdValue = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) {
 +                    messageIds.append(MessageId(peerId: PeerId(peerIdValue), namespace: namespace, id: id))
                  }
 -            }.startStandalone()
 +            }
-+            ayuGramRemoveSavedHistoryMarkers(context: context, messageIds: messageIds)
-             AyuGramHistoryStore.clearAll(accountPeerId: accountPeerId)
++            starkgramRemoveSavedHistoryMarkers(context: context, messageIds: messageIds)
+             StarkgramHistoryStore.clearAll(accountPeerId: accountPeerId)
              completion()
          })
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramHistory.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramHistory.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramHistory.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramHistory.swift
 index 8af06f80..8a6360bd 100644
---- a/submodules/TelegramCore/Sources/AyuGram/AyuGramHistory.swift
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramHistory.swift
-@@ -77,6 +77,33 @@ public struct AyuGramMessageVersion: Codable {
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramHistory.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramHistory.swift
+@@ -77,6 +77,33 @@ public struct StarkgramMessageVersion: Codable {
      }
  }
  
 +/// One message with saved deleted/edited versions, as listed by the
-+/// per-chat saved-history browser (AyuGram settings → Data & cache).
-+public struct AyuGramSavedMessageHistory {
++/// per-chat saved-history browser (Starkgram settings → Data & cache).
++public struct StarkgramSavedMessageHistory {
 +    public let messageId: MessageId
-+    public let versions: [AyuGramMessageVersion]
++    public let versions: [StarkgramMessageVersion]
 +
-+    public init(messageId: MessageId, versions: [AyuGramMessageVersion]) {
++    public init(messageId: MessageId, versions: [StarkgramMessageVersion]) {
 +        self.messageId = messageId
 +        self.versions = versions
 +    }
@@ -626,27 +626,27 @@ index 8af06f80..8a6360bd 100644
 +
  /// Local, per-account store of previous/deleted message versions.
  ///
- /// Persistence guarantee (AyuGram iOS, fixing the Desktop bug where saved
-@@ -187,6 +214,55 @@ public enum AyuGramHistoryStore {
-         AyuGramSettings.removeRecordedHistoryKey(accountPeerId: accountPeerId, messageKey: key)
+ /// Persistence guarantee (Starkgram iOS, fixing the Desktop bug where saved
+@@ -187,6 +214,55 @@ public enum StarkgramHistoryStore {
+         StarkgramSettings.removeRecordedHistoryKey(accountPeerId: accountPeerId, messageKey: key)
      }
  
 +    /// Every saved message of this account, grouped by the caller per
 +    /// chat. Malformed keys and empty version lists (neither can be
 +    /// produced by `record`) are skipped instead of shown as phantom
 +    /// chats; nothing is deleted here.
-+    public static func savedMessages(accountPeerId: PeerId) -> [AyuGramSavedMessageHistory] {
++    public static func savedMessages(accountPeerId: PeerId) -> [StarkgramSavedMessageHistory] {
 +        lock.lock()
 +        defer { lock.unlock() }
 +        let store = load(accountId: accountPeerId.toInt64())
-+        var result: [AyuGramSavedMessageHistory] = []
++        var result: [StarkgramSavedMessageHistory] = []
 +        for (key, versions) in store {
 +            let parts = key.split(separator: ":")
 +            guard parts.count == 3, let peerIdValue = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]), !versions.isEmpty else {
 +                continue
 +            }
 +            let messageId = MessageId(peerId: PeerId(peerIdValue), namespace: namespace, id: id)
-+            result.append(AyuGramSavedMessageHistory(messageId: messageId, versions: versions))
++            result.append(StarkgramSavedMessageHistory(messageId: messageId, versions: versions))
 +        }
 +        result.sort(by: { lhs, rhs in
 +            if lhs.messageId.peerId != rhs.messageId.peerId {
@@ -672,22 +672,22 @@ index 8af06f80..8a6360bd 100644
 +        var store = load(accountId: accountId)
 +        var keys: [String] = []
 +        for messageId in messageIds {
-+            let key = AyuGramSettings.messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id)
++            let key = StarkgramSettings.messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id)
 +            keys.append(key)
 +            store.removeValue(forKey: key)
 +        }
 +        save(accountId: accountId, store)
-+        AyuGramSettings.removeRecordedHistoryKeys(accountPeerId: accountPeerId, messageKeys: keys)
++        StarkgramSettings.removeRecordedHistoryKeys(accountPeerId: accountPeerId, messageKeys: keys)
 +    }
 +
      /// Manual deletion only: removes every saved history entry.
      public static func clearAll(accountPeerId: PeerId) {
          lock.lock()
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
 index 49ffa889..d6a04bd3 100644
---- a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
-@@ -239,6 +239,26 @@ public struct AyuGramStrings {
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -239,6 +239,26 @@ public struct StarkgramStrings {
          "history.previous": "Versione precedente",
          "history.copy": "Copia",
          "history.deleteSaved": "Elimina cronologia salvata",
@@ -707,14 +707,14 @@ index 49ffa889..d6a04bd3 100644
 +        "history.byChat.openVersions": "Apri versioni salvate",
 +        "history.byChat.deleteOneConfirm": "Eliminare definitivamente la cronologia salvata di questo messaggio (%@)?",
 +        "history.byChat.deleteChat": "Elimina tutta la cronologia di questa chat",
-+        "history.byChat.deleteChatConfirm": "Eliminare definitivamente tutta la cronologia salvata di \"%@\"? Messaggi salvati: %d (%d eliminati, %d modificati). I messaggi eliminati conservati spariscono anche dalla chat; ai modificati viene tolto solo il marchio AyuGram.",
++        "history.byChat.deleteChatConfirm": "Eliminare definitivamente tutta la cronologia salvata di \"%@\"? Messaggi salvati: %d (%d eliminati, %d modificati). I messaggi eliminati conservati spariscono anche dalla chat; ai modificati viene tolto solo il marchio Starkgram.",
 +        "history.byChat.chatFooter": "Tocca un messaggio per aprire le versioni salvate o eliminarlo. Eliminazione solo manuale, sempre con conferma.",
 +        "history.byChat.versions": "%d versioni salvate",
 +        "history.byChat.deletedAndEdited": "Eliminato e modificato",
          "confirm.send": "Inviare?",
          "confirm.cancel": "Annulla",
          "formatToolbarEnabled": "Barra formattazione + invio multiplo (fino a 999)",
-@@ -492,6 +512,26 @@ public struct AyuGramStrings {
+@@ -492,6 +512,26 @@ public struct StarkgramStrings {
          "history.previous": "Previous version",
          "history.copy": "Copy",
          "history.deleteSaved": "Delete saved history",
@@ -734,14 +734,14 @@ index 49ffa889..d6a04bd3 100644
 +        "history.byChat.openVersions": "Open saved versions",
 +        "history.byChat.deleteOneConfirm": "Permanently delete the saved history of this message (%@)?",
 +        "history.byChat.deleteChat": "Delete all saved history of this chat",
-+        "history.byChat.deleteChatConfirm": "Permanently delete all saved history of \"%@\"? Saved messages: %d (%d deleted, %d edited). Kept deleted messages also disappear from the chat; edited ones only lose the AyuGram mark.",
++        "history.byChat.deleteChatConfirm": "Permanently delete all saved history of \"%@\"? Saved messages: %d (%d deleted, %d edited). Kept deleted messages also disappear from the chat; edited ones only lose the Starkgram mark.",
 +        "history.byChat.chatFooter": "Tap a message to open its saved versions or delete it. Manual deletion only, always with confirmation.",
 +        "history.byChat.versions": "%d saved versions",
 +        "history.byChat.deletedAndEdited": "Deleted and edited",
          "confirm.send": "Send?",
          "confirm.cancel": "Cancel",
          "formatToolbarEnabled": "Format toolbar + repeat send (up to 999)",
-@@ -745,6 +785,26 @@ public struct AyuGramStrings {
+@@ -745,6 +785,26 @@ public struct StarkgramStrings {
          "history.previous": "Предыдущая версия",
          "history.copy": "Копировать",
          "history.deleteSaved": "Удалить сохранённую историю",
@@ -761,18 +761,18 @@ index 49ffa889..d6a04bd3 100644
 +        "history.byChat.openVersions": "Открыть сохранённые версии",
 +        "history.byChat.deleteOneConfirm": "Навсегда удалить сохранённую историю этого сообщения (%@)?",
 +        "history.byChat.deleteChat": "Удалить всю сохранённую историю этого чата",
-+        "history.byChat.deleteChatConfirm": "Навсегда удалить всю сохранённую историю чата \"%@\"? Сохранённых сообщений: %d (%d удалённых, %d изменённых). Сохранённые удалённые сообщения исчезнут и из чата; у изменённых снимется только метка AyuGram.",
++        "history.byChat.deleteChatConfirm": "Навсегда удалить всю сохранённую историю чата \"%@\"? Сохранённых сообщений: %d (%d удалённых, %d изменённых). Сохранённые удалённые сообщения исчезнут и из чата; у изменённых снимется только метка Starkgram.",
 +        "history.byChat.chatFooter": "Нажмите сообщение, чтобы открыть сохранённые версии или удалить его. Удаление только вручную, всегда с подтверждением.",
 +        "history.byChat.versions": "%d сохранённых версий",
 +        "history.byChat.deletedAndEdited": "Удалено и изменено",
          "confirm.send": "Отправить?",
          "confirm.cancel": "Отмена",
          "formatToolbarEnabled": "Панель форматирования + повторная отправка (до 999)",
-diff --git a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
 index bdaa658c..e63ee0ee 100644
---- a/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
-+++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramSettings.swift
-@@ -363,10 +363,22 @@ public enum AyuGramSettings {
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -363,10 +363,22 @@ public enum StarkgramSettings {
  
      /// Manual deletion only: forget one saved deleted/edited record key.
      public static func removeRecordedHistoryKey(accountPeerId: PeerId, messageKey: String) {

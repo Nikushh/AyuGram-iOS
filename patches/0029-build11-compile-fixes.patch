@@ -1,6 +1,6 @@
-diff --git a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
---- a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
-+++ b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
+diff --git a/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift b/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
+--- a/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
++++ b/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
 @@ -41,7 +41,7 @@
  
      required init?(coder: NSCoder) { return nil }
@@ -32,30 +32,30 @@ diff --git a/submodules/ChatListUI/Sources/ChatContextMenus.swift b/submodules/C
                                  f(.default)
                              })))
                              items.append(.separator)
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramAudioAlbumsController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
 @@ -8,6 +8,7 @@
  import ItemListUI
  import AccountContext
  import AlertUI
 +import PresentationDataUtils
  
- /// AyuGram audio-sticker albums section (patch 0027): create, rename
+ /// Starkgram audio-sticker albums section (patch 0027): create, rename
  /// and delete albums; rename, delete and move stickers between
-diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift
---- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift
-+++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/AyuGramAudioAlbumPicker.swift
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift
 @@ -12,14 +12,14 @@
- /// rename, delete, move) lives in AyuGram settings.
- public final class AyuGramAudioAlbumPickerController: ViewController, UITableViewDataSource, UITableViewDelegate {
+ /// rename, delete, move) lives in Starkgram settings.
+ public final class StarkgramAudioAlbumPickerController: ViewController, UITableViewDataSource, UITableViewDelegate {
      private let context: AccountContext
 -    private let peerId: PeerId
 +    private let peerId: EnginePeer.Id
-     private let strings: AyuGramStrings
-     private var albums: [AyuGramAudioStickerAlbums.Album] = []
-     private var selectedAlbum: AyuGramAudioStickerAlbums.Album?
-     private var stickers: [AyuGramAudioStickerAlbums.Sticker] = []
+     private let strings: StarkgramStrings
+     private var albums: [StarkgramAudioStickerAlbums.Album] = []
+     private var selectedAlbum: StarkgramAudioStickerAlbums.Album?
+     private var stickers: [StarkgramAudioStickerAlbums.Sticker] = []
      private let tableView = UITableView(frame: CGRect(), style: .insetGrouped)
  
 -    public init(context: AccountContext, peerId: PeerId) {
@@ -71,4 +71,4 @@ diff --git a/submodules/FFMpegBinding/Public/FFMpegBinding/FFMpegBinding.h b/sub
  #import <FFMpegBinding/FrameConverter.h>
  #import <FFMpegBinding/FFMpegMP4StreamWriter.h>
 +#import <FFMpegBinding/FFMpegVideoWriter.h>
-+#import <FFMpegBinding/FFMpegAyuGramProbe.h>
++#import <FFMpegBinding/FFMpegStarkgramProbe.h>

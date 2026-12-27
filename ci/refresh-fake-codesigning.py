@@ -223,7 +223,7 @@ def setup_keychain(certs_dir, fingerprint):
         #    newer macOS. Split it with openssl and import key + cert
         #    separately; the key file lives only in a temp dir.
         print("identity not in keychain after .p12 import; trying PEM split import")
-        tmp_dir = tempfile.mkdtemp(prefix="ayugram-certs-")
+        tmp_dir = tempfile.mkdtemp(prefix="starkgram-certs-")
         try:
             key_pem = os.path.join(tmp_dir, "key.pem")
             if openssl_pkcs12_extract(p12_path, key_pem, ["-nocerts"]):
@@ -235,7 +235,7 @@ def setup_keychain(certs_dir, fingerprint):
     if not identity_visible(fingerprint, keychain):
         # 3. Last resort: re-export a modern .p12 with a password and import.
         print("identity still missing; trying re-exported .p12 import")
-        tmp_dir = tempfile.mkdtemp(prefix="ayugram-certs-")
+        tmp_dir = tempfile.mkdtemp(prefix="starkgram-certs-")
         try:
             bundle_pem = os.path.join(tmp_dir, "bundle.pem")
             modern_p12 = os.path.join(tmp_dir, "modern.p12")
@@ -349,7 +349,7 @@ def refresh_profiles(profiles_dir, common_name, keychain=KEYCHAIN_NAME):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", default="build-system/fake-codesigning")
-    parser.add_argument("--destination", default="ayugram-codesigning")
+    parser.add_argument("--destination", default="starkgram-codesigning")
     args = parser.parse_args()
 
     if not os.path.isdir(args.source):

@@ -1,0 +1,452 @@
+From a1af2fe5c5a789124ef9454a555781b42e2e387f Mon Sep 17 00:00:00 2001
+From: Starkgram <ayu@local>
+Date: Sat, 26 Dec 2026 19:33:51 +0000
+Subject: [PATCH] Starkgram filters, shadow ban and StarkForward media copy
+
+---
+ .../StarkgramFilterEditorController.swift       | 134 ++++++++++++++++++
+ .../Sources/Starkgram/StarkgramFilters.swift      |  99 +++++++++++++
+ .../PendingMessages/EnqueueMessage.swift      |  32 +++--
+ .../Sources/ChatHistoryEntriesForView.swift   |  16 ++-
+ .../Sources/ChatHistoryListNode.swift         |   8 +-
+ .../ChatInterfaceStateContextMenus.swift      |  41 +++++-
+ 6 files changed, 315 insertions(+), 15 deletions(-)
+ create mode 100644 submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
+ create mode 100644 submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
+
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
+new file mode 100644
+index 00000000..bb21e449
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
+@@ -0,0 +1,134 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import PresentationDataUtils
++import AccountContext
++
++private final class StarkgramFilterEditorState {
++    var pattern: String
++    var reversed: Bool = false
++    var caseInsensitive: Bool = true
++    var saved: Bool = false
++
++    init(pattern: String) {
++        self.pattern = pattern
++    }
++}
++
++private final class StarkgramFilterEditorArguments {
++    let state: StarkgramFilterEditorState
++    let save: () -> Void
++    init(state: StarkgramFilterEditorState, save: @escaping () -> Void) {
++        self.state = state
++        self.save = save
++    }
++}
++
++private enum StarkgramFilterEntry: ItemListNodeEntry {
++    case header(String)
++    case input(String)
++    case toggle(String, Bool, Int)
++    case save(Bool)
++    case footer(String)
++
++    var section: ItemListSectionId {
++        return 0
++    }
++
++    var stableId: Int32 {
++        switch self {
++        case .header:
++            return 0
++        case .input:
++            return 1
++        case let .toggle(_, _, index):
++            return Int32(2 + index)
++        case .save:
++            return 10
++        case .footer:
++            return 11
++        }
++    }
++
++    static func <(lhs: StarkgramFilterEntry, rhs: StarkgramFilterEntry) -> Bool {
++        return lhs.stableId < rhs.stableId
++    }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        let arguments = arguments as! StarkgramFilterEditorArguments
++        let state = arguments.state
++        switch self {
++        case let .header(text):
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
++        case let .input(text):
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(), text: text, placeholder: "Regex, es. spam|pubblicità", type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in
++                state.pattern = value
++                state.saved = false
++            }, action: {})
++        case let .toggle(title, value, index):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
++                if index == 0 {
++                    state.caseInsensitive = value
++                } else {
++                    state.reversed = value
++                }
++                state.saved = false
++            })
++        case let .save(valid):
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: valid ? "Salva filtro" : "Regex non valida", label: state.saved ? "Salvato" : "", sectionId: self.section, style: .blocks, action: {
++                arguments.save()
++            })
++        case let .footer(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        }
++    }
++}
++
++public func starkgramFilterEditorController(context: AccountContext, initialPattern: String) -> ViewController {
++    let state = StarkgramFilterEditorState(pattern: initialPattern)
++    let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
++    var refreshCounter = 0
++    func bump() {
++        refreshCounter += 1
++        refresh.set(refreshCounter)
++    }
++
++    let arguments = StarkgramFilterEditorArguments(state: state, save: {
++        guard StarkgramMessageFilter.isValidPattern(state.pattern), !state.pattern.isEmpty else {
++            return
++        }
++        var filters = StarkgramSettings.regexFilters(accountPeerId: context.account.peerId)
++        filters.append(StarkgramSettings.RegexFilter(pattern: state.pattern, enabled: true, reversed: state.reversed, caseInsensitive: state.caseInsensitive, peerId: nil))
++        StarkgramSettings.setRegexFilters(accountPeerId: context.account.peerId, filters: filters)
++        state.saved = true
++        bump()
++    })
++
++    let signal = combineLatest(queue: .mainQueue(),
++        context.sharedContext.presentationData,
++        refresh.get()
++    )
++    |> deliverOnMainQueue
++    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        var presentationData = presentationData
++        let updatedTheme = presentationData.theme.withModalBlocksBackground()
++        presentationData = presentationData.withUpdated(theme: updatedTheme)
++        let valid = !state.pattern.isEmpty && StarkgramMessageFilter.isValidPattern(state.pattern)
++        let entries: [StarkgramFilterEntry] = [
++            .header("NUOVO FILTRO STARKGRAM"),
++            .input(state.pattern),
++            .toggle("Ignora maiuscole/minuscole", state.caseInsensitive, 0),
++            .toggle("Invertito (nascondi chi NON corrisponde)", state.reversed, 1),
++            .save(valid),
++            .footer("Il filtro nasconde i messaggi corrispondenti in questa e nelle altre chat secondo le impostazioni Starkgram. I messaggi restano salvati: rimuovendo il filtro ricompaiono.")
++        ]
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Filtro Starkgram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
++        return (controllerState, (listState, arguments))
++    }
++    return ItemListController(context: context, state: signal)
++}
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
+new file mode 100644
+index 00000000..0e3b0988
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
+@@ -0,0 +1,99 @@
++import Foundation
++import Postbox
++
++/// Starkgram local message filters (regex) and shadow ban, rewritten for iOS.
++/// Presentational only: messages stay in Postbox and sync is untouched;
++/// removing a filter makes them visible again.
++public enum StarkgramMessageFilter {
++    private static let lock = NSLock()
++    private static var compiledCache: [String: NSRegularExpression?] = [:]
++
++    private static func compiledRegex(pattern: String, caseInsensitive: Bool) -> NSRegularExpression? {
++        let key = (caseInsensitive ? "i:" : "s:") + pattern
++        lock.lock()
++        defer { lock.unlock() }
++        if let cached = compiledCache[key] {
++            return cached
++        }
++        var options: NSRegularExpression.Options = []
++        if caseInsensitive {
++            options.insert(.caseInsensitive)
++        }
++        let regex = try? NSRegularExpression(pattern: pattern, options: options)
++        if compiledCache.count > 200 {
++            compiledCache.removeAll()
++        }
++        compiledCache[key] = regex
++        return regex
++    }
++
++    public static func isValidPattern(_ pattern: String) -> Bool {
++        return (try? NSRegularExpression(pattern: pattern, options: [])) != nil
++    }
++
++    /// - Parameters:
++    ///   - message: stored message being rendered.
++    ///   - chatPeerId: peer of the open chat.
++    ///   - isBroadcast: open chat is a broadcast channel (filters always
++    ///     apply there; other chats need `filtersEnabledInChats`).
++    public static func shouldHide(message: Message, chatPeerId: PeerId, accountPeerId: PeerId, isBroadcast: Bool) -> Bool {
++        // Own messages are never hidden.
++        if message.author?.id == accountPeerId || !message.flags.contains(.Incoming) {
++            return false
++        }
++
++        // Shadow ban: author or original forward author, but not in their
++        // own 1:1 chat (Starkgram Desktop semantics).
++        let shadowBanned = StarkgramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId)
++        if !shadowBanned.isEmpty {
++            var candidates: [PeerId] = []
++            if let authorId = message.author?.id {
++                candidates.append(authorId)
++            }
++            if let forwardAuthorId = message.forwardInfo?.author?.id {
++                candidates.append(forwardAuthorId)
++            }
++            if let forwardSourceId = message.forwardInfo?.sourceMessageId?.peerId {
++                candidates.append(forwardSourceId)
++            }
++            for candidate in candidates {
++                if candidate != chatPeerId && shadowBanned.contains(candidate.toInt64()) {
++                    return true
++                }
++            }
++        }
++
++        guard StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .filtersEnabled) else {
++            return false
++        }
++        if !isBroadcast && !StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .filtersEnabledInChats) {
++            return false
++        }
++        let filters = StarkgramSettings.regexFilters(accountPeerId: accountPeerId)
++        if filters.isEmpty {
++            return false
++        }
++        // Bound the work on the main thread: cap evaluated text length.
++        let text = String(message.text.prefix(4000))
++        if text.isEmpty {
++            return false
++        }
++        let range = NSRange(text.startIndex..., in: text)
++        for filter in filters where filter.enabled {
++            if let peerId = filter.peerId, peerId != chatPeerId.toInt64() {
++                continue
++            }
++            if filter.pattern.count > 500 {
++                continue
++            }
++            guard let regex = compiledRegex(pattern: filter.pattern, caseInsensitive: filter.caseInsensitive) else {
++                continue
++            }
++            let matched = regex.firstMatch(in: text, options: [], range: range) != nil
++            if matched != filter.reversed {
++                return true
++            }
++        }
++        return false
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+index 3c5082c5..b95b6d12 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+@@ -712,13 +712,24 @@ func opportunisticallyTransformMessageWithMedia(network: Network, postbox: Postb
+ 
+ /// The message a forward of `id` sends again as a new one: a message the server does not know by an id of its own. A
+ /// sending copy kept for its Cloud id is the server's message by that id, and is forwarded as it.
+-func forwardedMessageToBeReuploaded(transaction: Transaction, id: MessageId) -> Message? {
++func forwardedMessageToBeReuploaded(transaction: Transaction, id: MessageId, accountPeerId: PeerId? = nil) -> Message? {
+     if let message = transaction.getMessage(id) {
+         if forwardSourceId(transaction: transaction, sourceMessage: message) == nil {
+             return message
+-        } else {
+-            return nil
+         }
++        // StarkForward: a copy-protected message, or one kept by anti-recall
++        // after deletion, is copied as a new message (text + media) instead
++        // of a server forward the server would refuse. Secret/view-once,
++        // paid, poll and dice content stays excluded.
++        if let accountPeerId = accountPeerId,
++           StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .starkForwardEnabled),
++           message.isCopyProtected() || message.starkgramHistoryAttribute?.deletedAt != nil,
++           !message.containsSecretMedia,
++           !message.hasMediaViewTimer,
++           !message.media.contains(where: { $0 is TelegramMediaPaidContent || $0 is TelegramMediaPoll || $0 is TelegramMediaDice }) {
++            return message
++        }
++        return nil
+     } else {
+         return nil
+     }
+@@ -984,12 +995,17 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
+                     }
+                 }
+             case let .forward(sourceId, threadId, grouping, forwardAttributes, _):
+-                if let sourceMessage = forwardedMessageToBeReuploaded(transaction: transaction, id: sourceId) {
++                if let sourceMessage = forwardedMessageToBeReuploaded(transaction: transaction, id: sourceId, accountPeerId: account.peerId) {
+                     var mediaReference: AnyMediaReference?
+-                    if sourceMessage.id.peerId.namespace == Namespaces.Peer.SecretChat {
+-                        if let media = sourceMessage.media.first {
+-                            mediaReference = .standalone(media: media)
+-                        }
++                    // StarkForward copies media too (photo/video/file/voice):
++                    // standalone reference reuses the cloud file when the
++                    // server allows it, otherwise the pending-message
++                    // pipeline re-uploads from the local resource.
++                    let starkgramCopy = StarkgramSettings.bool(accountPeerId: account.peerId, setting: .starkForwardEnabled)
++                        && (sourceMessage.isCopyProtected() || sourceMessage.starkgramHistoryAttribute?.deletedAt != nil)
++                    if sourceMessage.id.peerId.namespace == Namespaces.Peer.SecretChat || starkgramCopy,
++                       let media = sourceMessage.media.first, !(media is TelegramMediaAction) {
++                        mediaReference = .standalone(media: media)
+                     }
+                     var text = sourceMessage.text
+                     var hidesCaption = false
+diff --git a/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift b/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
+index 0a9ca111..81728b9a 100644
+--- a/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
++++ b/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
+@@ -88,7 +88,8 @@ func chatHistoryEntriesForView(
+     adMessage: Message?,
+     dynamicAdMessages: [Message],
+     isMusicPlaylist: Bool,
+-    pinToTopStableId: EngineMessage.StableId?
++    pinToTopStableId: EngineMessage.StableId?,
++    applyStarkgramFilters: Bool = false
+ ) -> ([ChatHistoryEntry], ChatHistoryEntriesForViewState) {
+     var currentState = currentState
+     
+@@ -181,6 +182,19 @@ func chatHistoryEntriesForView(
+         if pendingRemovedMessages.contains(message.id) {
+             continue
+         }
++
++        // Starkgram regex filters / shadow ban: presentational only.
++        if applyStarkgramFilters, let chatPeerId = location.peerId {
++            let isBroadcast: Bool
++            if let channel = chatPeer as? TelegramChannel, case .broadcast = channel.info {
++                isBroadcast = true
++            } else {
++                isBroadcast = false
++            }
++            if StarkgramMessageFilter.shouldHide(message: message, chatPeerId: chatPeerId, accountPeerId: context.account.peerId, isBroadcast: isBroadcast) {
++                continue loop
++            }
++        }
+         
+         if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isForumPost {
+             if isUndisplayedForumTopicRoot(message, location: location, additionalData: view.additionalData) {
+diff --git a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+index 8ca5944c..9945d25b 100644
+--- a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
++++ b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+@@ -2133,7 +2133,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             self.currentlyPlayingMessageIdPromise.get(),
+             self.scrollToMessageIdPromise.get(),
+             self.chatHasBotsPromise.get(),
+-            self.allAdMessagesPromise.get()
++            self.allAdMessagesPromise.get(),
++            StarkgramSettings.uiVersion
+         )
+         
+         let contentSettings = self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ContentSettings())
+@@ -2247,7 +2248,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+             contentSettings |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_contentSettings")
+         ) |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_firstChatHistoryTransition")).startStrict(next: { [weak self] update, chatPresentationData, selectedMessages, updatingMedia, networkType, preferredStoryHighQuality, animatedEmojiAndGiftStickers, additionalAnimatedEmojiStickers, customChannelDiscussionReadState, customThreadOutgoingReadState, availableReactions, availableMessageEffects, savedMessageTags, defaultReaction, accountPeer, accountCountry, suggestAudioTranscription, promises, topicAuthorId, translationState, maxReadStoryId, recommendedChannels, audioTranscriptionTrial, chatThemes, deviceContactsNumbers, contentSettings in
+             let (animatedEmojiStickers, premiumGiftStickers, tonGiftStickers) = animatedEmojiAndGiftStickers
+-            let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages) = promises
++            let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages, _) = promises
+             
+             if measure_isFirstTime {
+                 measure_isFirstTime = false
+@@ -2572,7 +2573,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
+                     adMessage: allAdMessages.fixed,
+                     dynamicAdMessages: allAdMessages.opportunistic,
+                     isMusicPlaylist: isMusicPlaylist,
+-                    pinToTopStableId: pinToTopStableId
++                    pinToTopStableId: pinToTopStableId,
++                    applyStarkgramFilters: mode == .bubbles
+                 )
+                 let lastHeaderId = filteredEntries.last.flatMap { listMessageDateHeaderId(timestamp: $0.index.timestamp) } ?? 0
+                 let processedView = ChatHistoryView(originalView: view, filteredEntries: filteredEntries, associatedData: associatedData, lastHeaderId: lastHeaderId, id: id, locationInput: update.2, ignoreMessagesInTimestampRange: update.3, ignoreMessageIds: update.4)
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 43adb0dd..4b7a89a7 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1367,7 +1367,9 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+         }
+         
+-        let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()
++        // Starkgram: copy/save restrictions can be lifted locally.
++        let isCopyProtected = (chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected())
++            && !StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .hideCopyRestrictions)
+         if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
+             if !isExpired {
+                 if !isPoll {
+@@ -1989,8 +1991,11 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             })))
+         }
+ 
+-        if data.messageActions.options.contains(.forward) {
+-            if !isCopyProtected {
++        // StarkForward: forward stays available from restricted chats; the
++        // enqueue layer copies it as a new message with its media.
++        let starkgramForwardAvailable = StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .starkForwardEnabled) && !message.containsSecretMedia
++        if data.messageActions.options.contains(.forward) || starkgramForwardAvailable {
++            if !isCopyProtected || starkgramForwardAvailable {
+                 actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuForward, icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+@@ -2000,6 +2005,36 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+         }
+         
++        // Starkgram: history, shadow ban and filter-from-message.
++        if messages.count == 1 {
++            if StarkgramHistoryStore.hasHistory(accountPeerId: context.account.peerId, messageId: message.id) {
++                actions.append(.action(ContextMenuActionItem(text: "Cronologia Starkgram", icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    f(.dismissWithoutContent)
++                    controllerInteraction.navigationController()?.pushViewController(starkgramHistoryController(context: context, messageId: message.id))
++                })))
++            }
++            let starkgramAuthorId = message.forwardInfo?.author?.id ?? message.author?.id
++            if let starkgramAuthorId = starkgramAuthorId, starkgramAuthorId != context.account.peerId, starkgramAuthorId != message.id.peerId {
++                let isShadowBanned = StarkgramSettings.shadowBannedPeerIds(accountPeerId: context.account.peerId).contains(starkgramAuthorId.toInt64())
++                actions.append(.action(ContextMenuActionItem(text: isShadowBanned ? "Mostra di nuovo autore (Starkgram)" : "Nascondi autore ovunque (Starkgram)", icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    StarkgramSettings.setShadowBanned(accountPeerId: context.account.peerId, peerId: starkgramAuthorId, banned: !isShadowBanned)
++                    f(.dismissWithoutContent)
++                })))
++            }
++            if !message.text.isEmpty {
++                actions.append(.action(ContextMenuActionItem(text: "Aggiungi filtro Starkgram", icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    f(.dismissWithoutContent)
++                    controllerInteraction.navigationController()?.pushViewController(starkgramFilterEditorController(context: context, initialPattern: NSRegularExpression.escapedPattern(for: String(message.text.prefix(80)))))
++                })))
++            }
++        }
++
+         if data.messageActions.options.contains(.report) {
+             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuReport, icon: { theme in
+                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Report"), color: theme.actionSheet.primaryTextColor)
+-- 
+2.43.0
+

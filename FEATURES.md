@@ -1,7 +1,6 @@
 # Funzioni Starkgram da portare su iOS
 
-Elenco completo rilevato da AyuGram Desktop (README, documentazione e
-impostazioni AyuGram Desktop). Stato: `[ ]` da fare, `[~]` integrata nel codice ma
+Elenco completo delle funzioni Starkgram per iOS. Stato: `[ ]` da fare, `[~]` integrata nel codice ma
 non ancora provata su iPhone, `[x]` completata e provata su iPhone reale.
 Le funzioni legate al desktop sono adattate all'equivalente iOS indicato
 tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
@@ -38,7 +37,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       tocco = apri versioni oppure elimina il singolo messaggio con
       conferma; "Elimina tutta la cronologia di questa chat" con
       conferma e conteggio totale/eliminati/modificati. Eliminazione
-      manuale rimuove store, record e marker AyuGramHistoryAttribute
+      manuale rimuove store, record e marker interno di cronologia
       dai messaggi ancora in Postbox (eliminati conservati spariscono
       dalla chat, modificati perdono solo il marchio), come il
       delete-all esistente. Riusa lo store per account esistente;
@@ -55,7 +54,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Aggiungi filtro dal menu contestuale (patch 0003)
 
 ## Forward e restrizioni
-- [~] AyuForward: copia come nuovo messaggio con media foto/video/file/vocali da chat ristrette e da eliminati conservati (patch 0003; riuso file cloud da verificare su device, esclusi secret/view-once/paid/poll/dice)
+- [~] StarkForward: copia come nuovo messaggio con media foto/video/file/vocali da chat ristrette e da eliminati conservati (patch 0003; riuso file cloud da verificare su device, esclusi secret/view-once/paid/poll/dice)
 - [~] Rimozione restrizioni copia/salvataggio nel menu messaggio (patch 0003) e screenshot/salvataggio da chat e galleria ristrette con toggle separato (patch 0007; secret/view-once/paid restano bloccati)
 
 ## Premium locale e contenuti sponsorizzati
@@ -131,7 +130,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 1. Verifica build IPA + prova iPhone Ghost/anti-recall, correzioni.
 2. Cronologia completa: database versioni, marchi eliminato/modificato in
    chat, vista cronologia, semi-trasparenza, eccezioni bot/bloccati.
-3. Filtri regex + shadow ban + AyuForward/restrizioni copia-download.
+3. Filtri regex + shadow ban + StarkForward/restrizioni copia-download.
 4. Traduttore (provider) + streamer mode + nascondi sponsorizzati/storie.
 5. Fatto in codice (patch 0005-0007, da compilare/provare): aspetto base,
    ID peer/secondi/inoltri/reazioni/dettagli/ripeti/nascondi/conferme/Zalgo,
@@ -236,7 +235,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       nell'editor sticker in-app con toggle attivo (max 3s, limite
       ufficiale Telegram, 512x512, VP9 + Opus 64kbps, encoder libopus abilitato
       nella build FFmpeg); marker doppio (tag Matroska
-      AYUGRAM_AUDIO=1 in-file + filename documento
+      STARKGRAM_AUDIO=1 in-file + filename documento
       starkgram-audio-sticker.webm); altri client vedono sticker
       animato muto; Starkgram riproduce audio al tocco (toggle,
       ambient/silenzioso rispettato) solo dopo prefiltro attributi
@@ -275,12 +274,25 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       starkgram-build-<n>-by-nikush; identificatori interni, chiavi
       impostazioni, storage e bundle ID invariati per non perdere
       dati/installazione sopra; sticker audio nuovi con marker
-      Starkgram, vecchi marker AyuGram ancora accettati in
-      riproduzione/badge; marker bio Starkgram🎧, vecchio
-      AyuGram🎧 ancora riconosciuto) + bottone "Controlla
+      Starkgram, vecchi marker pre-rinomina ancora accettati in
+      riproduzione/badge; marker bio Starkgram🎧, vecchio marker
+      pre-rinomina ancora riconosciuto) + bottone "Controlla
       aggiornamenti" nelle impostazioni Starkgram (ricercabile,
       it/en/ru): solo al tocco interroga le Release pubbliche GitHub
       del repo (niente token/telemetria/polling), confronta build
-      installata con ultima release starkgram/ayugram-build-<n>,
+      installata con ultima release starkgram-build-<n> (tag pre-rinomina riconosciuti),
       stati aggiornato/nuova versione con apertura pagina
       release/errore/nessuna release; niente auto-install iOS.
+
+- [~] Patch 0037 + rinomina serie patch — Starkgram ovunque: file,
+      cartelle, classi, funzioni, chiavi impostazioni e nomi patch
+      rinominati (serie 0001–0036 riscritta e riverificata in
+      sequenza), entry icona duplicata rimossa, URL controllo
+      aggiornamenti puntato al repo Starkgram, icona StarkgramIcon
+      generata dal logo ufficiale (8 misure iPhone/iPad/notifiche).
+      Migrazione automatica al primo avvio: chiavi UserDefaults,
+      cartelle Application Support/Documenti (font), snapshot widget
+      streak e hash tipo Postbox del marker cronologia; vecchi
+      marker sticker audio (tag in-file + filename), vecchio marker
+      bio e vecchi tag release restano accettati in silenzio.
+      Bundle ID invariato. Da compilare/provare su iPhone.

@@ -5,15 +5,15 @@ diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/Pe
          }
      }
      
--    if AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .showPeerIdInProfile) {
+-    if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showPeerIdInProfile) {
 -        let peerId = data.peer.id
-+    if let peer = data.peer, AyuGramSettings.bool(accountPeerId: context.account.peerId, setting: .showPeerIdInProfile) {
++    if let peer = data.peer, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showPeerIdInProfile) {
 +        let peerId: EnginePeer.Id = peer.id
-         let botApiId = AyuGramSettings.botApiId(peerId: peerId)
-         items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3099, label: "ID (Bot API)", text: "\(botApiId)", additionalText: "Telegram API: \(AyuGramSettings.telegramApiId(peerId: peerId))", textColor: .primary, action: { _, _ in
+         let botApiId = StarkgramSettings.botApiId(peerId: peerId)
+         items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3099, label: "ID (Bot API)", text: "\(botApiId)", additionalText: "Telegram API: \(StarkgramSettings.telegramApiId(peerId: peerId))", textColor: .primary, action: { _, _ in
              UIPasteboard.general.string = "\(botApiId)"
 @@ -993,8 +993,8 @@
-     // (audio sticker received). Known AyuGram users without a recent
+     // (audio sticker received). Known Starkgram users without a recent
      // signal get an honest "no recent signal" text; unknown users
      // get nothing. The bio marker is opt-in and user-added.
 -    do {
@@ -21,17 +21,17 @@ diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/Pe
 +    if let peer = data.peer {
 +        let peerId: EnginePeer.Id = peer.id
          let accountPeerId = context.account.peerId
-         let strings = AyuGramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
          var badgeText: String?
-diff --git a/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift b/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
---- a/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
-+++ b/submodules/TelegramUI/Sources/AyuGramCountdownManager.swift
+diff --git a/submodules/TelegramUI/Sources/StarkgramCountdownManager.swift b/submodules/TelegramUI/Sources/StarkgramCountdownManager.swift
+--- a/submodules/TelegramUI/Sources/StarkgramCountdownManager.swift
++++ b/submodules/TelegramUI/Sources/StarkgramCountdownManager.swift
 @@ -28,7 +28,7 @@
      private func check(accountPeerId: EnginePeer.Id? = nil) {
          guard let accountPeerId = accountPeerId ?? self.accountPeerId else { return }
          #if canImport(ActivityKit)
 -        if #available(iOS 16.1, *) {
 +        if #available(iOS 16.2, *) {
-             let active = AyuGramCountdown.activeCountdown(accountPeerId: accountPeerId)
-             let existing = Activity<AyuGramCountdownAttributes>.activities
+             let active = StarkgramCountdown.activeCountdown(accountPeerId: accountPeerId)
+             let existing = Activity<StarkgramCountdownAttributes>.activities
              if let (kind, target) = active {

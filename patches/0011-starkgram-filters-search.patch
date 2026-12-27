@@ -1,0 +1,83 @@
+From d792f3e449deaab11db69bce9a481a57c03c93b2 Mon Sep 17 00:00:00 2001
+From: Starkgram iOS <starkgram@localhost>
+Date: Sat, 26 Dec 2026 19:51:01 +0000
+Subject: [PATCH] Starkgram regex filters in global search results
+
+---
+ .../Sources/ChatListSearchListPaneNode.swift           | 10 +++++-----
+ .../TelegramCore/Sources/Starkgram/StarkgramFilters.swift  | 10 ++++++++++
+ 2 files changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift b/submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift
+index 4fb16d5a..289505f8 100644
+--- a/submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift
++++ b/submodules/ChatListUI/Sources/ChatListSearchListPaneNode.swift
+@@ -2195,7 +2195,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+             |> map { resultData -> ChatListSearchMessagesResult in
+                 let (result, updatedState) = resultData
+ 
+-                return ChatListSearchMessagesResult(query: "", messages: result.messages.map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.threadInfo, hasMore: !result.completed, totalCount: result.totalCount, state: updatedState)
++                return ChatListSearchMessagesResult(query: "", messages: StarkgramMessageFilter.visibleInSearch(messages: result.messages, accountPeerId: context.account.peerId).map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.threadInfo, hasMore: !result.completed, totalCount: result.totalCount, state: updatedState)
+             }
+ 
+             defaultFoundRemoteMessagesSignal = .single(([FoundRemoteMessages(messages: [], readCounters: [:], threadsData: [:], totalCount: 0)], true))
+@@ -2875,7 +2875,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+                             if let _ = searchContext.loadMoreIndex {
+                                 return context.engine.messages.searchHashtagPosts(hashtag: finalQuery, state: searchContext.result.state, limit: 80)
+                                 |> map { result, updatedState -> ChatListSearchMessagesResult in
+-                                    return ChatListSearchMessagesResult(query: finalQuery, messages: result.messages.map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.threadInfo, hasMore: !result.completed, totalCount: result.totalCount, state: updatedState)
++                                    return ChatListSearchMessagesResult(query: finalQuery, messages: StarkgramMessageFilter.visibleInSearch(messages: result.messages, accountPeerId: context.account.peerId).map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.threadInfo, hasMore: !result.completed, totalCount: result.totalCount, state: updatedState)
+                                 }
+                                 |> mapToSignal { foundMessages -> Signal<([FoundRemoteMessages], Bool), NoError> in
+                                     updateSearchContexts { previous in
+@@ -2907,7 +2907,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+                     |> map { result -> ([FoundRemoteMessages], Bool) in
+                         updateSearchContexts { _ in
+                             var resultContexts: [Int: ChatListSearchMessagesContext] = [:]
+-                            resultContexts[0] = ChatListSearchMessagesContext(result: ChatListSearchMessagesResult(query: finalQuery, messages: result.0.messages.map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.0.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.0.threadInfo, hasMore: !result.0.completed, totalCount: result.0.totalCount, state: result.1), loadMoreIndex: nil)
++                            resultContexts[0] = ChatListSearchMessagesContext(result: ChatListSearchMessagesResult(query: finalQuery, messages: StarkgramMessageFilter.visibleInSearch(messages: result.0.messages, accountPeerId: context.account.peerId).map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.0.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.0.threadInfo, hasMore: !result.0.completed, totalCount: result.0.totalCount, state: result.1), loadMoreIndex: nil)
+                             return (resultContexts, true)
+                         }
+ 
+@@ -2966,7 +2966,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+                     for resultData in results {
+                         let (result, updatedState) = resultData
+ 
+-                        mappedResults.append(ChatListSearchMessagesResult(query: finalQuery, messages: result.messages.map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.threadInfo, hasMore: !result.completed, totalCount: result.totalCount, state: updatedState))
++                        mappedResults.append(ChatListSearchMessagesResult(query: finalQuery, messages: StarkgramMessageFilter.visibleInSearch(messages: result.messages, accountPeerId: context.account.peerId).map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.threadInfo, hasMore: !result.completed, totalCount: result.totalCount, state: updatedState))
+                     }
+                     return mappedResults
+                 }
+@@ -2986,7 +2986,7 @@ final class ChatListSearchListPaneNode: ASDisplayNode, ChatListSearchPaneNode {
+                             if let _ = searchContext.loadMoreIndex {
+                                 return context.engine.messages.searchMessages(location: searchLocations[i], query: finalQuery, state: searchContext.result.state, limit: 80)
+                                 |> map { result, updatedState -> ChatListSearchMessagesResult in
+-                                    return ChatListSearchMessagesResult(query: finalQuery, messages: result.messages.map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.threadInfo, hasMore: !result.completed, totalCount: result.totalCount, state: updatedState)
++                                    return ChatListSearchMessagesResult(query: finalQuery, messages: StarkgramMessageFilter.visibleInSearch(messages: result.messages, accountPeerId: context.account.peerId).map({ EngineMessage($0) }).sorted(by: { $0.index > $1.index }), readStates: result.readStates.mapValues { EnginePeerReadCounters(state: $0, isMuted: false) }, threadInfo: result.threadInfo, hasMore: !result.completed, totalCount: result.totalCount, state: updatedState)
+                                 }
+                                 |> mapToSignal { foundMessages -> Signal<([FoundRemoteMessages], Bool), NoError> in
+                                     updateSearchContexts { previous in
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
+index efce9b20..8b365f78 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
+@@ -97,6 +97,16 @@ public enum StarkgramMessageFilter {
+         return false
+     }
+ 
++    /// Starkgram filters in global search results (presentational).
++    public static func visibleInSearch(messages: [Message], accountPeerId: PeerId) -> [Message] {
++        guard StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .filtersOutsideChats) else {
++            return messages
++        }
++        return messages.filter { message in
++            !shouldHide(message: message, chatPeerId: message.id.peerId, accountPeerId: accountPeerId, isBroadcast: true)
++        }
++    }
++
+     /// Starkgram Zalgo filter: strips stacked combining marks when a message
+     /// carries an abnormal amount of them. Returns nil when untouched.
+     public static func zalgoStrippedText(_ text: String) -> String? {
+-- 
+2.43.0
+

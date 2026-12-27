@@ -1,0 +1,154 @@
+From 483d7ff68fee21af5bce34a622e3b758fbea1ddd Mon Sep 17 00:00:00 2001
+From: Starkgram iOS <starkgram@localhost>
+Date: Sat, 26 Dec 2026 19:50:47 +0000
+Subject: [PATCH] Starkgram composer buttons configurable and hide others Premium
+ status
+
+---
+ .../Starkgram/StarkgramSettingsController.swift   |  3 +-
+ .../Sources/Starkgram/StarkgramSettings.swift     |  7 ++--
+ .../Sources/Utils/PeerUtils.swift             |  6 +++-
+ .../Sources/ChatTextInputPanelNode.swift      | 35 +++++++++++++++----
+ 4 files changed, 41 insertions(+), 10 deletions(-)
+
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index c70e4214..d5ea9054 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -239,7 +239,8 @@ private func starkgramEntries(accountPeerId: PeerId) -> [StarkgramEntry] {
+         StarkgramRow(setting: .hideComposerMicButton, title: "Nascondi pulsante microfono"),
+         StarkgramRow(setting: .hideComposerCommandsButton, title: "Nascondi pulsante comandi bot"),
+         StarkgramRow(setting: .hideComposerGiftButton, title: "Nascondi pulsante regalo"),
+-        StarkgramRow(setting: .hideComposerAIButton, title: "Nascondi pulsante editor AI")
++        StarkgramRow(setting: .hideComposerAIButton, title: "Nascondi pulsante editor AI"),
++        StarkgramRow(setting: .hideComposerAutodeleteButton, title: "Nascondi pulsante auto-eliminazione")
+     ]
+     for row in chatRows {
+         entries.append(.toggle(.chat, row, value(row.setting)))
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index b5a19d30..35195a1d 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -79,6 +79,7 @@ public enum StarkgramSetting: String, CaseIterable {
+     case hideComposerCommandsButton
+     case hideComposerGiftButton
+     case hideComposerAIButton
++    case hideComposerAutodeleteButton
+ 
+     public var defaultValue: Bool {
+         switch self {
+@@ -106,7 +107,8 @@ public enum StarkgramSetting: String, CaseIterable {
+              .disableCrashReporting, .recentStickers100, .hideOthersPremium,
+              .hideComposerAttachButton, .hideComposerEmojiButton,
+              .hideComposerMicButton, .hideComposerCommandsButton,
+-             .hideComposerGiftButton, .hideComposerAIButton:
++             .hideComposerGiftButton, .hideComposerAIButton,
++             .hideComposerAutodeleteButton:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
+@@ -145,7 +147,8 @@ public enum StarkgramSetting: String, CaseIterable {
+              .disableCrashReporting, .recentStickers100, .hideOthersPremium,
+              .hideComposerAttachButton, .hideComposerEmojiButton,
+              .hideComposerMicButton, .hideComposerCommandsButton,
+-             .hideComposerGiftButton, .hideComposerAIButton:
++             .hideComposerGiftButton, .hideComposerAIButton,
++             .hideComposerAutodeleteButton:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
+diff --git a/submodules/TelegramCore/Sources/Utils/PeerUtils.swift b/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
+index 7e69354e..40e97fbf 100644
+--- a/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
++++ b/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
+@@ -248,7 +248,11 @@ public extension Peer {
+             // Starkgram local Premium: client-side only, keyed to the own
+             // account id so other users never appear Premium. The server
+             // still enforces every real Premium limit.
+-            return user.flags.contains(.isPremium) || StarkgramSettings.bool(accountId: user.id.toInt64(), setting: .localPremium)
++            if StarkgramSettings.bool(accountId: user.id.toInt64(), setting: .localPremium) {
++                return true
++            }
++            // Starkgram: hide other users' Premium status locally.
++            return user.flags.contains(.isPremium) && !StarkgramSettings.globalBool(setting: .hideOthersPremium)
+         default:
+             return false
+         }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+index 22e73b77..13cc09a9 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+@@ -2141,6 +2141,12 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+         
+         var displayMediaButton = true
++        // Starkgram: hide composer attach button (kept while a voice draft
++        // needs its delete action).
++        if let starkContext = self.context, interfaceState.interfaceState.mediaDraftState == nil,
++           StarkgramSettings.bool(accountPeerId: starkContext.account.peerId, setting: .hideComposerAttachButton) {
++            displayMediaButton = false
++        }
+         if case let .customChatContents(customChatContents) = interfaceState.subject {
+             switch customChatContents.kind {
+             case .hashTagSearch:
+@@ -2842,10 +2848,27 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+             animatedTransition = false
+         }
+         
++        // Starkgram: configurable composer accessory buttons.
++        let starkAccessoryItems = interfaceState.inputTextPanelState.accessoryItems.filter { item in
++            guard let starkContext = self.context else { return true }
++            let peerId = starkContext.account.peerId
++            switch item.key {
++            case .input, .botInput:
++                return !StarkgramSettings.bool(accountPeerId: peerId, setting: .hideComposerEmojiButton)
++            case .commands:
++                return !StarkgramSettings.bool(accountPeerId: peerId, setting: .hideComposerCommandsButton)
++            case .gift:
++                return !StarkgramSettings.bool(accountPeerId: peerId, setting: .hideComposerGiftButton)
++            case .messageAutoremoveTimeout:
++                return !StarkgramSettings.bool(accountPeerId: peerId, setting: .hideComposerAutodeleteButton)
++            case .silentPost, .scheduledMessages, .suggestPost:
++                return true
++            }
++        }
+         var updateAccessoryButtons = false
+-        if self.presentationInterfaceState?.inputTextPanelState.accessoryItems.count == self.accessoryItemButtons.count {
+-            for i in 0 ..< interfaceState.inputTextPanelState.accessoryItems.count {
+-                if interfaceState.inputTextPanelState.accessoryItems[i] != self.accessoryItemButtons[i].0 {
++        if starkAccessoryItems.count == self.accessoryItemButtons.count {
++            for i in 0 ..< starkAccessoryItems.count {
++                if starkAccessoryItems[i] != self.accessoryItemButtons[i].0 {
+                     updateAccessoryButtons = true
+                     break
+                 }
+@@ -2857,7 +2880,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         var removeAccessoryButtons: [AccessoryItemIconButton]?
+         if updateAccessoryButtons {
+             var updatedButtons: [(ChatTextInputAccessoryItem, AccessoryItemIconButton)] = []
+-            for item in interfaceState.inputTextPanelState.accessoryItems {
++            for item in starkAccessoryItems {
+                 var itemAndButton: (ChatTextInputAccessoryItem, AccessoryItemIconButton)?
+                 for i in 0 ..< self.accessoryItemButtons.count {
+                     if self.accessoryItemButtons[i].0.key == item.key {
+@@ -4234,7 +4257,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+         
+         let searchLayoutClearButtonSize = CGSize(width: 46.0, height: 40.0)
+-        self.mediaActionButtons.micButton.isHidden = additionalSideInsets.right > 0.0
++        self.mediaActionButtons.micButton.isHidden = additionalSideInsets.right > 0.0 || (self.context.map { StarkgramSettings.bool(accountPeerId: $0.account.peerId, setting: .hideComposerMicButton) } ?? false)
+         self.mediaActionButtons.micButtonTintMaskView.isHidden = self.mediaActionButtons.micButton.isHidden
+ 
+         let clearButtonFrame = CGRect(origin: CGPoint(x: textInputContainerBackgroundFrame.width - searchLayoutClearButtonSize.width, y: textInputFrame.maxY - 40.0 + floor((40.0 - searchLayoutClearButtonSize.height) * 0.5)), size: searchLayoutClearButtonSize)
+@@ -4250,7 +4273,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         var isAIButtonVisible = false
+         var attachmentPillHeight: CGFloat = 40.0
+         let inputHasNonWhitespaceText = !(self.richTextInputNode?.inputContentIsEmptyWhitespaceTrimmed ?? true)
+-        if self.isAIEnabled, inputHasNonWhitespaceText, !isDictating, !(self.dictationStorage?.hidesAttachmentAIButton ?? false), let node = self.richTextInputNode {
++        if self.isAIEnabled, !(self.context.map { StarkgramSettings.bool(accountPeerId: $0.account.peerId, setting: .hideComposerAIButton) } ?? false), inputHasNonWhitespaceText, !isDictating, !(self.dictationStorage?.hidesAttachmentAIButton ?? false), let node = self.richTextInputNode {
+             let threeLineHeight = self.threeLineFieldHeight(forWidth: baseWidth, node: node, metrics: metrics, bottomInset: bottomInset, textFieldInsets: textFieldInsets)
+             if textInputHeight >= threeLineHeight - 0.5 {
+                 isAIButtonVisible = true
+-- 
+2.43.0
+

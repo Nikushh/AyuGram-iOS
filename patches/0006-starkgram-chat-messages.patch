@@ -1,0 +1,643 @@
+From 94d77fb51c56714c0a086c9db1d111d90d5b8084 Mon Sep 17 00:00:00 2001
+From: Starkgram iOS <starkgram@localhost>
+Date: Sat, 26 Dec 2026 19:43:40 +0000
+Subject: [PATCH] Starkgram chat: peer id, seconds, forwards, zalgo, reactions,
+ details, hide/repeat, confirmations, welcome sticker, quick share
+
+---
+ .../StarkgramMessageDetailsController.swift     | 122 ++++++++++++++++++
+ .../Starkgram/StarkgramSettingsController.swift   |  32 ++++-
+ .../Sources/Starkgram/StarkgramFilters.swift      |  28 ++++
+ .../Sources/Starkgram/StarkgramSettings.swift     |  68 +++++++++-
+ .../ChatEmptyNode/Sources/ChatEmptyNode.swift |  14 +-
+ .../StringForMessageTimestampStatus.swift     |  19 ++-
+ .../Sources/PeerInfoProfileItems.swift        |  12 ++
+ .../Chat/ChatControllerLoadDisplayNode.swift  |   7 +-
+ .../Chat/ChatControllerPaidMessage.swift      |  14 ++
+ .../Chat/ChatControllerQuickShare.swift       |   3 +
+ .../TelegramUI/Sources/ChatController.swift   |  10 +-
+ .../Sources/ChatHistoryEntriesForView.swift   |  28 ++++
+ .../ChatInterfaceStateContextMenus.swift      |  22 ++++
+ 13 files changed, 365 insertions(+), 14 deletions(-)
+ create mode 100644 submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
+
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
+new file mode 100644
+index 00000000..49441737
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
+@@ -0,0 +1,122 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import PresentationDataUtils
++import AccountContext
++import LocalizedPeerData
++import TelegramUIPreferences
++
++private enum StarkgramDetailsEntry: ItemListNodeEntry {
++    case row(Int, String)
++    case footer(String)
++
++    var section: ItemListSectionId {
++        switch self {
++        case .row:
++            return 0
++        case .footer:
++            return 1
++        }
++    }
++
++    var stableId: Int32 {
++        switch self {
++        case let .row(index, _):
++            return Int32(index)
++        case .footer:
++            return 10000
++        }
++    }
++
++    static func <(lhs: StarkgramDetailsEntry, rhs: StarkgramDetailsEntry) -> Bool {
++        return lhs.stableId < rhs.stableId
++    }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        switch self {
++        case let .row(_, text):
++            return ItemListMultilineTextItem(presentationData: presentationData, text: text, enabledEntityTypes: [], sectionId: self.section, style: .blocks, action: {
++                UIPasteboard.general.string = text
++            })
++        case let .footer(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        }
++    }
++}
++
++/// Starkgram message details: identifiers, author, dates, counters and media
++/// types of a single message. Local only; tap a row to copy it.
++public func starkgramMessageDetailsController(context: AccountContext, message: EngineMessage) -> ViewController {
++    var rows: [String] = []
++    rows.append("ID messaggio: \(message.id.id)")
++    rows.append("Chat (Telegram API): \(StarkgramSettings.telegramApiId(peerId: message.id.peerId))")
++    rows.append("Chat (Bot API): \(StarkgramSettings.botApiId(peerId: message.id.peerId))")
++    if let author = message.author {
++        rows.append("Autore: \(author.displayTitle(strings: context.sharedContext.currentPresentationData.with { $0 }.strings, displayOrder: .firstLast))")
++        rows.append("ID autore (Telegram API): \(StarkgramSettings.telegramApiId(peerId: author.id))")
++        rows.append("ID autore (Bot API): \(StarkgramSettings.botApiId(peerId: author.id))")
++    }
++    let formatter = DateFormatter()
++    formatter.dateStyle = .medium
++    formatter.timeStyle = .medium
++    rows.append("Data: \(formatter.string(from: Date(timeIntervalSince1970: TimeInterval(message.timestamp))))")
++    if let editedTime = message.editedTime {
++        rows.append("Modificato: \(formatter.string(from: Date(timeIntervalSince1970: TimeInterval(editedTime))))")
++    }
++    if let forwardInfo = message.forwardInfo {
++        rows.append("Inoltrato il: \(formatter.string(from: Date(timeIntervalSince1970: TimeInterval(forwardInfo.date))))")
++        if let sourceMessageId = forwardInfo.sourceMessageId {
++            rows.append("Messaggio originale: chat \(StarkgramSettings.botApiId(peerId: sourceMessageId.peerId)), id \(sourceMessageId.id)")
++        }
++        if let authorSignature = forwardInfo.authorSignature {
++            rows.append("Firma autore originale: \(authorSignature)")
++        }
++    }
++    for attribute in message.attributes {
++        if let attribute = attribute as? ViewCountMessageAttribute {
++            rows.append("Visualizzazioni: \(attribute.count)")
++        } else if let attribute = attribute as? ForwardCountMessageAttribute {
++            rows.append("Inoltri: \(attribute.count)")
++        } else if let attribute = attribute as? ReactionsMessageAttribute {
++            let total = attribute.reactions.reduce(0) { $0 + $1.count }
++            if total > 0 {
++                rows.append("Reazioni: \(total)")
++            }
++        }
++    }
++    if let groupingKey = message.groupingKey {
++        rows.append("Album (grouping key): \(groupingKey)")
++    }
++    if !message.media.isEmpty {
++        rows.append("Media: \(message.media.map { String(describing: type(of: $0)) }.joined(separator: ", "))")
++    }
++    if let marker = message.starkgramHistoryAttribute {
++        if marker.deletedAt != nil {
++            rows.append("Stato Starkgram: eliminato (conservato localmente)")
++        } else if marker.editedAt != nil {
++            rows.append("Stato Starkgram: modificato (versioni in cronologia)")
++        }
++    }
++    if !message.text.isEmpty {
++        rows.append("Testo: \(message.text)")
++    }
++
++    var entries: [StarkgramDetailsEntry] = rows.enumerated().map { .row($0.offset, $0.element) }
++    entries.append(.footer("Tocca una riga per copiarla. Dettagli letti solo dai dati già presenti su questo iPhone."))
++
++    let signal = context.sharedContext.presentationData
++    |> deliverOnMainQueue
++    |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        var presentationData = presentationData
++        let updatedTheme = presentationData.theme.withModalBlocksBackground()
++        presentationData = presentationData.withUpdated(theme: updatedTheme)
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Dettagli messaggio"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
++        return (controllerState, (listState, ()))
++    }
++    return ItemListController(context: context, state: signal)
++}
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index df508a9a..7e6e3d31 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -17,15 +17,17 @@ private final class StarkgramSettingsArguments {
+     let deleteFilter: (Int) -> Void
+     let toggleFilter: (Int, Bool) -> Void
+     let clearShadowBan: () -> Void
++    let clearHiddenMessages: () -> Void
+     let updateDeletedMark: (String) -> Void
+     let updateEditedMark: (String) -> Void
+ 
+-    init(update: @escaping (StarkgramSetting, Bool) -> Void, openFilterEditor: @escaping () -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, clearShadowBan: @escaping () -> Void, updateDeletedMark: @escaping (String) -> Void, updateEditedMark: @escaping (String) -> Void) {
++    init(update: @escaping (StarkgramSetting, Bool) -> Void, openFilterEditor: @escaping () -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, clearShadowBan: @escaping () -> Void, clearHiddenMessages: @escaping () -> Void, updateDeletedMark: @escaping (String) -> Void, updateEditedMark: @escaping (String) -> Void) {
+         self.update = update
+         self.openFilterEditor = openFilterEditor
+         self.deleteFilter = deleteFilter
+         self.toggleFilter = toggleFilter
+         self.clearShadowBan = clearShadowBan
++        self.clearHiddenMessages = clearHiddenMessages
+         self.updateDeletedMark = updateDeletedMark
+         self.updateEditedMark = updateEditedMark
+     }
+@@ -41,6 +43,7 @@ private enum StarkgramSection: Int32 {
+     case history
+     case filters
+     case appearance
++    case chat
+     case other
+ }
+ 
+@@ -112,6 +115,8 @@ private enum StarkgramEntry: ItemListNodeEntry {
+                     arguments.openFilterEditor()
+                 } else if index == 1 {
+                     arguments.clearShadowBan()
++                } else if index == 2 {
++                    arguments.clearHiddenMessages()
+                 } else {
+                     arguments.deleteFilter(index - 100)
+                 }
+@@ -191,6 +196,28 @@ private func starkgramEntries(accountPeerId: PeerId) -> [StarkgramEntry] {
+     }
+     entries.append(.footer(.appearance, "Raggio bolle e icona app si scelgono già in Impostazioni \u2192 Aspetto di Telegram. Alcune voci valgono per tutto il dispositivo e possono richiedere di riaprire la chat."))
+ 
++    entries.append(.header(.chat, "CHAT E MESSAGGI"))
++    let chatRows: [StarkgramRow] = [
++        StarkgramRow(setting: .showPeerIdInProfile, title: "Mostra ID peer nel profilo"),
++        StarkgramRow(setting: .showMessageSeconds, title: "Secondi nell'orario dei messaggi"),
++        StarkgramRow(setting: .showForwardCount, title: "Conteggio inoltri nei canali"),
++        StarkgramRow(setting: .zalgoFilterEnabled, title: "Filtro Zalgo"),
++        StarkgramRow(setting: .hideReactionsInPrivateChats, title: "Nascondi reazioni nelle chat private"),
++        StarkgramRow(setting: .hideReactionsInGroups, title: "Nascondi reazioni nei gruppi"),
++        StarkgramRow(setting: .hideReactionsInChannels, title: "Nascondi reazioni nei canali"),
++        StarkgramRow(setting: .disableWelcomeSticker, title: "Disattiva sticker di benvenuto"),
++        StarkgramRow(setting: .confirmStickerSend, title: "Conferma prima di inviare sticker"),
++        StarkgramRow(setting: .confirmGifSend, title: "Conferma prima di inviare GIF"),
++        StarkgramRow(setting: .confirmVoiceSend, title: "Conferma prima di inviare vocali/video rotondi"),
++        StarkgramRow(setting: .hideQuickShare, title: "Nascondi condivisione rapida")
++    ]
++    for row in chatRows {
++        entries.append(.toggle(.chat, row, value(row.setting)))
++    }
++    let hiddenCount = StarkgramSettings.hiddenMessageKeys(accountPeerId: accountPeerId).count
++    entries.append(.disclosure(.chat, "Mostra di nuovo i messaggi nascosti", hiddenCount == 0 ? "Nessuno" : "\(hiddenCount)", 2))
++    entries.append(.footer(.chat, "Nascondi un messaggio dal suo menu contestuale; resta salvato e puoi farlo ricomparire da qui. Dettagli messaggio e cronologia sono nel menu contestuale."))
++
+     entries.append(.header(.other, "ALTRO"))
+     let otherRows: [StarkgramRow] = [
+         StarkgramRow(setting: .starkForwardEnabled, title: "StarkForward (inoltro da chat ristrette)"),
+@@ -256,6 +283,9 @@ public func starkgramSettingsController(context: AccountContext) -> ViewController
+             StarkgramSettings.setShadowBanned(accountPeerId: accountPeerId, peerId: PeerId(peerId), banned: false)
+         }
+         bump()
++    }, clearHiddenMessages: {
++        StarkgramSettings.clearHiddenMessages(accountPeerId: accountPeerId)
++        bump()
+     }, updateDeletedMark: { value in
+         StarkgramSettings.setDeletedMarkText(accountId: accountId, value: value)
+     }, updateEditedMark: { value in
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
+index 0e3b0988..efce9b20 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramFilters.swift
+@@ -96,4 +96,32 @@ public enum StarkgramMessageFilter {
+         }
+         return false
+     }
++
++    /// Starkgram Zalgo filter: strips stacked combining marks when a message
++    /// carries an abnormal amount of them. Returns nil when untouched.
++    public static func zalgoStrippedText(_ text: String) -> String? {
++        let capped = String(text.prefix(4000))
++        var combining = 0
++        var total = 0
++        for scalar in capped.unicodeScalars {
++            total += 1
++            if isZalgoScalar(scalar) {
++                combining += 1
++            }
++        }
++        guard combining >= 3, total > 0, Double(combining) / Double(total) > 0.15 else {
++            return nil
++        }
++        let stripped = String(String.UnicodeScalarView(text.unicodeScalars.filter { !isZalgoScalar($0) }))
++        return stripped == text ? nil : stripped
++    }
++
++    private static func isZalgoScalar(_ scalar: Unicode.Scalar) -> Bool {
++        switch scalar.value {
++        case 0x0300...0x036F, 0x1AB0...0x1AFF, 0x1DC0...0x1DFF, 0x20D0...0x20FF, 0xFE20...0xFE2F:
++            return true
++        default:
++            return false
++        }
++    }
+ }
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index 13482b67..d3d010aa 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -38,6 +38,18 @@ public enum StarkgramSetting: String, CaseIterable {
+     case hideStoryRings
+     case simpleQuotes
+     case squareAvatars
++    case showPeerIdInProfile
++    case showMessageSeconds
++    case showForwardCount
++    case zalgoFilterEnabled
++    case hideReactionsInPrivateChats
++    case hideReactionsInGroups
++    case hideReactionsInChannels
++    case disableWelcomeSticker
++    case confirmStickerSend
++    case confirmGifSend
++    case confirmVoiceSend
++    case hideQuickShare
+ 
+     public var defaultValue: Bool {
+         switch self {
+@@ -51,7 +63,12 @@ public enum StarkgramSetting: String, CaseIterable {
+              .filtersEnabledInChats, .sendSilentMessages,
+              .removeBubbleTails, .monospaceMessageFont, .unlockPremiumAppIcons,
+              .disableChatWallpapers, .hideSimilarChannels, .hideStoryRings,
+-             .simpleQuotes, .squareAvatars:
++             .simpleQuotes, .squareAvatars,
++             .showPeerIdInProfile, .showMessageSeconds, .showForwardCount,
++             .zalgoFilterEnabled, .hideReactionsInPrivateChats,
++             .hideReactionsInGroups, .hideReactionsInChannels,
++             .disableWelcomeSticker, .confirmStickerSend, .confirmGifSend,
++             .confirmVoiceSend, .hideQuickShare:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled:
+@@ -71,7 +88,12 @@ public enum StarkgramSetting: String, CaseIterable {
+              .filtersEnabledInChats, .sendSilentMessages,
+              .removeBubbleTails, .monospaceMessageFont, .unlockPremiumAppIcons,
+              .disableChatWallpapers, .hideSimilarChannels, .hideStoryRings,
+-             .simpleQuotes, .squareAvatars:
++             .simpleQuotes, .squareAvatars,
++             .showPeerIdInProfile, .showMessageSeconds, .showForwardCount,
++             .zalgoFilterEnabled, .hideReactionsInPrivateChats,
++             .hideReactionsInGroups, .hideReactionsInChannels,
++             .disableWelcomeSticker, .confirmStickerSend, .confirmGifSend,
++             .confirmVoiceSend, .hideQuickShare:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled:
+@@ -298,4 +320,46 @@ public enum StarkgramSettings {
+         defaults.set(Array(ids).map { NSNumber(value: $0) }, forKey: key)
+         bumpUIVersion()
+     }
++
++    // MARK: - Hidden messages (local, presentational)
++
++    public static func hiddenMessageKeys(accountPeerId: PeerId) -> Set<String> {
++        return Set(defaults.stringArray(forKey: "starkgram.\(accountPeerId.toInt64()).hiddenMessageIds") ?? [])
++    }
++
++    public static func setMessageHidden(accountPeerId: PeerId, messageKey: String, hidden: Bool) {
++        var keys = hiddenMessageKeys(accountPeerId: accountPeerId)
++        if hidden {
++            keys.insert(messageKey)
++        } else {
++            keys.remove(messageKey)
++        }
++        defaults.set(Array(keys.suffix(5000)), forKey: "starkgram.\(accountPeerId.toInt64()).hiddenMessageIds")
++        bumpUIVersion()
++    }
++
++    public static func clearHiddenMessages(accountPeerId: PeerId) {
++        defaults.removeObject(forKey: "starkgram.\(accountPeerId.toInt64()).hiddenMessageIds")
++        bumpUIVersion()
++    }
++
++    // MARK: - Peer identifiers
++
++    /// Raw MTProto id (positive) for a peer.
++    public static func telegramApiId(peerId: PeerId) -> Int64 {
++        return peerId.id._internalGetInt64Value()
++    }
++
++    /// Bot API chat id: user/bot raw, basic group -id, supergroup/channel -100<id>.
++    public static func botApiId(peerId: PeerId) -> Int64 {
++        let raw = peerId.id._internalGetInt64Value()
++        switch peerId.namespace {
++        case Namespaces.Peer.CloudGroup:
++            return -raw
++        case Namespaces.Peer.CloudChannel:
++            return Int64("-100\(raw)") ?? -raw
++        default:
++            return raw
++        }
++    }
+ }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift b/submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift
+index ac7f54bb..7441ed38 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatEmptyNode/Sources/ChatEmptyNode.swift
+@@ -194,8 +194,18 @@ public final class ChatEmptyNodeGreetingChatContent: ASDisplayNode, ChatEmptyNod
+         if let customStickerFile, let dimensions = customStickerFile.dimensions?.cgSize {
+             stickerSize = dimensions.aspectFitted(stickerSize)
+         }
++
++        let starkDisableWelcomeSticker = customStickerFile == nil && StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: .disableWelcomeSticker)
++        if starkDisableWelcomeSticker {
++            stickerSize = .zero
++            self.stickerNode.isHidden = true
++        } else {
++            self.stickerNode.isHidden = false
++        }
+         
+-        if let item = self.stickerItem, previousCustomStickerFile == customStickerFile {
++        if starkDisableWelcomeSticker {
++            self.disposable.set(nil)
++        } else if let item = self.stickerItem, previousCustomStickerFile == customStickerFile {
+             self.stickerNode.updateLayout(item: item, size: stickerSize, isVisible: true, synchronousLoads: true)
+         } else if !self.didSetupSticker || previousCustomStickerFile != customStickerFile {
+             let sticker: Signal<TelegramMediaFile?, NoError>
+@@ -267,7 +277,7 @@ public final class ChatEmptyNodeGreetingChatContent: ASDisplayNode, ChatEmptyNod
+         
+         let insets = UIEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+         let titleSpacing: CGFloat = 5.0
+-        let stickerSpacing: CGFloat = 5.0
++        let stickerSpacing: CGFloat = starkDisableWelcomeSticker ? 0.0 : 5.0
+         
+         var contentWidth: CGFloat = 220.0
+         var contentHeight: CGFloat = 0.0
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+index 0c8fe575..71facdd8 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift
+@@ -163,7 +163,7 @@ public func stringForMessageTimestampStatus(
+         timestamp = orignalDate
+     }
+     
+-    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)
++    var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showMessageSeconds))
+     if timestamp == scheduleWhenOnlineTimestamp {
+         dateText = "         "
+     }
+@@ -227,15 +227,15 @@ public func stringForMessageTimestampStatus(
+         }
+         if isFullEditedDate {
+             if dayText.isEmpty {
+-                dateText = strings.Message_EditTodayFullDateFormat(stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)).string
++                dateText = strings.Message_EditTodayFullDateFormat(stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showMessageSeconds))).string
+             } else {
+-                dateText = strings.Message_EditFullDateFormat(dayText, stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)).string
++                dateText = strings.Message_EditFullDateFormat(dayText, stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showMessageSeconds))).string
+             }
+         } else {
+-            dateText = strings.Message_FullDateFormat(dayText, stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)).string
++            dateText = strings.Message_FullDateFormat(dayText, stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat, withSeconds: StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showMessageSeconds))).string
+         }
+     } else if let forwardInfo = message.forwardInfo, forwardInfo.flags.contains(.isImported) {
+-        dateText = strings.Message_ImportedDateFormat(dateStringForDay(strings: strings, dateTimeFormat: dateTimeFormat, timestamp: forwardInfo.date), stringForMessageTimestamp(timestamp: forwardInfo.date, dateTimeFormat: dateTimeFormat), dateText).string
++        dateText = strings.Message_ImportedDateFormat(dateStringForDay(strings: strings, dateTimeFormat: dateTimeFormat, timestamp: forwardInfo.date), stringForMessageTimestamp(timestamp: forwardInfo.date, dateTimeFormat: dateTimeFormat, withSeconds: StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showMessageSeconds)), dateText).string
+     }
+     
+     var authorTitle = messageTimestampStatusAuthorTitle(context: context, message: message, strings: strings, nameDisplayOrder: nameDisplayOrder)
+@@ -267,5 +267,14 @@ public func stringForMessageTimestampStatus(
+         }
+     }
+     
++    if format != .minimal, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showForwardCount) {
++        for attribute in message.attributes {
++            if let attribute = attribute as? ForwardCountMessageAttribute, attribute.count > 0 {
++                dateText = "\(dateText) • ↪ \(attribute.count)"
++                break
++            }
++        }
++    }
++
+     return dateText
+ }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+index 7dcf0dc0..11549647 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+@@ -975,6 +975,18 @@ func infoItems(
+         }
+     }
+     
++    if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showPeerIdInProfile) {
++        let peerId = data.peer.id
++        let botApiId = StarkgramSettings.botApiId(peerId: peerId)
++        items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3099, label: "ID (Bot API)", text: "\(botApiId)", additionalText: "Telegram API: \(StarkgramSettings.telegramApiId(peerId: peerId))", textColor: .primary, action: { _, _ in
++            UIPasteboard.general.string = "\(botApiId)"
++        }, longTapAction: { _ in
++            UIPasteboard.general.string = "\(StarkgramSettings.telegramApiId(peerId: peerId))"
++        }, contextAction: nil, requestLayout: { animated in
++            interaction.requestLayout(animated)
++        }))
++    }
++
+     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
+     for section in InfoSection.allCases {
+         if let sectionItems = items[section], !sectionItems.isEmpty {
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index bacb57f8..b09c0179 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -2825,8 +2825,11 @@ extension ChatControllerImpl {
+         }, deleteRecordedMedia: { [weak self] in
+             self?.deleteMediaRecording()
+         }, sendRecordedMedia: { [weak self] silentPosting, viewOnce in
+-            self?.presentPaidMessageAlertIfNeeded(count: 1, completion: { [weak self] postpone in
+-                self?.sendMediaRecording(silentPosting: silentPosting, viewOnce: viewOnce, postpone: postpone)
++            guard let strongSelf = self else { return }
++            strongSelf.starkConfirmSend(setting: .confirmVoiceSend, text: "Inviare questo messaggio vocale/video?", completion: { [weak self] in
++                self?.presentPaidMessageAlertIfNeeded(count: 1, completion: { [weak self] postpone in
++                    self?.sendMediaRecording(silentPosting: silentPosting, viewOnce: viewOnce, postpone: postpone)
++                })
+             })
+         }, displayRestrictedInfo: { [weak self] subject, displayType in
+             guard let strongSelf = self else {
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
+index 6b6a2d35..3231837b 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerPaidMessage.swift
+@@ -14,6 +14,20 @@ import TelegramPresentationData
+ import TelegramNotices
+ 
+ extension ChatControllerImpl {
++    /// Starkgram: optional confirmation before sending stickers/GIFs/voice.
++    func starkConfirmSend(setting: StarkgramSetting, text: String, completion: @escaping () -> Void) {
++        guard StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: setting) else {
++            completion()
++            return
++        }
++        self.present(textAlertController(context: self.context, updatedPresentationData: self.updatedPresentationData, title: nil, text: text, actions: [
++            TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {}),
++            TextAlertAction(type: .defaultAction, title: "Invia", action: {
++                completion()
++            })
++        ]), in: .window(.root))
++    }
++
+     func presentPaidMessageAlertIfNeeded(count: Int32 = 1, forceDark: Bool = false, alwaysAsk: Bool = false, completion: @escaping (Bool) -> Void) {
+         guard let peer = self.presentationInterfaceState.renderedPeer?.peer.flatMap(EnginePeer.init) else {
+             completion(false)
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift
+index 33ae49c2..1778313d 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerQuickShare.swift
+@@ -8,6 +8,9 @@ import QuickShareScreen
+ 
+ extension ChatControllerImpl {
+     func displayQuickShare(id: EngineMessage.Id, node: ASDisplayNode, gesture: ContextGesture) {
++        if StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: .hideQuickShare) {
++            return
++        }
+         let controller = QuickShareScreen(
+             context: self.context,
+             sourceNode: node,
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 969b5a18..f6d7398d 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -2622,7 +2622,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                 shouldAnimateMessageTransition = true
+             }
+             
+-            strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak strongSelf] postpone in
++            strongSelf.starkConfirmSend(setting: .confirmStickerSend, text: "Inviare questo sticker?", completion: { [weak strongSelf] in
++                guard let strongSelf else { return }
++                strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak strongSelf] postpone in
+                 guard let strongSelf else {
+                     return
+                 }
+@@ -2825,6 +2827,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                     }
+                 }
+             })
++            })
+             return true
+         }, sendEmoji: { [weak self] text, attribute, immediately in
+             if let strongSelf = self {
+@@ -2878,7 +2881,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                     }
+                 }
+                 
+-                strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
++                strongSelf.starkConfirmSend(setting: .confirmGifSend, text: "Inviare questa GIF?", completion: { [weak self] in
++                    guard let strongSelf = self else { return }
++                    strongSelf.presentPaidMessageAlertIfNeeded(completion: { [weak self] postpone in
+                     guard let strongSelf = self else {
+                         return
+                     }
+@@ -2913,6 +2918,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                         strongSelf.sendMessages(messages)
+                     }
+                 })
++                    })
+             }
+             return true
+         }, sendBotContextResultAsGif: { [weak self] collection, result, sourceView, sourceRect, silentPosting, resetTextInputState in
+diff --git a/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift b/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
+index 81728b9a..a4d31ee9 100644
+--- a/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
++++ b/submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift
+@@ -196,6 +196,34 @@ func chatHistoryEntriesForView(
+             }
+         }
+         
++        // Starkgram: locally hidden messages, Zalgo filter, hidden reactions.
++        if StarkgramSettings.hiddenMessageKeys(accountPeerId: context.account.peerId).contains(StarkgramSettings.messageKey(peerId: message.id.peerId, namespace: message.id.namespace, id: message.id.id)) {
++            continue loop
++        }
++        if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .zalgoFilterEnabled),
++           let stripped = StarkgramMessageFilter.zalgoStrippedText(message.text) {
++            // Stripping shifts entity offsets: drop text entities for this message only.
++            message = message.withUpdatedText(stripped).withUpdatedAttributes(message.attributes.filter { !($0 is TextEntitiesMessageAttribute) })
++        }
++        if location.peerId != context.account.peerId {
++            let hideReactions: Bool
++            if let channel = chatPeer as? TelegramChannel {
++                switch channel.info {
++                case .broadcast:
++                    hideReactions = StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .hideReactionsInChannels)
++                case .group:
++                    hideReactions = StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .hideReactionsInGroups)
++                }
++            } else if chatPeer is TelegramGroup {
++                hideReactions = StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .hideReactionsInGroups)
++            } else {
++                hideReactions = StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .hideReactionsInPrivateChats)
++            }
++            if hideReactions {
++                message = message.withUpdatedAttributes(message.attributes.filter { !($0 is ReactionsMessageAttribute) })
++            }
++        }
++
+         if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isForumPost {
+             if isUndisplayedForumTopicRoot(message, location: location, additionalData: view.additionalData) {
+                 continue loop
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 4b7a89a7..860a963c 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -2025,6 +2025,28 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                     f(.dismissWithoutContent)
+                 })))
+             }
++            actions.append(.action(ContextMenuActionItem(text: "Dettagli messaggio (Starkgram)", icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, f in
++                f(.dismissWithoutContent)
++                controllerInteraction.navigationController()?.pushViewController(starkgramMessageDetailsController(context: context, message: EngineMessage(message)))
++            })))
++            actions.append(.action(ContextMenuActionItem(text: "Nascondi messaggio (Starkgram)", icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
++            }, action: { _, f in
++                StarkgramSettings.setMessageHidden(accountPeerId: context.account.peerId, messageKey: StarkgramSettings.messageKey(peerId: message.id.peerId, namespace: message.id.namespace, id: message.id.id), hidden: true)
++                f(.dismissWithoutContent)
++            })))
++            if !message.containsSecretMedia, message.media.count <= 1, !message.media.contains(where: { $0 is TelegramMediaPoll || $0 is TelegramMediaAction }) {
++                actions.append(.action(ContextMenuActionItem(text: "Ripeti messaggio (Starkgram)", icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    let mediaReference: AnyMediaReference? = message.media.first.map { .message(message: MessageReference(message), media: $0) }
++                    let attributes = message.attributes.filter { $0 is TextEntitiesMessageAttribute }
++                    let _ = enqueueMessages(account: context.account, peerId: message.id.peerId, messages: [.message(text: message.text, attributes: attributes, inlineStickers: [:], mediaReference: mediaReference, threadId: message.threadId, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
++                    f(.dismissWithoutContent)
++                })))
++            }
+             if !message.text.isEmpty {
+                 actions.append(.action(ContextMenuActionItem(text: "Aggiungi filtro Starkgram", icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
+-- 
+2.43.0
+

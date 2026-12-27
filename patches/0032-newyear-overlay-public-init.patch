@@ -1,7 +1,7 @@
-diff --git a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
---- a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
-+++ b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
-@@ -8,7 +8,7 @@ public final class AyuGramNewYearOverlayView: UIView {
+diff --git a/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift b/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
+--- a/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
++++ b/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
+@@ -8,7 +8,7 @@ public final class StarkgramNewYearOverlayView: UIView {
      private let auroraLayers: [CAGradientLayer] = (0..<3).map { _ in CAGradientLayer() }
      private var snowLayer: CAEmitterLayer?
  
@@ -10,7 +10,7 @@ diff --git a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift b/submodu
          super.init(frame: frame)
          self.isUserInteractionEnabled = false
          self.backgroundColor = .clear
-@@ -39,7 +39,7 @@ public final class AyuGramNewYearOverlayView: UIView {
+@@ -39,7 +39,7 @@ public final class StarkgramNewYearOverlayView: UIView {
          }
      }
  
@@ -19,14 +19,14 @@ diff --git a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift b/submodu
  
      public override func layoutSubviews() {
          super.layoutSubviews()
-diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
---- a/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
-+++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
 @@ -7,6 +7,7 @@ import TelegramPresentationData
  import ItemListUI
  import AccountContext
  import AlertUI
 +import PresentationDataUtils
  
- private enum AyuGramStreakEntry: ItemListNodeEntry {
+ private enum StarkgramStreakEntry: ItemListNodeEntry {
      case header(String)

@@ -1,1 +1,15 @@
-{"ayugram_desktop_reference":{"branch":"dev","commit":"b4ae06c3e4b9831027c863e5dbb0a70fe8b66404","repository":"https://github.com/AyuGram/AyuGramDesktop.git"},"telegram_ios":{"app_store_version_seen":"13.5.1","app_version":"13.5","commit":"4334a025cfdfcbf10ed5d98d5f07914797e7c19f","repository":"https://github.com/TelegramMessenger/Telegram-iOS.git","tag":"release-13.5","xcode":"27.1"}}
+{
+  "telegram_ios": {
+    "app_store_version_seen": "13.5.1",
+    "app_version": "13.5",
+    "commit": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+    "repository": "https://github.com/TelegramMessenger/Telegram-iOS.git",
+    "tag": "release-13.5",
+    "xcode": "27.1"
+  },
+  "feature_reference": {
+    "branch": "dev",
+    "commit": "b4ae06c3e4b9831027c863e5dbb0a70fe8b66404",
+    "repository": "https://github.com/AyuGram/AyuGramDesktop.git"
+  }
+}

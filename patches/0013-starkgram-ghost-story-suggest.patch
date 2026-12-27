@@ -1,0 +1,69 @@
+From 85382351e34f69bc5798dce7e7d4f50c90bcf954 Mon Sep 17 00:00:00 2001
+From: Starkgram iOS <starkgram@localhost>
+Date: Sat, 26 Dec 2026 19:53:54 +0000
+Subject: [PATCH] Starkgram suggest Ghost Mode before viewing stories
+
+---
+ .../Sources/Starkgram/StarkgramSettings.swift     |  3 +++
+ .../Sources/ChatListV2ScreenStories.swift     | 24 +++++++++++++++++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index ecd43892..cc073224 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -227,6 +227,9 @@ public enum StarkgramSettings {
+         return bool(accountId: accountPeerId.toInt64(), setting: setting)
+     }
+ 
++    /// Transient bypass so "open without Ghost" does not re-suggest.
++    public static var storyGhostSuggestionBypass = false
++
+     // MARK: - Ghost Mode gates
+ 
+     private static func suppresses(accountPeerId: PeerId, sendSetting: StarkgramSetting) -> Bool {
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+index 4385e3d2..2f11d387 100644
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+@@ -21,6 +21,7 @@ import PremiumUI
+ import PeerInfoStoryGridScreen
+ import TelegramUIPreferences
+ import TelegramStringFormatting
++import AlertComponent
+ 
+ // Stories (reference 6.2), copied from `ChatListControllerImpl`: the strip's actions (CLC:3053-3396), the camera
+ // (`openStoryCamera` CLC:2845-2997, `displayContinueLiveStream`, `storyCameraTransitionOut`), opening stories
+@@ -923,6 +924,29 @@ extension ChatListV2Screen {
+     }
+ 
+     public func openStories(peerId: EnginePeer.Id, completion: @escaping (StoryContainerScreen) -> Void = { _ in }) {
++        // Starkgram: suggest Ghost Mode before viewing someone else's story.
++        if peerId != self.context.account.peerId,
++           !StarkgramSettings.storyGhostSuggestionBypass,
++           StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: .suggestGhostBeforeStory),
++           !StarkgramSettings.bool(accountPeerId: self.context.account.peerId, setting: .ghostModeEnabled) {
++            let accountId = self.context.account.peerId.toInt64()
++            self.present(textAlertController(context: self.context, title: "Ghost Mode (Starkgram)", text: "Vuoi attivare Ghost Mode prima di vedere questa storia? Così non verrà inviato il \"visto\".", actions: [
++                TextAlertAction(type: .defaultAction, title: "Attiva Ghost e apri", action: { [weak self] in
++                    StarkgramSettings.setBool(accountId: accountId, setting: .ghostModeEnabled, value: true)
++                    StarkgramSettings.setBool(accountId: accountId, setting: .sendReadStories, value: false)
++                    StarkgramSettings.storyGhostSuggestionBypass = true
++                    self?.openStories(peerId: peerId, completion: completion)
++                    StarkgramSettings.storyGhostSuggestionBypass = false
++                }),
++                TextAlertAction(type: .defaultAction, title: "Apri senza Ghost", action: { [weak self] in
++                    StarkgramSettings.storyGhostSuggestionBypass = true
++                    self?.openStories(peerId: peerId, completion: completion)
++                    StarkgramSettings.storyGhostSuggestionBypass = false
++                }),
++                TextAlertAction(type: .genericAction, title: "Annulla", action: {})
++            ]), in: .window(.root))
++            return
++        }
+         // Opened from the expanded strip, the strip keeps its order while the stories are viewed (CLC:4264-4268).
+         if self.componentView?.headerHost?.headerView?.storiesUnlocked == true {
+             self.shared.shouldFixStoryOrder = true
+-- 
+2.43.0
+

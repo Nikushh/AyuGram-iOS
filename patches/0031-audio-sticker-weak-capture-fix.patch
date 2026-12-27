@@ -1,0 +1,12 @@
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
+@@ -2750,7 +2750,7 @@
+                                             let mediaManager = context.sharedContext.mediaManager
+                                             let mediaPlayer = MediaPlayer(audioSessionManager: mediaManager.audioSession, postbox: context.account.postbox, userLocation: .peer(message.id.peerId), userContentType: .other, resourceReference: .standalone(resource: file.resource), streamable: .none, video: false, preferSoftwareDecoding: false, enableSound: true, fetchAutomatically: true, ambient: true)
+                                             mediaPlayer.togglePlayPause()
+-                                            mediaPlayer.actionAtEnd = .action({ [weak self] in
++                                            mediaPlayer.actionAtEnd = .action({ [weak self = self] in
+                                                 self?.mediaPlayer = nil
+                                             })
+                                             self.mediaPlayer = mediaPlayer

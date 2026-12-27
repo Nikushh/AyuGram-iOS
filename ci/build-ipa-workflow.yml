@@ -111,8 +111,18 @@ jobs:
           set -euo pipefail
           IPA="build-output/AyuGram-unsigned.ipa"
           ASSET="ayugram-build-${BUILD_NUMBER}-by-nikush.ipa"
+          # ci/build-ipa.sh already produces the asset + sha256, and Bazel
+          # outputs are read-only: copying over an existing read-only asset
+          # fails with Permission denied (run #18). Remove first, then copy
+          # fresh and keep everything user-writable.
+          ls -l build-output || true
+          chmod u+w build-output
+          rm -f "build-output/$ASSET" "build-output/$ASSET.sha256"
           cp "$IPA" "build-output/$ASSET"
+          chmod u+w "build-output/$ASSET"
           (cd build-output && shasum -a 256 "$ASSET" > "$ASSET.sha256")
+          chmod u+w "build-output/$ASSET.sha256"
+          ls -lh "build-output/$ASSET" "build-output/$ASSET.sha256"
           TAG="ayugram-build-${BUILD_NUMBER}-by-nikush"
           NOTES="$(mktemp)"
           cat > "$NOTES" <<'EOF'

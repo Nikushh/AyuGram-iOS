@@ -99,10 +99,23 @@ if [ -z "$IPA" ] || [ ! -f "$IPA" ]; then
   exit 1
 fi
 ASSET="ayugram-build-${BUILD_NUMBER}-by-nikush.ipa"
+# Bazel outputs are read-only (0444) and cp propagates that mode, so a
+# collected IPA cannot be overwritten later: run #18 compiled fine, then
+# the release step died on `cp: build-output/<asset>.ipa: Permission
+# denied` copying over the read-only asset this script had just created.
+# Remove any previous outputs first (rm needs only a writable directory),
+# then make the fresh copies user-writable for the artifact/release steps.
+chmod u+w "$ROOT/build-output"
+rm -f "$ROOT/build-output/AyuGram-unsigned.ipa" \
+      "$ROOT/build-output/$ASSET" \
+      "$ROOT/build-output/$ASSET.sha256"
 cp "$IPA" "$ROOT/build-output/AyuGram-unsigned.ipa"
 cp "$IPA" "$ROOT/build-output/$ASSET"
+chmod u+w "$ROOT/build-output/AyuGram-unsigned.ipa" \
+          "$ROOT/build-output/$ASSET"
 if [ ! -s "$ROOT/build-output/$ASSET" ]; then
   echo "::error::Collected IPA is empty: $ROOT/build-output/$ASSET" >&2
+  ls -l "$ROOT/build-output" >&2 || true
   exit 1
 fi
 if command -v shasum >/dev/null 2>&1; then
@@ -110,7 +123,10 @@ if command -v shasum >/dev/null 2>&1; then
 else
   (cd "$ROOT/build-output" && sha256sum "$ASSET" > "$ASSET.sha256")
 fi
+chmod u+w "$ROOT/build-output/$ASSET.sha256"
 echo "IPA: $ROOT/build-output/AyuGram-unsigned.ipa"
 echo "Release asset: $ROOT/build-output/$ASSET (+ $ASSET.sha256)"
-ls -lh "$ROOT/build-output/$ASSET" "$ROOT/build-output/$ASSET.sha256"
+ls -lh "$ROOT/build-output/AyuGram-unsigned.ipa" \
+       "$ROOT/build-output/$ASSET" \
+       "$ROOT/build-output/$ASSET.sha256"
 echo "Re-sign with bundle id: ${APP_BUNDLE_ID:-<set APP_BUNDLE_ID>}"

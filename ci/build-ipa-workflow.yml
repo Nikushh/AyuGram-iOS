@@ -58,8 +58,9 @@ jobs:
           sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
           xcodebuild -version
 
-      - name: Cache Bazel
-        uses: actions/cache@v4
+      - name: Restore Bazel cache
+        id: bazel-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/telegram-bazel-cache
           key: bazel-${{ hashFiles('upstream.json', 'patches/*.patch') }}
@@ -72,6 +73,15 @@ jobs:
           APP_BUNDLE_ID: ${{ vars.APP_BUNDLE_ID }}
           BUILD_NUMBER: ${{ inputs.build_number }}
         run: bash ci/build-ipa.sh
+
+      # Save even when the build failed: a failed run must not throw away
+      # the Bazel disk cache and force the next run to recompile from zero.
+      - name: Save Bazel cache
+        if: always() && steps.bazel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-${{ hashFiles('upstream.json', 'patches/*.patch') }}
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4

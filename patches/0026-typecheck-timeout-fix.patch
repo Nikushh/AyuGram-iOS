@@ -1,0 +1,93 @@
+diff --git a/submodules/AvatarNode/Sources/AvatarNode.swift b/submodules/AvatarNode/Sources/AvatarNode.swift
+index 444b9a76..0f4824da 100644
+--- a/submodules/AvatarNode/Sources/AvatarNode.swift
++++ b/submodules/AvatarNode/Sources/AvatarNode.swift
+@@ -268,7 +268,9 @@ public func drawAvatarNodeContent(bounds: CGRect, parameters: Any?, isRasterizin
+         
+         if AyuGramSettings.avatarCornerRadiusPercent >= 0, case .round = parameters.clipStyle {
+             context.beginPath()
+-            context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height), cornerRadius: floor(bounds.size.width * 0.5 * CGFloat(AyuGramSettings.avatarCornerRadiusPercent) / 100.0)).cgPath)
++            let ayuRadiusPercent: CGFloat = CGFloat(AyuGramSettings.avatarCornerRadiusPercent)
++            let ayuCornerRadius: CGFloat = floor(bounds.size.width * 0.5 * ayuRadiusPercent / 100.0)
++            context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height), cornerRadius: ayuCornerRadius).cgPath)
+             context.clip()
+         } else if case .round = parameters.clipStyle {
+             context.beginPath()
+@@ -277,7 +279,9 @@ public func drawAvatarNodeContent(bounds: CGRect, parameters: Any?, isRasterizin
+             context.clip()
+         } else if case .roundedRect = parameters.clipStyle {
+             context.beginPath()
+-            let radius = AyuGramSettings.avatarCornerRadiusPercent >= 0 ? floor(bounds.size.width * 0.5 * CGFloat(AyuGramSettings.avatarCornerRadiusPercent) / 100.0) : floor(bounds.size.width * 0.25)
++            let ayuRadiusPercent: CGFloat = CGFloat(AyuGramSettings.avatarCornerRadiusPercent)
++            let ayuPercentRadius: CGFloat = floor(bounds.size.width * 0.5 * ayuRadiusPercent / 100.0)
++            let radius: CGFloat = AyuGramSettings.avatarCornerRadiusPercent >= 0 ? ayuPercentRadius : floor(bounds.size.width * 0.25)
+             context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height), cornerRadius: radius).cgPath)
+             context.clip()
+         } else if case .bubble = parameters.clipStyle {
+@@ -985,14 +989,16 @@ public final class AvatarNode: ASDisplayNode {
+                 self.imageNode.clipsToBounds = true
+                 // AyuGram avatar corner radius percent overrides round/square.
+                 if AyuGramSettings.avatarCornerRadiusPercent >= 0 {
+-                    self.imageNode.cornerRadius = displayDimensions.height * 0.5 * CGFloat(AyuGramSettings.avatarCornerRadiusPercent) / 100.0
++                    let ayuRadiusPercent: CGFloat = CGFloat(AyuGramSettings.avatarCornerRadiusPercent)
++                    self.imageNode.cornerRadius = displayDimensions.height * 0.5 * ayuRadiusPercent / 100.0
+                 } else {
+                     self.imageNode.cornerRadius = displayDimensions.height * 0.5
+                 }
+             case .roundedRect:
+                 self.imageNode.clipsToBounds = true
+                 if AyuGramSettings.avatarCornerRadiusPercent >= 0 {
+-                    self.imageNode.cornerRadius = displayDimensions.height * 0.5 * CGFloat(AyuGramSettings.avatarCornerRadiusPercent) / 100.0
++                    let ayuRadiusPercent: CGFloat = CGFloat(AyuGramSettings.avatarCornerRadiusPercent)
++                    self.imageNode.cornerRadius = displayDimensions.height * 0.5 * ayuRadiusPercent / 100.0
+                 } else {
+                     self.imageNode.cornerRadius = displayDimensions.height * 0.25
+                 }
+diff --git a/submodules/ItemListUI/Sources/ItemListRevealMotion.swift b/submodules/ItemListUI/Sources/ItemListRevealMotion.swift
+index 107b3519..22998a70 100644
+--- a/submodules/ItemListUI/Sources/ItemListRevealMotion.swift
++++ b/submodules/ItemListUI/Sources/ItemListRevealMotion.swift
+@@ -59,8 +59,11 @@ struct ItemListRevealMotionParameters {
+ 
+     var confirmationDistance: Double {
+         // AyuGram accidental-swipe prevention: configurable commit threshold.
+-        let fraction = self.ayuThresholdFraction > 0 ? self.ayuThresholdFraction : 0.525
+-        let distance = self.isDestructive ? max(self.openDistance, self.width - 29, self.width * fraction) : min(self.width, max(self.openDistance + 20, self.width * fraction))
++        let fraction: Double = self.ayuThresholdFraction > 0 ? self.ayuThresholdFraction : 0.525
++        let thresholdDistance: Double = self.width * fraction
++        let destructiveDistance: Double = max(self.openDistance, self.width - 29.0, thresholdDistance)
++        let standardDistance: Double = min(self.width, max(self.openDistance + 20.0, thresholdDistance))
++        let distance: Double = self.isDestructive ? destructiveDistance : standardDistance
+         let scale = max(1, self.displayScale)
+         return (distance * scale).rounded() / scale
+     }
+diff --git a/submodules/ItemListUI/Sources/ItemListRevealOptionsNode.swift b/submodules/ItemListUI/Sources/ItemListRevealOptionsNode.swift
+index 58729281..cddf0b35 100644
+--- a/submodules/ItemListUI/Sources/ItemListRevealOptionsNode.swift
++++ b/submodules/ItemListUI/Sources/ItemListRevealOptionsNode.swift
+@@ -750,7 +750,10 @@ public final class ItemListRevealOptionsNode: ASDisplayNode {
+ 
+     func motionParameters(width: CGFloat, sideInset: CGFloat, displayScale: CGFloat) -> ItemListRevealMotionParameters {
+         let metrics = self.layoutMetrics(for: self.bounds.size)
+-        return ItemListRevealMotionParameters(width: Double(width), buttonWidth: Double(metrics.shapeSize.width), spacing: Double(spacing), edgeInset: Double(edgeInset), sideInset: Double(abs(sideInset)), count: self.options.count, isDestructive: (self.isLeft ? self.options.first : self.options.last)?.isDestructive ?? false, displayScale: Double(displayScale), ayuThresholdFraction: AyuGramSettings.globalBool(setting: .preventAccidentalSwipes) ? Double(AyuGramSettings.globalIntValue(key: "swipeThresholdPercent", defaultValue: 50)) / 100.0 : 0)
++        let ayuThresholdPercent: Double = Double(AyuGramSettings.globalIntValue(key: "swipeThresholdPercent", defaultValue: 50))
++        let ayuThresholdFraction: Double = AyuGramSettings.globalBool(setting: .preventAccidentalSwipes) ? ayuThresholdPercent / 100.0 : 0.0
++        let ayuIsDestructive: Bool = (self.isLeft ? self.options.first : self.options.last)?.isDestructive ?? false
++        return ItemListRevealMotionParameters(width: Double(width), buttonWidth: Double(metrics.shapeSize.width), spacing: Double(spacing), edgeInset: Double(edgeInset), sideInset: Double(abs(sideInset)), count: self.options.count, isDestructive: ayuIsDestructive, ayuThresholdFraction: ayuThresholdFraction, displayScale: Double(displayScale))
+     }
+ 
+     func render(motion: ItemListRevealMotion) {
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
+index 61793899..e351c483 100644
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramMessageShotController.swift
+@@ -106,7 +106,8 @@ public func ayuGramMessageShotImage(context: AccountContext, message: EngineMess
+     if let mediaImage, mediaImage.size.width > 0.0 {
+         mediaHeight = min(720.0, textWidth * mediaImage.size.height / mediaImage.size.width)
+     }
+-    let totalHeight = padding * 2.0 + authorHeight + 14.0 + (mediaHeight > 0.0 ? mediaHeight + 18.0 : 0.0) + bodyHeight + 18.0 + footerHeight
++    let mediaBlockHeight: CGFloat = mediaHeight > 0.0 ? mediaHeight + 18.0 : 0.0
++    let totalHeight: CGFloat = padding * 2.0 + authorHeight + 14.0 + mediaBlockHeight + bodyHeight + 18.0 + footerHeight
+ 
+     let themeMode = AyuGramSettings.messageShotTheme(accountPeerId: context.account.peerId)
+     let dark = themeMode == 2 || (themeMode == 0 && UITraitCollection.current.userInterfaceStyle == .dark)

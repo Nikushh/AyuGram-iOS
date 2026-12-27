@@ -1,7 +1,7 @@
-# AyuGram iOS build workflow — install as .github/workflows/build-ipa.yml
+# Starkgram iOS build workflow — install as .github/workflows/build-ipa.yml
 # (the GitHub integration cannot write .github/workflows, so this file is
 # kept here as the ready-to-install copy; keep it in sync when installing).
-name: AyuGram iOS
+name: Starkgram iOS
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ on:
           - check
           - build
       build_number:
-        description: "Build number (also used for the release tag ayugram-build-<build_number>-by-nikush)"
+        description: "Build number (also used for the release tag starkgram-build-<build_number>-by-nikush)"
         required: false
         default: "1"
 
@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ayugram-ios-${{ inputs.mode }}
+  group: starkgram-ios-${{ inputs.mode }}
   cancel-in-progress: false
 
 jobs:
@@ -49,7 +49,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Fetch pinned upstream and apply AyuGram patches
+      - name: Fetch pinned upstream and apply Starkgram patches
         run: bash scripts/fetch-upstream.sh
 
       - name: Select Xcode 27.1
@@ -94,11 +94,11 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: AyuGram-unsigned-${{ inputs.build_number }}
+          name: Starkgram-unsigned-${{ inputs.build_number }}
           path: |
-            build-output/AyuGram-unsigned.ipa
-            build-output/ayugram-build-${{ inputs.build_number }}-by-nikush.ipa
-            build-output/ayugram-build-${{ inputs.build_number }}-by-nikush.ipa.sha256
+            build-output/Starkgram-unsigned.ipa
+            build-output/starkgram-build-${{ inputs.build_number }}-by-nikush.ipa
+            build-output/starkgram-build-${{ inputs.build_number }}-by-nikush.ipa.sha256
           retention-days: 3
           if-no-files-found: error
           overwrite: true
@@ -109,8 +109,8 @@ jobs:
           BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           set -euo pipefail
-          IPA="build-output/AyuGram-unsigned.ipa"
-          ASSET="ayugram-build-${BUILD_NUMBER}-by-nikush.ipa"
+          IPA="build-output/Starkgram-unsigned.ipa"
+          ASSET="starkgram-build-${BUILD_NUMBER}-by-nikush.ipa"
           # ci/build-ipa.sh already produces the asset + sha256, and Bazel
           # outputs are read-only: copying over an existing read-only asset
           # fails with Permission denied (run #18). Remove first, then copy
@@ -123,11 +123,11 @@ jobs:
           (cd build-output && shasum -a 256 "$ASSET" > "$ASSET.sha256")
           chmod u+w "build-output/$ASSET.sha256"
           ls -lh "build-output/$ASSET" "build-output/$ASSET.sha256"
-          TAG="ayugram-build-${BUILD_NUMBER}-by-nikush"
+          TAG="starkgram-build-${BUILD_NUMBER}-by-nikush"
           NOTES="$(mktemp)"
           cat > "$NOTES" <<'EOF'
-          Unsigned AyuGram iOS IPA, built manually from the pinned Telegram
-          iOS 13.5 base plus the AyuGram patches in this repository.
+          Unsigned Starkgram iOS IPA, built manually from the pinned Telegram
+          iOS 13.5 base plus the Starkgram patches in this repository.
 
           Status: experimental. Features are integrated in code and must be
           verified on a real iPhone; see FEATURES.md for the honest
@@ -146,10 +146,10 @@ jobs:
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" --clobber
-            gh release edit "$TAG" --title "ayugram-build-${BUILD_NUMBER}-by-nikush" --notes-file "$NOTES"
+            gh release edit "$TAG" --title "starkgram-build-${BUILD_NUMBER}-by-nikush" --notes-file "$NOTES"
           else
             gh release create "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" \
               --target "$GITHUB_SHA" \
-              --title "ayugram-build-${BUILD_NUMBER}-by-nikush" \
+              --title "starkgram-build-${BUILD_NUMBER}-by-nikush" \
               --notes-file "$NOTES"
           fi

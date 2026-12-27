@@ -1,7 +1,7 @@
-# Funzioni AyuGram da portare su iOS
+# Funzioni Starkgram da portare su iOS
 
 Elenco completo rilevato da AyuGram Desktop (README, documentazione e
-impostazioni AyuGram). Stato: `[ ]` da fare, `[~]` integrata nel codice ma
+impostazioni AyuGram Desktop). Stato: `[ ]` da fare, `[~]` integrata nel codice ma
 non ancora provata su iPhone, `[x]` completata e provata su iPhone reale.
 Le funzioni legate al desktop sono adattate all'equivalente iOS indicato
 tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
@@ -18,18 +18,18 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Invio senza suono (mai / in Ghost Mode / sempre, patch 0008)
 - [~] Suggerisci Ghost Mode prima di vedere una storia (patch 0013; solo apertura da lista chat)
 - [~] Blocco (lock) delle singole opzioni Ghost (patch 0008)
-- [~] Toggle Ghost e toggle rapidi Ghost/Streamer nelle impostazioni AyuGram (patch 0008; scorciatoia fuori dalle impostazioni da fare)
+- [~] Toggle Ghost e toggle rapidi Ghost/Streamer nelle impostazioni Starkgram (patch 0008; scorciatoia fuori dalle impostazioni da fare)
 
 ## Cronologia messaggi e anti-recall
 - [~] Salva messaggi eliminati (patch 0002: conservati al replay, snapshot, marchio in chat; da provare su iPhone)
 - [~] Salva cronologia modifiche (patch 0002: versioni precedenti salvate, edit applicato e marchio; da provare)
 - [~] Salvataggio anche per i bot (toggle, patch 0002)
 - [~] Messaggi eliminati semi-trasparenti (patch 0002, toggle)
-- [~] Vista cronologia di un messaggio (menu contestuale → Cronologia AyuGram, patch 0002)
-- [~] Persistenza cronologia salvata (patch 0018): store su file in Application Support per account, scrittura atomica, migrazione dal vecchio UserDefaults; NESSUNA cancellazione automatica (rimossi tetti 2000 messaggi/20 versioni e cap 5000 record): eliminati conservati e versioni restano anche chiudendo l'app finché l'utente non li elimina manualmente (singolo messaggio dalla vista cronologia, o tutti da Impostazioni AyuGram, sempre con conferma); media dei salvati protetti dall'eviction automatica della cache; range delete min-available non cancella gli eliminati conservati. Limiti: lo storage cresce senza tetto; logout/rimozione account/cancellazione dati app rimuovono tutto; svuotare manualmente la cache Telegram o la chat può rimuovere file media/messaggio dalla chat (la cronologia testuale resta)
+- [~] Vista cronologia di un messaggio (menu contestuale → Cronologia Starkgram, patch 0002)
+- [~] Persistenza cronologia salvata (patch 0018): store su file in Application Support per account, scrittura atomica, migrazione dal vecchio UserDefaults; NESSUNA cancellazione automatica (rimossi tetti 2000 messaggi/20 versioni e cap 5000 record): eliminati conservati e versioni restano anche chiudendo l'app finché l'utente non li elimina manualmente (singolo messaggio dalla vista cronologia, o tutti da Impostazioni Starkgram, sempre con conferma); media dei salvati protetti dall'eviction automatica della cache; range delete min-available non cancella gli eliminati conservati. Limiti: lo storage cresce senza tetto; logout/rimozione account/cancellazione dati app rimuovono tutto; svuotare manualmente la cache Telegram o la chat può rimuovere file media/messaggio dalla chat (la cronologia testuale resta)
 - [~] Cronologia salvata per chat (patch 0035, da compilare/provare su
-      iPhone): AyuGram → Dati/cache → "Cronologia salvata per chat"
-      (ricercabile nel menu AyuGram). Elenco chat ordinato per tipo —
+      iPhone): Starkgram → Dati/cache → "Cronologia salvata per chat"
+      (ricercabile nel menu Starkgram). Elenco chat ordinato per tipo —
       private, bot, gruppi, supergruppi, canali, poi bloccati e propri
       solo se ci sono dati, tipo sconosciuto in fondo se il peer non è
       più in cache locale — con nome chat e conteggio messaggi salvati
@@ -61,21 +61,21 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 ## Premium locale e contenuti sponsorizzati
 - [~] Premium locale lato client (patch 0007; il server continua ad applicare i limiti veri: emoji Premium, upload grandi, trascrizione, download, status)
 - [~] Disattiva annunci sponsorizzati in chat/gallery (patch 0004), ricerca e feed News (patch 0007)
-- [~] Nascondi stati Premium altrui (patch 0010+0016: account proprio esentato dopo registrazione in impostazioni AyuGram, presentazionale)
+- [~] Nascondi stati Premium altrui (patch 0010+0016: account proprio esentato dopo registrazione in impostazioni Starkgram, presentazionale)
 - [~] Solo emoji/sticker aggiunti dall'utente (patch 0015: nasconde trending/featured e lista Premium completa nel pannello; ricerca remota da verificare)
 - [~] Sticker recenti fino a 100 in locale (patch 0008+0016: merge persistente server+extra locali; hash diverso dal server, sync può rifetchare)
 
 ## Traduttore
-- [~] Traduzione singolo messaggio e intera chat (toggle AyuGram sulle impostazioni traduzione Telegram/Apple, patch 0002)
+- [~] Traduzione singolo messaggio e intera chat (toggle Starkgram sulle impostazioni traduzione Telegram/Apple, patch 0002)
 - [~] Provider: Telegram e nativo Apple; Google/Yandex/Microsoft esclusi (servizi terzi nuovi)
 
 ## Streamer mode
 - [~] Nascondi dati sensibili: anteprima app recenti coperta e anteprime notifiche in-app off (patch 0004; push/lockscreen e schermata condivisa: LIMITE iOS senza relay, niente toggle finto)
-- [~] Toggle rapido streamer mode nelle impostazioni AyuGram (patch 0008)
+- [~] Toggle rapido streamer mode nelle impostazioni Starkgram (patch 0008)
 
 ## Aspetto e personalizzazione
 - [~] Font monospace (patch 0005) e font personalizzato da file .ttf/.otf importato in locale (patch 0014, solo testo messaggi; tutta l'interfaccia da fare)
-- [~] Icone app Premium sbloccate localmente (patch 0005) e icona AyuGram proprietaria come icona alternativa (patch 0014+0017: appiconset, .alticon e registrazione AlternateIcons.plist/iPad, nome AyuGram)
+- [~] Icone app Premium sbloccate localmente (patch 0005) e icona Starkgram proprietaria come icona alternativa (patch 0014+0017: appiconset, .alticon e registrazione AlternateIcons.plist/iPad, nome Starkgram)
 - [~] Rimozione coda bolle (patch 0005) e raggio bolle personalizzabile a preset 0-24pt (patch 0014; 0 ripristina default Telegram)
 - [~] Citazioni/risposte semplici (patch 0005)
 - [~] Avatar squadrati (patch 0005) e raggio angoli avatar a preset % (patch 0014; superfici PeerAvatar/ComponentFlow e cache da verificare)
@@ -95,7 +95,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Dettagli messaggio dal menu contestuale (patch 0006)
 - [~] Messaggi dell'utente dal menu contestuale via ricerca in chat per autore (patch 0012)
 - [~] Ripeti messaggio come nuova copia dal menu contestuale (patch 0006; esclusi secret/poll/action media, reply/quote e album non conservati)
-- [~] Nascondi singolo messaggio localmente, ripristino dalle impostazioni AyuGram (patch 0006; presentazionale)
+- [~] Nascondi singolo messaggio localmente, ripristino dalle impostazioni Starkgram (patch 0006; presentazionale)
 - [~] Message Shot: autore/data/testo (spoiler rivelati), reazioni/viste/inoltri, condividi/copia/salva (patch 0009); media vero solo da cache senza download e tema come app/chiaro/scuro (patch 0016)
 - [~] Conferma prima di inviare sticker, GIF, vocali e video rotondi (patch 0006; stato registratore dopo annullamento da provare su iPhone)
 - [~] Filtro Zalgo (patch 0006; presentazionale)
@@ -110,8 +110,8 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Mostra/nascondi pulsanti composer: allegati, comandi, emoji, microfono,
       auto-eliminazione, regalo, editor AI (patch 0010)
 - [~] Popup allegati ed emoji disattivabili e pulsante menu comandi/webapp bot nascondibile (patch 0015; layout mic/allegati da provare)
-- [~] Menu principale configurabile in parte: nascondi schede Contatti/Chiamate/Notizie e pulsante compose (patch 0014, applicato a rebuild root/cambio account); riga AyuGram in root Impostazioni e nascondi righe Premium/Stars/Business, Supporto/FAQ/Consigli, Denaro (patch 0017); profilo/bot/gruppo/canale/salvati/notte da fare
-- [~] Voci menu contestuale configurabili: voci AyuGram singole e
+- [~] Menu principale configurabile in parte: nascondi schede Contatti/Chiamate/Notizie e pulsante compose (patch 0014, applicato a rebuild root/cambio account); riga Starkgram in root Impostazioni e nascondi righe Premium/Stars/Business, Supporto/FAQ/Consigli, Denaro (patch 0017); profilo/bot/gruppo/canale/salvati/notte da fare
+- [~] Voci menu contestuale configurabili: voci Starkgram singole e
       nascondi Rispondi/Copia/Traduci/Fissa/Inoltra/Segnala/Seleziona (patch 0009/0012)
 
 ## Notifiche e sistema
@@ -153,7 +153,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 7. Fatto in codice (patch 0014-0016, da compilare/provare): tab
    Contatti/Chiamate/Notizie e compose nascondibili, badge tab/righe/V2,
    cartella Tutte le chat V2, switch Material, font da file (messaggi),
-   icona AyuGram proprietaria, raggio bolle/avatar, larghezza iPad,
+   icona Starkgram proprietaria, raggio bolle/avatar, larghezza iPad,
    copertina adattiva/anteprime link, icone info, webview
    full/larga/Android/auto-open, popup allegati/emoji, pulsante bot
    nascosto, pulsante canale, scorciatoie admin, solo emoji/sticker
@@ -175,7 +175,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       manuale separata, patch 0018). Chat segrete sempre escluse.
       Limite: se il peer canale non è in cache locale, supergruppo/canale
       non sono distinguibili e vale OR dei due toggle.
-- [~] Menu AyuGram rifatto da 0 (patch 0019): categorie Ghost, Cronologia,
+- [~] Menu Starkgram rifatto da 0 (patch 0019): categorie Ghost, Cronologia,
       Forward/restrizioni, Aspetto, Chat/messaggi, Composer/menu, Media,
       Notifiche/sistema, Premium, Traduttore, Streamer, Extra, Dati/cache;
       ricerca funzione in cima (titolo/descrizione/keyword); tutte le
@@ -220,7 +220,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       autorevole (Telegram/BUILD), clipping tile gift a ogni update.
 
 - [~] Patch 0027 — barra formattazione + invio multiplo: toggle in
-      impostazioni AyuGram (Composer); barra sopra il composer con
+      impostazioni Starkgram (Composer); barra sopra il composer con
       grassetto, corsivo, sottolineato, barrato, spoiler, monospace,
       citazione e blocco codice applicati/rimossi su TUTTO il testo
       scritto (backend legacy e rich nativo, selezione ripristinata);
@@ -237,8 +237,8 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       ufficiale Telegram, 512x512, VP9 + Opus 64kbps, encoder libopus abilitato
       nella build FFmpeg); marker doppio (tag Matroska
       AYUGRAM_AUDIO=1 in-file + filename documento
-      ayugram-audio-sticker.webm); altri client vedono sticker
-      animato muto; AyuGram riproduce audio al tocco (toggle,
+      starkgram-audio-sticker.webm); altri client vedono sticker
+      animato muto; Starkgram riproduce audio al tocco (toggle,
       ambient/silenzioso rispettato) solo dopo prefiltro attributi
       rigido (mime webm, attributo sticker, niente custom
       emoji/audio, 512x512, durata ≤3,25s, filename marker) + probe
@@ -249,7 +249,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       server potrebbe rifiutare/normalizzare documenti sticker con
       traccia audio o non preservare filename/tag; durata al limite
       ufficiale 3s (validazione +0,25s solo arrotondamento container).
-- [~] Patch 0027 — album sticker audio: sezione AyuGram in
+- [~] Patch 0027 — album sticker audio: sezione Starkgram in
       impostazioni (Media) con crea/rinomina/elimina album,
       rinomina/elimina/sposta sticker; alla creazione si sceglie
       album destinazione esistente o nuovo (mai un album per
@@ -259,14 +259,28 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       richiede riferimento cloud salvato alla creazione.
 - [~] Patch 0027 — badge profilo: badge proprio locale (toggle);
       altri utenti solo con segnali certi locali — sticker audio
-      AyuGram ricevuto (non inoltrato, prefiltro rigido) registra
+      Starkgram ricevuto (non inoltrato, prefiltro rigido) registra
       segnale; badge attivo solo se segnale recente (15 minuti),
-      altrimenti testo onesto "nessun segnale AyuGram recente" per
+      altrimenti testo onesto "nessun segnale Starkgram recente" per
       utenti noti, niente per sconosciuti; marker bio opt-in
-      AyuGram🎧 aggiunto manualmente dall'utente, mai edit bio
+      Starkgram🎧 aggiunto manualmente dall'utente, mai edit bio
       automatico, niente heartbeat/telemetria/server. Telegram non
       espone quale client usa un utente: nessun segnale live
-      affidabile "sta usando AyuGram ora" senza server/relay.
+      affidabile "sta usando Starkgram ora" senza server/relay.
 - [~] Patch 0027 — tutte le nuove stringhe localizzate it/en/ru,
       lingua = lingua scelta su Telegram, fallback inglese, ricerca
       menu nella lingua attiva.
+- [~] Patch 0036 — rinomina Starkgram (nome visibile app/menu/badge/
+      widget/icona, localizzazioni it/en/ru, release
+      starkgram-build-<n>-by-nikush; identificatori interni, chiavi
+      impostazioni, storage e bundle ID invariati per non perdere
+      dati/installazione sopra; sticker audio nuovi con marker
+      Starkgram, vecchi marker AyuGram ancora accettati in
+      riproduzione/badge; marker bio Starkgram🎧, vecchio
+      AyuGram🎧 ancora riconosciuto) + bottone "Controlla
+      aggiornamenti" nelle impostazioni Starkgram (ricercabile,
+      it/en/ru): solo al tocco interroga le Release pubbliche GitHub
+      del repo (niente token/telemetria/polling), confronta build
+      installata con ultima release starkgram/ayugram-build-<n>,
+      stati aggiornato/nuova versione con apertura pagina
+      release/errore/nessuna release; niente auto-install iOS.

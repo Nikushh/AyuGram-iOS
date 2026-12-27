@@ -1,9 +1,9 @@
-# AyuGram iOS
+# Starkgram iOS
 
 An unofficial iOS port of the AyuGram Desktop feature set, rewritten in
 Swift on top of the official Telegram iOS client.
 
-> **Project status:** patches `0001`–`0022` are integrated in code, but the
+> **Project status:** patches `0001`–`0036` are integrated in code, but the
 > current tree has **not yet been compiled into an IPA or tested on a real
 > iPhone**. Features are therefore marked `[~]` in
 > [FEATURES.md](FEATURES.md), not complete. A feature only counts as done
@@ -27,7 +27,10 @@ Swift on top of the official Telegram iOS client.
   out-of-scope extras such as VLESS, spoofing and session backup).
 - **No third-party relay, telemetry or extra server is used by this
   project.** The app talks to Telegram only, plus the on-device services
-  explicitly described below.
+  explicitly described below and, only when the user taps
+  "Check for updates" in Starkgram settings, the public GitHub
+  Releases API of this repository (no token, no telemetry, no
+  background polling).
 
 ## Features
 
@@ -42,13 +45,13 @@ The complete, honest checklist with per-feature status and limits is in
 - Send offline after having been online, scheduled sending in Ghost Mode
   (12-second delay, as on Desktop), silent sending (never / in Ghost Mode
   / always), per-option locks, a Ghost suggestion before opening a story,
-  and quick Ghost/Streamer toggles in the AyuGram settings.
+  and quick Ghost/Streamer toggles in the Starkgram settings.
 
 ### Deleted and edited message history
 
 - Deleted messages are kept in chat with a customizable mark and optional
   translucency; edited messages keep their previous versions, viewable
-  from the message context menu (AyuGram History).
+  from the message context menu (Starkgram History).
 - Saving is selectable **per chat category**: private chats, bots,
   groups, supergroups, channels, blocked users, and your own messages /
   Saved Messages. Turning a category off means its deleted/edited
@@ -58,16 +61,16 @@ The complete, honest checklist with per-feature status and limits is in
 - Saved history persists across app restarts in a per-account file in
   Application Support. There is **no automatic deletion**: no caps, no
   TTL, no pruning. Entries stay until you delete them manually (single
-  message from the history view, or everything from AyuGram settings,
+  message from the history view, or everything from Starkgram settings,
   always with confirmation), remove the account, or clear the app data.
   Storage therefore grows until you clean it up.
-- **Saved history by chat** (AyuGram settings → Data & cache, searchable
-  in the AyuGram menu): chats with saved deleted/edited messages ordered
+- **Saved history by chat** (Starkgram settings → Data & cache, searchable
+  in the Starkgram menu): chats with saved deleted/edited messages ordered
   by type — private, bots, groups, supergroups, channels, then blocked
   and own (Saved Messages) when present — with per-chat deleted/edited
   counts. Opening a chat lists its saved messages; delete a single
   message or the chat's whole saved history, always with confirmation
-  and counts. Manual deletion also removes the AyuGram marker from
+  and counts. Manual deletion also removes the Starkgram marker from
   messages still in the local database. Not yet compiled/device-tested
   for this increment.
 - Regex message filters (chat, chat-list previews, global search
@@ -90,7 +93,7 @@ The complete, honest checklist with per-feature status and limits is in
   simple quotes, chat wallpapers off, similar channels and story rings
   hidden, monospace message font, custom `.ttf`/`.otf` message font from
   a local file, Material-style switches, Premium app icons unlocked
-  locally, a proprietary AyuGram alternate app icon, adaptive cover
+  locally, a proprietary Starkgram alternate app icon, adaptive cover
   color from cache, larger link-preview thumbnails, iPad chat-width
   presets.
 - Peer IDs in profiles, seconds in message timestamps, forward counts,
@@ -102,11 +105,11 @@ The complete, honest checklist with per-feature status and limits is in
 
 ### Menus, composer, media and system
 
-- The AyuGram settings menu is rebuilt from scratch into ordered
+- The Starkgram settings menu is rebuilt from scratch into ordered
   categories with **function search**, and follows the **language chosen
   in Telegram** (Italian, English and Russian are complete; other
   Telegram languages fall back to English for now).
-- Configurable context-menu entries (AyuGram and native), hideable
+- Configurable context-menu entries (Starkgram and native), hideable
   composer buttons, attachment/emoji popup toggles, hideable
   Contacts/Calls/News tabs and compose button, hideable Settings rows,
   channel bottom-button modes, admin-management shortcut, bot webview
@@ -125,7 +128,7 @@ The complete, honest checklist with per-feature status and limits is in
 
 ### Format toolbar, audio stickers and profile badge (patch 0027)
 
-- **Format toolbar** (toggle in AyuGram settings): a row above the
+- **Format toolbar** (toggle in Starkgram settings): a row above the
   composer with every Telegram text style — bold, italic, underline,
   strikethrough, spoiler, monospace, quote, code block — applied to
   the **whole written message**, plus repeat send: the same message
@@ -135,7 +138,7 @@ The complete, honest checklist with per-feature status and limits is in
 - **Animated stickers with audio**: created only in the in-app
   sticker editor when enabled (max 3 seconds, the official Telegram limit, 512x512, VP9 + Opus).
   An in-file marker plus the document filename identify them; other
-  clients see a normal muted animated sticker, AyuGram plays the
+  clients see a normal muted animated sticker, Starkgram plays the
   audio on tap after strict validation. Normal videos, GIFs and
   other people's stickers are never treated as audio stickers.
   Audio stickers can be organised in local **albums** (create,
@@ -145,12 +148,12 @@ The complete, honest checklist with per-feature status and limits is in
   device; duration already matches the official 3-second limit.
 - **Profile badge**: your own badge is a local toggle. For other
   users Telegram does not reveal which app they are using and
-  AyuGram has no server or relay, so there is no live "using
-  AyuGram right now" signal: the active badge appears only with a
-  recent verified AyuGram signal (an audio sticker received in the
-  last 15 minutes), known AyuGram users without a recent signal get
+  Starkgram has no server or relay, so there is no live "using
+  Starkgram right now" signal: the active badge appears only with a
+  recent verified Starkgram signal (an audio sticker received in the
+  last 15 minutes), known Starkgram users without a recent signal get
   an honest "no recent signal" text, and an opt-in bio marker
-  (`AyuGram🎧`, added by the user themselves) can identify AyuGram
+  (`Starkgram🎧`, added by the user themselves) can identify Starkgram
   users. Unknown users show nothing.
 
 ### Local Premium
@@ -206,7 +209,7 @@ Updating to a new Telegram release means: bump the pinned commit,
 re-apply the patches, resolve conflicts, rebuild, and re-test on device
 before calling anything working.
 
-- `patches/0001-*.patch` — Ghost Mode, anti-recall base, AyuGram settings.
+- `patches/0001-*.patch` — Ghost Mode, anti-recall base, Starkgram settings.
 - `patches/0002-*.patch` — full deleted/edited history, marks, history view.
 - `patches/0003-*.patch` — regex filters, shadow ban, AyuForward, copy/save.
 - `patches/0004-*.patch` — sponsored/stories/streamer toggles, Ghost read contents.
@@ -220,7 +223,7 @@ before calling anything working.
 - `patches/0018-*.patch` — saved-history persistence with manual-only
   deletion, download anti-stall latch.
 - `patches/0019-*.patch` — per-category history saving, redesigned
-  searchable AyuGram menu, Telegram-language localization.
+  searchable Starkgram menu, Telegram-language localization.
 - `patches/0020-*.patch` — New Year mode/countdown, streaks/widgets,
   on-device transcription, swipe threshold.
 - `patches/0021-*.patch` — QR sign-in, flag country choice, profile/gift fixes.
@@ -230,7 +233,7 @@ before calling anything working.
   (per-type chat list, single-message and per-chat manual deletion).
 - `ci/check.sh` — cheap checks: patches apply to the pinned upstream,
   secret scan, relay/telemetry endpoint scan.
-- `ci/build-ipa.sh` and the `AyuGram iOS` workflow — unsigned IPA build
+- `ci/build-ipa.sh` and the `Starkgram iOS` workflow — unsigned IPA build
   on a macOS `xcode-27` runner (Xcode 27.1), **manual dispatch only**
   (`workflow_dispatch`; pushing code never starts a build).
 
@@ -252,7 +255,7 @@ to the repository settings, and their values cannot be read back after
 being saved, not even by the owner. Forks must configure their own
 secrets; a fork's workflow runs never receive this repository's secrets.
 
-Then run the `AyuGram iOS` workflow manually from the Actions tab:
+Then run the `Starkgram iOS` workflow manually from the Actions tab:
 `check` runs the cheap Linux checks, `build` produces the unsigned IPA
 on macOS. Builds are manual on purpose — batch changes instead of
 burning CI minutes/credits on every push.
@@ -264,8 +267,8 @@ Sideloadly, ESign, …) before installing.
 ### IPA releases and embedded credentials — read this
 
 When a manual `build` run succeeds, the workflow also publishes the IPA
-as a GitHub Release asset (`ayugram-build-<build_number>-by-nikush.ipa`,
-tag `ayugram-build-<build_number>-by-nikush`) with a SHA-256
+as a GitHub Release asset (`starkgram-build-<build_number>-by-nikush.ipa`,
+tag `starkgram-build-<build_number>-by-nikush`) with a SHA-256
 checksum file.
 
 **The IPA contains the builder's `api_id`/`api_hash` embedded in the
@@ -286,6 +289,20 @@ have to ship inside the binary. Consequences:
 To rotate credentials safely: create a new pair first, update the
 repository secrets, rebuild, and only then revoke the old pair —
 revoking first breaks every already-built IPA that embeds it.
+
+## Checking for updates
+
+Starkgram settings include a searchable **Check for updates** button
+(localized following Telegram's language: Italian/English/Russian).
+Tapping it queries this repository's public GitHub Releases, compares
+the latest `starkgram-build-<n>-by-nikush` release (legacy
+`ayugram-build-<n>-by-nikush` tags are also recognised) with the
+installed build number, and reports up-to-date / new version available
+(with a button opening the release page to download the IPA) / error /
+no releases yet. iOS cannot auto-install a sideloaded IPA, so the
+download is then re-signed and installed as usual. The bundle ID is
+intentionally unchanged by the Starkgram rename so installing over the
+previous build keeps app data.
 
 ## License and attribution
 

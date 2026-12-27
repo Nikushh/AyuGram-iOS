@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build an unsigned AyuGram iOS IPA on a Mac runner.
+# Build an unsigned Starkgram iOS IPA on a Mac runner.
 #
 # Required environment (GitHub Actions secrets, never committed):
 #   TELEGRAM_API_ID, TELEGRAM_API_HASH   own values from https://my.telegram.org
@@ -98,7 +98,7 @@ if [ -z "$IPA" ] || [ ! -f "$IPA" ]; then
   ls -la bazel-bin/Telegram 2>/dev/null >&2 || true
   exit 1
 fi
-ASSET="ayugram-build-${BUILD_NUMBER}-by-nikush.ipa"
+ASSET="starkgram-build-${BUILD_NUMBER}-by-nikush.ipa"
 # Bazel outputs are read-only (0444) and cp propagates that mode, so a
 # collected IPA cannot be overwritten later: run #18 compiled fine, then
 # the release step died on `cp: build-output/<asset>.ipa: Permission
@@ -106,12 +106,12 @@ ASSET="ayugram-build-${BUILD_NUMBER}-by-nikush.ipa"
 # Remove any previous outputs first (rm needs only a writable directory),
 # then make the fresh copies user-writable for the artifact/release steps.
 chmod u+w "$ROOT/build-output"
-rm -f "$ROOT/build-output/AyuGram-unsigned.ipa" \
+rm -f "$ROOT/build-output/Starkgram-unsigned.ipa" \
       "$ROOT/build-output/$ASSET" \
       "$ROOT/build-output/$ASSET.sha256"
-cp "$IPA" "$ROOT/build-output/AyuGram-unsigned.ipa"
+cp "$IPA" "$ROOT/build-output/Starkgram-unsigned.ipa"
 cp "$IPA" "$ROOT/build-output/$ASSET"
-chmod u+w "$ROOT/build-output/AyuGram-unsigned.ipa" \
+chmod u+w "$ROOT/build-output/Starkgram-unsigned.ipa" \
           "$ROOT/build-output/$ASSET"
 if [ ! -s "$ROOT/build-output/$ASSET" ]; then
   echo "::error::Collected IPA is empty: $ROOT/build-output/$ASSET" >&2
@@ -124,9 +124,9 @@ else
   (cd "$ROOT/build-output" && sha256sum "$ASSET" > "$ASSET.sha256")
 fi
 chmod u+w "$ROOT/build-output/$ASSET.sha256"
-echo "IPA: $ROOT/build-output/AyuGram-unsigned.ipa"
+echo "IPA: $ROOT/build-output/Starkgram-unsigned.ipa"
 echo "Release asset: $ROOT/build-output/$ASSET (+ $ASSET.sha256)"
-ls -lh "$ROOT/build-output/AyuGram-unsigned.ipa" \
+ls -lh "$ROOT/build-output/Starkgram-unsigned.ipa" \
        "$ROOT/build-output/$ASSET" \
        "$ROOT/build-output/$ASSET.sha256"
 echo "Re-sign with bundle id: ${APP_BUNDLE_ID:-<set APP_BUNDLE_ID>}"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetch the pinned official Telegram iOS source (see upstream.json) into
-# upstream/telegram-ios and apply the AyuGram patches on top.
+# upstream/telegram-ios and apply the Starkgram patches on top.
 # The full upstream tree (~40k files, ~850 MB) is not vendored in this repo:
 # it is fetched at the exact pinned commit, verified, and patched. This keeps
 # updates maintainable: bump upstream.json, re-apply patches, fix conflicts.
@@ -27,7 +27,7 @@ if [ "$ACTUAL" != "$COMMIT" ]; then
   exit 1
 fi
 
-# Apply AyuGram patches in order. Skip patches already applied.
+# Apply Starkgram patches in order. Skip patches already applied.
 for patch in "$ROOT"/patches/*.patch; do
   [ -e "$patch" ] || continue
   if git apply --reverse --check "$patch" >/dev/null 2>&1; then
@@ -38,4 +38,4 @@ for patch in "$ROOT"/patches/*.patch; do
   fi
 done
 
-echo "Upstream ready at $DEST ($COMMIT) with AyuGram patches applied."
+echo "Upstream ready at $DEST ($COMMIT) with Starkgram patches applied."

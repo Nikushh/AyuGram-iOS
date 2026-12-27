@@ -209,23 +209,23 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       restano: FLOOD_WAIT viene ritentato dal livello rete,
       PEER_FLOOD/SENDING_TOO_FAST possono far fallire copie già
       accodate.
-- [~] Patch 0027 — sticker animati con audio: creazione SOLO
-      nell'editor sticker in-app con toggle attivo (max 10s invece
-      di 3s, 512x512, VP9 + Opus 64kbps, encoder libopus abilitato
+- [~] Patch 0027+0028 — sticker animati con audio: creazione SOLO
+      nell'editor sticker in-app con toggle attivo (max 3s, limite
+      ufficiale Telegram, 512x512, VP9 + Opus 64kbps, encoder libopus abilitato
       nella build FFmpeg); marker doppio (tag Matroska
       AYUGRAM_AUDIO=1 in-file + filename documento
       ayugram-audio-sticker.webm); altri client vedono sticker
       animato muto; AyuGram riproduce audio al tocco (toggle,
       ambient/silenzioso rispettato) solo dopo prefiltro attributi
       rigido (mime webm, attributo sticker, niente custom
-      emoji/audio, 512x512, durata ≤10s, filename marker) + probe
-      file (1 stream VP9 512x512, 1 stream Opus, durata ≤10,5s, tag
+      emoji/audio, 512x512, durata ≤3,25s, filename marker) + probe
+      file (1 stream VP9 512x512, 1 stream Opus, durata ≤3,25s, tag
       esatto): video normali, GIF, custom emoji e sticker altrui
       non vengono mai trattati come sticker audio, fallback tocco =
       comportamento normale. Limite da verificare su device: il
       server potrebbe rifiutare/normalizzare documenti sticker con
-      audio e durata >3s o non preservare filename/tag; a 10s il
-      file è ~380KB, sopra il limite pack ufficiale 256KB.
+      traccia audio o non preservare filename/tag; durata al limite
+      ufficiale 3s (validazione +0,25s solo arrotondamento container).
 - [~] Patch 0027 — album sticker audio: sezione AyuGram in
       impostazioni (Media) con crea/rinomina/elimina album,
       rinomina/elimina/sposta sticker; alla creazione si sceglie

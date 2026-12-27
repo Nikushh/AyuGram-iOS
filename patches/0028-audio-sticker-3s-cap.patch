@@ -1,0 +1,104 @@
+--- a/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramAudioStickers.swift
+@@ -16,13 +16,17 @@
+ /// probe in MediaPlayer): a normal video, a GIF, a custom emoji or
+ /// somebody else's sticker can never be treated as an audio sticker,
+ /// because the sticker attribute, the exact 512x512 size, the
+-/// <= 10 second duration, the filename marker, the in-file tag and a
++/// <= 3 second duration, the filename marker, the in-file tag and a
+ /// real Opus track are all required.
+ public enum AyuGramAudioSticker {
+     public static let fileName = "ayugram-audio-sticker.webm"
+     public static let metadataKey = "AYUGRAM_AUDIO"
+     public static let metadataValue = "1"
+-    public static let maxDuration: Double = 10.0
++    /// Creation cap in seconds: exactly Telegram's official
++    /// 3 second animated-sticker limit, so the server does not
++    /// reject the sticker for duration. Validation allows only a
++    /// +0.25s tolerance for container rounding.
++    public static let maxDuration: Double = 3.0
+     /// Opt-in public marker a user can put in their bio so other
+     /// AyuGram users can recognise them. Only ever added by the user
+     /// themselves; AyuGram never edits the bio automatically.
+@@ -59,7 +63,7 @@
+         guard videoSize.width == 512 && videoSize.height == 512 else {
+             return false
+         }
+-        guard videoDuration > 0.0 && videoDuration <= maxDuration + 0.5 else {
++        guard videoDuration > 0.0 && videoDuration <= maxDuration + 0.25 else {
+             return false
+         }
+         return true
+--- a/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
++++ b/submodules/TelegramCore/Sources/AyuGram/AyuGramLocalization.swift
+@@ -242,14 +242,14 @@
+         "confirm.send": "Inviare?",
+         "confirm.cancel": "Annulla",
+         "formatToolbarEnabled": "Barra formattazione + invio multiplo (fino a 999)",
+-        "audioStickersEnabled": "Sticker animati con audio (creazione in app, max 10s)",
++        "audioStickersEnabled": "Sticker animati con audio (creazione in app, max 3s)",
+         "audioStickerTapPlay": "Riproduci audio sticker AyuGram al tocco",
+         "profileBadgeEnabled": "Badge AyuGram sul mio profilo",
+         "profileBadgeOthersEnabled": "Badge AyuGram sui profili degli altri",
+         "badgeBioMarkerEnabled": "Riconosci marker AyuGram in bio",
+         "action.audioAlbums": "Album sticker audio AyuGram",
+         "footer.composer": "La barra applica lo stile a tutto il messaggio scritto. Invio multiplo: stesso messaggio fino a 999 volte, con stop; Telegram può limitare gli invii troppo rapidi.",
+-        "footer.media": "Gli sticker audio si creano solo nell'editor sticker AyuGram (max 10s, 512x512): gli altri client li vedono muti. Video, GIF e sticker altrui non vengono mai trattati come sticker audio.",
++        "footer.media": "Gli sticker audio si creano solo nell'editor sticker AyuGram (max 3s, 512x512): gli altri client li vedono muti. Video, GIF e sticker altrui non vengono mai trattati come sticker audio.",
+         "footer.badge": "Telegram non dice quale app usa un utente e AyuGram non ha server: badge attivo solo con segnale AyuGram verificato recente (sticker audio ricevuto). Per farti riconoscere aggiungi AyuGram🎧 alla tua bio.",
+         "toolbar.repeatTitle": "Invio multiplo",
+         "toolbar.repeatConfirm": "Inviare lo stesso messaggio %d volte?",
+@@ -495,14 +495,14 @@
+         "confirm.send": "Send?",
+         "confirm.cancel": "Cancel",
+         "formatToolbarEnabled": "Format toolbar + repeat send (up to 999)",
+-        "audioStickersEnabled": "Animated stickers with audio (in-app creation, max 10s)",
++        "audioStickersEnabled": "Animated stickers with audio (in-app creation, max 3s)",
+         "audioStickerTapPlay": "Play AyuGram sticker audio on tap",
+         "profileBadgeEnabled": "AyuGram badge on my profile",
+         "profileBadgeOthersEnabled": "AyuGram badge on other profiles",
+         "badgeBioMarkerEnabled": "Recognise AyuGram bio marker",
+         "action.audioAlbums": "AyuGram audio sticker albums",
+         "footer.composer": "The toolbar applies a style to the whole written message. Repeat send: the same message up to 999 times, with stop; Telegram may limit sends that are too fast.",
+-        "footer.media": "Audio stickers are created only in the AyuGram sticker editor (max 10s, 512x512): other clients see them muted. Videos, GIFs and other people's stickers are never treated as audio stickers.",
++        "footer.media": "Audio stickers are created only in the AyuGram sticker editor (max 3s, 512x512): other clients see them muted. Videos, GIFs and other people's stickers are never treated as audio stickers.",
+         "footer.badge": "Telegram does not reveal which app a user is on and AyuGram has no server: the active badge needs a recent verified AyuGram signal (audio sticker received). To be recognised, add AyuGram🎧 to your bio.",
+         "toolbar.repeatTitle": "Repeat send",
+         "toolbar.repeatConfirm": "Send the same message %d times?",
+@@ -748,14 +748,14 @@
+         "confirm.send": "Отправить?",
+         "confirm.cancel": "Отмена",
+         "formatToolbarEnabled": "Панель форматирования + повторная отправка (до 999)",
+-        "audioStickersEnabled": "Анимированные стикеры со звуком (создание в приложении, макс. 10 с)",
++        "audioStickersEnabled": "Анимированные стикеры со звуком (создание в приложении, макс. 3 с)",
+         "audioStickerTapPlay": "Воспроизводить звук стикеров AyuGram по нажатию",
+         "profileBadgeEnabled": "Значок AyuGram в моём профиле",
+         "profileBadgeOthersEnabled": "Значок AyuGram в чужих профилях",
+         "badgeBioMarkerEnabled": "Распознавать маркер AyuGram в био",
+         "action.audioAlbums": "Альбомы аудио-стикеров AyuGram",
+         "footer.composer": "Панель применяет стиль ко всему написанному сообщению. Повторная отправка: то же сообщение до 999 раз, с остановкой; Telegram может ограничивать слишком частые отправки.",
+-        "footer.media": "Аудио-стикеры создаются только в редакторе стикеров AyuGram (макс. 10 с, 512x512): другие клиенты видят их без звука. Видео, GIF и чужие стикеры никогда не считаются аудио-стикерами.",
++        "footer.media": "Аудио-стикеры создаются только в редакторе стикеров AyuGram (макс. 3 с, 512x512): другие клиенты видят их без звука. Видео, GIF и чужие стикеры никогда не считаются аудио-стикерами.",
+         "footer.badge": "Telegram не сообщает, каким приложением пользуется человек, а у AyuGram нет сервера: активный значок требует недавнего проверенного сигнала AyuGram (полученный аудио-стикер). Чтобы вас узнавали, добавьте AyuGram🎧 в био.",
+         "toolbar.repeatTitle": "Повторная отправка",
+         "toolbar.repeatConfirm": "Отправить то же сообщение %d раз?",
+--- a/submodules/MediaPlayer/Sources/AyuGramAudioStickerProbe.swift
++++ b/submodules/MediaPlayer/Sources/AyuGramAudioStickerProbe.swift
+@@ -5,7 +5,7 @@
+ /// (patch 0027). The attribute prefilter in TelegramCore runs first;
+ /// this probe then requires, in the actual file: exactly one VP9
+ /// video stream at 512x512, exactly one Opus audio stream, a total
+-/// duration of at most ~10.5 seconds and the exact AyuGram metadata
++/// duration of at most ~3.25 seconds (3s official cap + minimal container rounding tolerance) and the exact AyuGram metadata
+ /// marker written by the in-app creation flow. Anything else (normal
+ /// videos, GIFs, other people's stickers, forged filenames) fails.
+ public func ayuGramIsValidAudioStickerFile(path: String) -> Bool {
+@@ -29,7 +29,7 @@
+     guard hasVideoVP9 && hasAudioOpus && hasMarker else {
+         return false
+     }
+-    guard duration > 0.0 && duration <= 10.5 else {
++    guard duration > 0.0 && duration <= 3.25 else {
+         return false
+     }
+     return true

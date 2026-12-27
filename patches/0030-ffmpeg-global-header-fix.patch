@@ -1,0 +1,12 @@
+diff --git a/submodules/FFMpegBinding/Sources/FFMpegVideoWriter.m b/submodules/FFMpegBinding/Sources/FFMpegVideoWriter.m
+--- a/submodules/FFMpegBinding/Sources/FFMpegVideoWriter.m
++++ b/submodules/FFMpegBinding/Sources/FFMpegVideoWriter.m
+@@ -150,7 +150,7 @@
+         _audioCodecContext->time_base = (AVRational){1, 48000};
+         av_channel_layout_default(&_audioCodecContext->ch_layout, 2);
+         if (_formatContext->oformat->flags & AVFMT_GLOBALHEADER) {
+-            _audioCodecContext->flags |= AV_CODEC_FLAG_GLOBALHEADER;
++            _audioCodecContext->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+         }
+         if (avcodec_open2(_audioCodecContext, audioCodec, NULL) < 0) {
+             avcodec_free_context(&_audioCodecContext);

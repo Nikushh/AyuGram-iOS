@@ -1,0 +1,48 @@
+diff --git a/Telegram/WidgetKitWidget/AyuGramWidgets.swift b/Telegram/WidgetKitWidget/AyuGramWidgets.swift
+--- a/Telegram/WidgetKitWidget/AyuGramWidgets.swift
++++ b/Telegram/WidgetKitWidget/AyuGramWidgets.swift
+@@ -51,13 +51,20 @@
+ struct AyuGramStreakView: View {
+     var entry: AyuGramStreakEntry
+     @Environment(\.widgetFamily) var family
++    private var isAccessoryRectangular: Bool {
++        // Lock Screen families exist only on iOS 16+; deployment target is 15.0.
++        if #available(iOSApplicationExtension 16.0, iOS 16.0, *) {
++            return family == .accessoryRectangular
++        }
++        return false
++    }
+     var body: some View {
+         VStack(alignment: .leading, spacing: 4) {
+             Text("🔥 AyuGram Streaks").font(.headline)
+             if entry.rows.isEmpty {
+                 Text("—").font(.subheadline)
+             } else {
+-                ForEach(Array(entry.rows.prefix(family == .accessoryRectangular ? 2 : 5).enumerated()), id: \.offset) { _, row in
++                ForEach(Array(entry.rows.prefix(isAccessoryRectangular ? 2 : 5).enumerated()), id: \.offset) { _, row in
+                     HStack {
+                         Text(row.name).lineLimit(1)
+                         Spacer()
+@@ -72,13 +79,21 @@
+ 
+ @available(iOSApplicationExtension 14.0, iOS 14.0, *)
+ struct AyuGramStreaksWidget: Widget {
++    private var supportedFamilies: [WidgetFamily] {
++        // Lock Screen accessory families are iOS 16+; on iOS 15 the widget
++        // is Home Screen only (deployment target is 15.0).
++        if #available(iOSApplicationExtension 16.0, iOS 16.0, *) {
++            return [.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline]
++        }
++        return [.systemSmall, .systemMedium]
++    }
+     var body: some WidgetConfiguration {
+         StaticConfiguration(kind: "AyuGramStreaksWidget", provider: AyuGramStreakProvider()) { entry in
+             AyuGramStreakView(entry: entry)
+         }
+         .configurationDisplayName("AyuGram Streaks")
+         .description("Who to message today to keep your streaks.")
+-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
++        .supportedFamilies(supportedFamilies)
+     }
+ }
+ 

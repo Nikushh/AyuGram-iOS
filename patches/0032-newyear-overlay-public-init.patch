@@ -1,0 +1,32 @@
+diff --git a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
+--- a/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
++++ b/submodules/ChatListUI/Sources/AyuGramNewYearOverlay.swift
+@@ -8,7 +8,7 @@ public final class AyuGramNewYearOverlayView: UIView {
+     private let auroraLayers: [CAGradientLayer] = (0..<3).map { _ in CAGradientLayer() }
+     private var snowLayer: CAEmitterLayer?
+ 
+-    override init(frame: CGRect) {
++    public override init(frame: CGRect) {
+         super.init(frame: frame)
+         self.isUserInteractionEnabled = false
+         self.backgroundColor = .clear
+@@ -39,7 +39,7 @@ public final class AyuGramNewYearOverlayView: UIView {
+         }
+     }
+ 
+-    required init?(coder: NSCoder) { return nil }
++    public required init?(coder: NSCoder) { return nil }
+ 
+     public override func layoutSubviews() {
+         super.layoutSubviews()
+diff --git a/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift b/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
+--- a/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
++++ b/submodules/SettingsUI/Sources/AyuGram/AyuGramStreaksController.swift
+@@ -7,6 +7,7 @@ import TelegramPresentationData
+ import ItemListUI
+ import AccountContext
+ import AlertUI
++import PresentationDataUtils
+ 
+ private enum AyuGramStreakEntry: ItemListNodeEntry {
+     case header(String)

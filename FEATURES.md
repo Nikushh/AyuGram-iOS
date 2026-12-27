@@ -195,3 +195,55 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       rimossi in 13.5: caricarli dava tab vuote), overlay New Year anche
       su lista chat V2, NSSupportsLiveActivities nel frammento plist
       autorevole (Telegram/BUILD), clipping tile gift a ogni update.
+
+- [~] Patch 0027 — barra formattazione + invio multiplo: toggle in
+      impostazioni AyuGram (Composer); barra sopra il composer con
+      grassetto, corsivo, sottolineato, barrato, spoiler, monospace,
+      citazione e blocco codice applicati/rimossi su TUTTO il testo
+      scritto (backend legacy e rich nativo, selezione ripristinata);
+      conteggio 1–999 con preset/stepper, conferma sopra 50, invio
+      sequenziale ogni 0,4s con pulsante stop e progresso; stop su
+      invio rifiutato (slowmode/flood/paid), forward mai ripetuti,
+      Ghost/silent applicati a ogni copia dal percorso normale,
+      conteggio resettato dopo l'invio. I limiti server Telegram
+      restano: FLOOD_WAIT viene ritentato dal livello rete,
+      PEER_FLOOD/SENDING_TOO_FAST possono far fallire copie già
+      accodate.
+- [~] Patch 0027 — sticker animati con audio: creazione SOLO
+      nell'editor sticker in-app con toggle attivo (max 10s invece
+      di 3s, 512x512, VP9 + Opus 64kbps, encoder libopus abilitato
+      nella build FFmpeg); marker doppio (tag Matroska
+      AYUGRAM_AUDIO=1 in-file + filename documento
+      ayugram-audio-sticker.webm); altri client vedono sticker
+      animato muto; AyuGram riproduce audio al tocco (toggle,
+      ambient/silenzioso rispettato) solo dopo prefiltro attributi
+      rigido (mime webm, attributo sticker, niente custom
+      emoji/audio, 512x512, durata ≤10s, filename marker) + probe
+      file (1 stream VP9 512x512, 1 stream Opus, durata ≤10,5s, tag
+      esatto): video normali, GIF, custom emoji e sticker altrui
+      non vengono mai trattati come sticker audio, fallback tocco =
+      comportamento normale. Limite da verificare su device: il
+      server potrebbe rifiutare/normalizzare documenti sticker con
+      audio e durata >3s o non preservare filename/tag; a 10s il
+      file è ~380KB, sopra il limite pack ufficiale 256KB.
+- [~] Patch 0027 — album sticker audio: sezione AyuGram in
+      impostazioni (Media) con crea/rinomina/elimina album,
+      rinomina/elimina/sposta sticker; alla creazione si sceglie
+      album destinazione esistente o nuovo (mai un album per
+      sticker); picker album dalla barra in chat per inviare;
+      storage locale per account (JSON + file deduplicati per hash
+      contenuto, mai duplicati tra album); reinvio dall'album
+      richiede riferimento cloud salvato alla creazione.
+- [~] Patch 0027 — badge profilo: badge proprio locale (toggle);
+      altri utenti solo con segnali certi locali — sticker audio
+      AyuGram ricevuto (non inoltrato, prefiltro rigido) registra
+      segnale; badge attivo solo se segnale recente (15 minuti),
+      altrimenti testo onesto "nessun segnale AyuGram recente" per
+      utenti noti, niente per sconosciuti; marker bio opt-in
+      AyuGram🎧 aggiunto manualmente dall'utente, mai edit bio
+      automatico, niente heartbeat/telemetria/server. Telegram non
+      espone quale client usa un utente: nessun segnale live
+      affidabile "sta usando AyuGram ora" senza server/relay.
+- [~] Patch 0027 — tutte le nuove stringhe localizzate it/en/ru,
+      lingua = lingua scelta su Telegram, fallback inglese, ricerca
+      menu nella lingua attiva.

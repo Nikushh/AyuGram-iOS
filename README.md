@@ -114,6 +114,37 @@ The complete, honest checklist with per-feature status and limits is in
   streamer mode (recent-apps preview cover and in-app notification
   previews off).
 
+### Format toolbar, audio stickers and profile badge (patch 0027)
+
+- **Format toolbar** (toggle in AyuGram settings): a row above the
+  composer with every Telegram text style — bold, italic, underline,
+  strikethrough, spoiler, monospace, quote, code block — applied to
+  the **whole written message**, plus repeat send: the same message
+  from 1 to 999 times, dispatched sequentially with a stop button
+  and a confirmation for high counts. Telegram rate limits still
+  apply; a refused send stops the sequence.
+- **Animated stickers with audio**: created only in the in-app
+  sticker editor when enabled (max 10 seconds, 512x512, VP9 + Opus).
+  An in-file marker plus the document filename identify them; other
+  clients see a normal muted animated sticker, AyuGram plays the
+  audio on tap after strict validation. Normal videos, GIFs and
+  other people's stickers are never treated as audio stickers.
+  Audio stickers can be organised in local **albums** (create,
+  rename, delete, move; destination album chosen at creation) and
+  resent from the album picker in chat. Whether Telegram's servers
+  accept sticker documents with an audio track and up to 10 seconds
+  must be verified on device; if they enforce the official 3-second
+  muted limit, that is a server limit no client can bypass.
+- **Profile badge**: your own badge is a local toggle. For other
+  users Telegram does not reveal which app they are using and
+  AyuGram has no server or relay, so there is no live "using
+  AyuGram right now" signal: the active badge appears only with a
+  recent verified AyuGram signal (an audio sticker received in the
+  last 15 minutes), known AyuGram users without a recent signal get
+  an honest "no recent signal" text, and an opt-in bio marker
+  (`AyuGram🎧`, added by the user themselves) can identify AyuGram
+  users. Unknown users show nothing.
+
 ### Local Premium
 
 Client-side Premium features are unlocked locally for your own account.

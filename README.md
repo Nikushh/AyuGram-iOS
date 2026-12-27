@@ -253,7 +253,8 @@ Sideloadly, ESign, …) before installing.
 ### IPA releases and embedded credentials — read this
 
 When a manual `build` run succeeds, the workflow also publishes the IPA
-as a GitHub Release asset (`ipa-build-<build_number>`) with a SHA-256
+as a GitHub Release asset (`ayugram-build-<build_number>-by-nikush.ipa`,
+tag `ayugram-build-<build_number>-by-nikush`) with a SHA-256
 checksum file.
 
 **The IPA contains the builder's `api_id`/`api_hash` embedded in the

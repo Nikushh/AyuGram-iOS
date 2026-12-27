@@ -25,6 +25,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${UPSTREAM_DIR:-$ROOT/upstream/telegram-ios}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
+case "$BUILD_NUMBER" in
+  ''|0|0[0-9]*|*[!0-9]*)
+    echo "::error::BUILD_NUMBER must be a positive integer without leading zeros, got: $BUILD_NUMBER" >&2
+    exit 1
+    ;;
+esac
+
 if [ -z "${TELEGRAM_API_ID:-}" ] || [ -z "${TELEGRAM_API_HASH:-}" ]; then
   echo "::error::TELEGRAM_API_ID / TELEGRAM_API_HASH secrets are required. Refusing to build with Telegram's public api_id." >&2
   exit 1
@@ -72,11 +79,38 @@ python3 -u build-system/Make/Make.py \
   --buildNumber="$BUILD_NUMBER"
 
 mkdir -p "$ROOT/build-output"
-IPA="$(find bazel-out -path '*bin/Telegram/Telegram.ipa' | head -1)"
-if [ -z "$IPA" ]; then
-  echo "::error::Telegram.ipa not found after build" >&2
+# Bazel reports the artifact as bazel-bin/Telegram/Telegram.ipa, where
+# bazel-bin and bazel-out are symlinks into the output base. A plain
+# `find bazel-out ...` does not descend into a symlinked starting point
+# (run #17 compiled all 14,892 actions, then failed to collect the IPA),
+# so check the reported path first and follow symlinks in the fallback.
+IPA=""
+if [ -f "bazel-bin/Telegram/Telegram.ipa" ]; then
+  IPA="bazel-bin/Telegram/Telegram.ipa"
+else
+  # Fallback stays inside bazel-bin (the current configuration only):
+  # searching all of bazel-out could collect a stale IPA built for a
+  # different configuration and publish it silently.
+  IPA="$(find -L bazel-bin -type f -path '*/Telegram/Telegram.ipa' 2>/dev/null | head -1 || true)"
+fi
+if [ -z "$IPA" ] || [ ! -f "$IPA" ]; then
+  echo "::error::Telegram.ipa not found after build (looked in bazel-bin/Telegram and under bazel-bin following symlinks)" >&2
+  ls -la bazel-bin/Telegram 2>/dev/null >&2 || true
   exit 1
 fi
+ASSET="ayugram-build-${BUILD_NUMBER}-by-nikush.ipa"
 cp "$IPA" "$ROOT/build-output/AyuGram-unsigned.ipa"
+cp "$IPA" "$ROOT/build-output/$ASSET"
+if [ ! -s "$ROOT/build-output/$ASSET" ]; then
+  echo "::error::Collected IPA is empty: $ROOT/build-output/$ASSET" >&2
+  exit 1
+fi
+if command -v shasum >/dev/null 2>&1; then
+  (cd "$ROOT/build-output" && shasum -a 256 "$ASSET" > "$ASSET.sha256")
+else
+  (cd "$ROOT/build-output" && sha256sum "$ASSET" > "$ASSET.sha256")
+fi
 echo "IPA: $ROOT/build-output/AyuGram-unsigned.ipa"
+echo "Release asset: $ROOT/build-output/$ASSET (+ $ASSET.sha256)"
+ls -lh "$ROOT/build-output/$ASSET" "$ROOT/build-output/$ASSET.sha256"
 echo "Re-sign with bundle id: ${APP_BUNDLE_ID:-<set APP_BUNDLE_ID>}"

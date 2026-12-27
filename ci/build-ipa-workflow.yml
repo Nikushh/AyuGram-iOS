@@ -33,6 +33,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Patch and secret checks
         run: bash ci/check.sh
 
@@ -44,6 +46,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Fetch pinned upstream and apply AyuGram patches
         run: bash scripts/fetch-upstream.sh
@@ -76,20 +80,28 @@ jobs:
 
       # Save even when the build failed: a failed run must not throw away
       # the Bazel disk cache and force the next run to recompile from zero.
+      # A cache-save failure must not block publishing a built IPA.
       - name: Save Bazel cache
         if: always() && steps.bazel-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: ~/telegram-bazel-cache
           key: bazel-${{ hashFiles('upstream.json', 'patches/*.patch') }}
 
+      # Backup only: never block the Release publish below.
       - name: Upload IPA artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: AyuGram-unsigned-${{ inputs.build_number }}
-          path: build-output/AyuGram-unsigned.ipa
+          path: |
+            build-output/AyuGram-unsigned.ipa
+            build-output/ayugram-build-${{ inputs.build_number }}-by-nikush.ipa
+            build-output/ayugram-build-${{ inputs.build_number }}-by-nikush.ipa.sha256
           retention-days: 3
           if-no-files-found: error
+          overwrite: true
 
       - name: Publish IPA to GitHub Releases
         env:
@@ -127,6 +139,7 @@ jobs:
             gh release edit "$TAG" --title "ayugram-build-${BUILD_NUMBER}-by-nikush" --notes-file "$NOTES"
           else
             gh release create "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" \
+              --target "$GITHUB_SHA" \
               --title "ayugram-build-${BUILD_NUMBER}-by-nikush" \
               --notes-file "$NOTES"
           fi

@@ -1,0 +1,14 @@
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileHeaderLayout.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileHeaderLayout.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileHeaderLayout.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileHeaderLayout.swift
+@@ -261,9 +261,9 @@
+         buttonFrames: buttonFrames,
+         buttonLabelCenterY: buttonLabelCenterY,
+         buttonColumnWidth: buttonColumnWidth,
+         statusBadgeFrame: statusBadgeFrame,
+         balancePillFrame: balancePillFrame,
+-        starkgramIdPillFrame: starkgramIdFrame,
++        starkgramIdPillFrame: starkgramIdPillFrame,
+         musicIslandFrame: musicIslandFrame,
+         leadingCardFrames: leadingCardFrames,
+         cardFrame: cardFrame,

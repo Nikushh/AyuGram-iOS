@@ -1,16 +1,30 @@
 diff --git a/submodules/GalleryUI/Sources/StarkgramBurn.swift b/submodules/GalleryUI/Sources/StarkgramBurn.swift
-index 186e7682..b512f6c4 100644
+index 186e7682..b4a2028e 100644
 --- a/submodules/GalleryUI/Sources/StarkgramBurn.swift
 +++ b/submodules/GalleryUI/Sources/StarkgramBurn.swift
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,6 @@
  import Foundation
  import Display
- import Postbox
+-import Postbox
 +import SwiftSignalKit
  import TelegramCore
  import AccountContext
  import TelegramPresentationData
-@@ -27,7 +28,8 @@ func starkgramBurnConfirmation(context: AccountContext, messageId: MessageId, pr
+@@ -10,7 +10,7 @@ import PresentationDataUtils
+ /// reusable under the Sblocchi unlock, or was already viewed with it
+ /// (its view timer has been stripped locally). Secret chats and paid
+ /// media are excluded by `starkgramHasBurnablePhotoOrVideo`.
+-func starkgramCanBurn(context: AccountContext, message: Message) -> Bool {
++func starkgramCanBurn(context: AccountContext, message: EngineRawMessage) -> Bool {
+     return message.starkgramHasBurnablePhotoOrVideo
+         && (message.starkgramIsReusableTimedMedia
+             || StarkgramSettings.isReusableTimedMediaViewed(accountPeerId: context.account.peerId, messageId: message.id))
+@@ -23,11 +23,12 @@ func starkgramBurnTitle(presentationData: PresentationData) -> String {
+ /// Confirmation is explicit that Burn is local-only: it never deletes
+ /// from the server or for the other person, and Photos/Files copies
+ /// the user already saved remain.
+-func starkgramBurnConfirmation(context: AccountContext, messageId: MessageId, presentationData: PresentationData, onBurned: @escaping () -> Void) -> ViewController {
++func starkgramBurnConfirmation(context: AccountContext, messageId: EngineMessage.Id, presentationData: PresentationData, onBurned: @escaping () -> Void) -> ViewController {
      let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
      return textAlertController(context: context, title: strings.t("burn.confirmTitle"), text: strings.t("burn.confirmText"), actions: [
          TextAlertAction(type: .destructiveAction, title: strings.t("burn.confirmAction"), action: {

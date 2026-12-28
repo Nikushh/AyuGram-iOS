@@ -334,3 +334,74 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       varianti foto/predefinito/mono/silver/carbon/sand/pixel/sky/contour/
       rose, solo notch/Dynamic Island, non blocca i tocchi). Stringhe
       it/en/ru. Da compilare e provare su iPhone.
+
+- [~] Patch 0042 — foto profilo animate senza Premium + cartelle
+      illimitate locali + barra formattazione rifatta + chiusura
+      pannello 🎧: toggle in Media → Foto profilo (default ON) e
+      Sblocchi → Cartelle chat (default ON), stringhe it/en/ru,
+      accenti rosso/oro del menu. Avatar animati (video/emoji markup)
+      di utenti non Premium visibili/in riproduzione in lista chat,
+      intestazione chat e avatar autore in chat, senza sblocco
+      Premium locale; guardie: Risparmio energetico iOS, Riduci
+      movimento, riduzione rete Starkgram e impostazioni energia
+      Telegram (loop emoji/autoplay video) tengono la foto statica
+      senza scaricare; con toggle ON le guardie valgono anche per
+      peer Premium, con OFF comportamento nativo. Limiti: avatar
+      proprio escluso in lista chat (come nativo), riproduzione
+      nativa con tetto loop esistente, serve che il server consegni
+      video/markup del peer. Cartelle: limiti UI (numero cartelle e
+      chat per cartella) alzati localmente; il sync usa i tetti veri
+      del server e tiene solo locali (mai inviate, mai cancellate al
+      sync, escluse da base server e chiamata ordine) le cartelle
+      oltre tetto, con ID fuori range server o con troppe chat;
+      promozione automatica quando si libera uno slot (ID normale);
+      ID locali ≥100000 oltre 20 cartelle, quindi conteggio senza
+      tetto pratico; protezione attiva anche con toggle OFF (niente
+      perdita dati, tab oltre limite disabilitate come nativo);
+      link condivisione/cartelle condivise oltre limite restano
+      lato server. Barra formattazione rifatta da zero rosso/oro:
+      B I U S spoiler codice citazione monospace in quest'ordine,
+      chip con stato attivo (citazione/codice esclusivi), applica/
+      rimuove su tutto il testo su entrambi i backend, chip non si
+      attiva a testo vuoto, ripeti ×1–999 con conferma >50 e stop,
+      🎧 e ✕ fissi a destra; ✕ nasconde la barra per quel pannello
+      chat (riapri rientrando in chat o da impostazioni). Pannello
+      album 🎧: header rosso/oro con ‹ indietro (solo dentro album),
+      titolo e ✕ sempre visibile, swipe giù su header chiude, swipe
+      dal bordo sinistro torna indietro, stato resettato a ogni
+      chiusura, doppio tocco non impila picker, invio sticker
+      chiude. Crea sticker audio evidente in Media (sopra Album),
+      in cima alla lista album e dentro ogni album, e come prima
+      riga rossa/oro nel picker chat: importa video da Foto,
+      registra video max 3s, importa audio con scelta inizio/
+      anteprima max 3s, registra audio max 3s con anteprima/
+      ri-registrazione; audio combinato localmente con visual
+      rosso/oro 512x512, poi editor sticker esistente per ritaglio,
+      anteprima, salvataggio in album scelto e invio (da chat invia
+      in quella chat); file temporanei validati e rimossi, toggle
+      creazione acceso dal flusso. Toggle Starkgram rosso/oro
+      (traccia rossa, bordo/positivo oro, thumb crema) su tutte le
+      schermate Starkgram, colori switch riapplicati a ogni layout
+      incluso UISwitch nativo; etichette toggle/disclosure/album/
+      picker/creator vanno a capo senza troncamento. Guardie crash:
+      dimensioni pari/non-zero, base address e piani frame FFmpeg,
+      parametri PCM audio, cast argomenti album sicuro, file
+      video/audio validati prima dell'editor. Limiti: audio importato
+      usa un segmento continuo max 3s scelto con cursore; visual
+      generato fisso per soli audio; permessi camera/microfono/Foto
+      di sistema. Audit impostazioni: funzioni complesse aprono
+      pagine dedicate ordinate (anteprima/valore attuale, righe,
+      slider/opzioni con ✓, reset predefiniti in fondo) per
+      traduttore, streak, autodistruzione, gesti/soglia swipe,
+      dimensioni bolle/avatar/larghezza chat + pulsante canale +
+      tema Message Shot, filtri regex, Ghost/Streamer, sticker
+      audio, preset/lingua/dati; toggle semplici restano inline,
+      niente editing complesso inline nelle categorie e niente
+      righe valore che ciclano al tocco (raggio bolle/avatar/
+      larghezza iPad/canale/Message Shot/swipe/colore bordo ora
+      slider o opzioni). Pagine eliminati/modificati/menu/font/
+      vetro/sfondi/notch con reset; import font in cima alla pagina
+      font, prima di preset/file. Etichette disclosure con valore
+      sotto il titolo a capo (niente sovrapposizione/troncamento),
+      slider/preview con etichette a capo e tracce rosso/oro.
+      Da compilare e provare su iPhone.

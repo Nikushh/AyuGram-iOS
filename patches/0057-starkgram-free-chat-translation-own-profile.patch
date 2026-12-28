@@ -741,7 +741,7 @@ diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Pro
 diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
 --- a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
 +++ b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
-@@ -917,15 +917,19 @@
+@@ -917,18 +917,22 @@
          }
          // Fetch the real mute state first so the row reads Silenzia or
          // Riattiva correctly, like Leadgram, instead of a combined label.
@@ -765,9 +765,14 @@ diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAc
  
 -    private func presentStarkgramMenuDropdown(peerId: PeerId, isMuted: Bool, strings: StarkgramStrings, visible: (String) -> Bool) {
 +    private func presentStarkgramMenuDropdown(peerId: PeerId, isMuted: Bool, isTranslationOn: Bool, strings: StarkgramStrings, visible: (String) -> Bool) {
-@@ -965,11 +970,15 @@
+         let context = self.context
+         let accountPeerId = context.account.peerId
+         let accountId = accountPeerId.toInt64()
+@@ -967,13 +971,17 @@
          add("profile.gift", icon: "gift") { [weak self] in
-             self?.interfaceInteraction?.sendGift(peerId)
+             guard let self else { return }
+             let controller = context.sharedContext.makeGiftOptionsController(context: context, peerId: peerId, premiumOptions: [], hasBirthday: false, completion: nil)
+             self.present(controller, in: .window(.root))
          }
 -        add("stark.autoTranslate", icon: "globe") { [weak self] in
 +        // Starkgram (patch 0057): free whole-chat translation, always

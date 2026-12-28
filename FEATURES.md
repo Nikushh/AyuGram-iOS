@@ -134,6 +134,18 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Menu principale configurabile in parte: nascondi schede Contatti/Chiamate/Notizie e pulsante compose (patch 0014, applicato a rebuild root/cambio account); riga Starkgram in root Impostazioni e nascondi righe Premium/Stars/Business, Supporto/FAQ/Consigli, Denaro (patch 0017); profilo/bot/gruppo/canale/salvati/notte da fare
 - [~] Voci menu contestuale configurabili: voci Starkgram singole e
       nascondi Rispondi/Copia/Traduci/Fissa/Inoltra/Segnala/Seleziona (patch 0009/0012)
+- [~] Menu messaggio Starkgram unico (patch 0058, da compilare/provare):
+      nel long-press niente più voci "(Starkgram)" sparse; sotto
+      Seleziona una sola voce "Starkgram" (icona paper-plane rossa in
+      anello oro) apre il sottomenu vetro con Indietro e tutte le
+      funzioni Starkgram attivate/applicabili a quel messaggio —
+      cronologia salvata, nascondi autore, dettagli, nascondi, ripeti,
+      messaggi utente, riga reazioni/viste/inoltri, Message Shot,
+      Distruggi e segna vista (media a tempo già visto), aggiungi
+      filtro, Traduci intera chat, Copia ID messaggio, StarkForward da
+      chat con restrizioni — etichette pulite it/en/ru, toggle di
+      attivazione e Personalizza menu rispettati; se nessuna funzione
+      è applicabile la voce Starkgram non compare
 
 ## Notifiche e sistema
 - [~] Nascondi badge icona app (patch 0007), badge cartelle legacy+V2 (patch 0008+0016), badge tab e badge righe chat (patch 0014)

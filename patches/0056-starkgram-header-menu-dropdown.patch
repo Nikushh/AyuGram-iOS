@@ -172,7 +172,7 @@ index fe33f11b..65d40fd1 100644
  
  extension ChatControllerImpl {
      func presentStarkgramMenu() {
-@@ -754,29 +915,59 @@ extension ChatControllerImpl {
+@@ -754,29 +915,61 @@ extension ChatControllerImpl {
          func visible(_ key: String) -> Bool {
              return StarkgramSettings.menuActionVisible(accountId: accountId, key: key)
          }
@@ -239,13 +239,15 @@ index fe33f11b..65d40fd1 100644
 +            self?.navigationButtonAction(.openChatInfo(expandAvatar: false, section: nil))
 +        }
 +        add("profile.gift", icon: "gift") { [weak self] in
-+            self?.interfaceInteraction?.sendGift(peerId)
++            guard let self else { return }
++            let controller = context.sharedContext.makeGiftOptionsController(context: context, peerId: peerId, premiumOptions: [], hasBirthday: false, completion: nil)
++            self.present(controller, in: .window(.root))
 +        }
 +        add("stark.autoTranslate", icon: "globe") { [weak self] in
              guard let self else { return }
              let threadId = self.chatLocation.threadId
              let _ = updateChatTranslationStateInteractively(engine: context.engine, peerId: peerId, threadId: threadId, { state in
-@@ -784,14 +975,20 @@ extension ChatControllerImpl {
+@@ -784,14 +977,20 @@ extension ChatControllerImpl {
                  return state.withIsEnabled(!state.isEnabled)
              }).startStandalone()
          }
@@ -272,7 +274,7 @@ index fe33f11b..65d40fd1 100644
              let enabled = !StarkgramSettings.isTrackedOnline(accountPeerId: accountPeerId, peerId: peerId)
              StarkgramSettings.setTrackedOnline(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
              StarkgramOnlineTracker.shared.refresh(context: context)
-@@ -804,12 +1001,7 @@ extension ChatControllerImpl {
+@@ -804,12 +1003,7 @@ extension ChatControllerImpl {
                  showMessage(strings.t(enabled ? "chatmenu.trackOn" : "chatmenu.trackOff") + (enabled ? "\n" + strings.t("chatmenu.neverOnline") : ""))
              }
          }
@@ -286,7 +288,7 @@ index fe33f11b..65d40fd1 100644
              let enabled = !StarkgramSettings.isSelfDestructChat(accountPeerId: accountPeerId, peerId: peerId)
              StarkgramSettings.setSelfDestructChat(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
              if enabled {
-@@ -819,37 +1011,33 @@ extension ChatControllerImpl {
+@@ -819,39 +1013,33 @@ extension ChatControllerImpl {
                  showMessage(strings.t("chatmenu.selfDestructOff"))
              }
          }
@@ -318,7 +320,9 @@ index fe33f11b..65d40fd1 100644
 -        // (wallpaper/auto-delete/discussion/stats/leave) are filtered
 -        // in the profile … menu itself by the same toggles.
 -        add("profile.gift") { [weak self] in
--            self?.interfaceInteraction?.sendGift(peerId)
+-            guard let self else { return }
+-            let controller = context.sharedContext.makeGiftOptionsController(context: context, peerId: peerId, premiumOptions: [], hasBirthday: false, completion: nil)
+-            self.present(controller, in: .window(.root))
 -        }
 -        add("profile.block") {
 -            let _ = context.engine.privacy.requestUpdatePeerIsBlocked(peerId: peerId, isBlocked: true).startStandalone()

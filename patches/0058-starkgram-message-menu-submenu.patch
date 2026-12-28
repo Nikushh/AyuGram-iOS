@@ -1,0 +1,296 @@
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index a5bc034..6651814 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -45,14 +45,19 @@ public struct StarkgramStrings {
+         "countdown.newYear": "Capodanno",
+         "countdown.lunarNewYear": "Capodanno lunare",
+         "countdown.nowruz": "Nowruz",
+-        "menu.history": "Cronologia Starkgram",
+-        "menu.details": "Dettagli messaggio (Starkgram)",
+-        "menu.hide": "Nascondi messaggio (Starkgram)",
+-        "menu.repeat": "Ripeti messaggio (Starkgram)",
+-        "menu.userMessages": "Messaggi di questo utente (Starkgram)",
+-        "menu.addFilter": "Aggiungi filtro Starkgram",
+-        "menu.shadowBan": "Nascondi autore ovunque (Starkgram)",
+-        "menu.unshadowBan": "Mostra di nuovo autore (Starkgram)",
++        "menu.starkgram": "Starkgram",
++        "menu.history": "Cronologia salvata",
++        "menu.details": "Dettagli messaggio",
++        "menu.hide": "Nascondi messaggio",
++        "menu.repeat": "Ripeti messaggio",
++        "menu.userMessages": "Messaggi di questo utente",
++        "menu.addFilter": "Aggiungi filtro",
++        "menu.shadowBan": "Nascondi autore ovunque",
++        "menu.unshadowBan": "Mostra di nuovo autore",
++        "menu.messageShot": "Message Shot",
++        "menu.translateChat": "Traduci intera chat",
++        "menu.copyMessageId": "Copia ID messaggio",
++        "menu.starkForward": "StarkForward",
+         "menu.reactions": "Reazioni",
+         "menu.views": "Visualizzazioni",
+         "menu.forwards": "Inoltri",
+@@ -636,14 +641,19 @@ public struct StarkgramStrings {
+         "countdown.newYear": "New Year",
+         "countdown.lunarNewYear": "Lunar New Year",
+         "countdown.nowruz": "Nowruz",
+-        "menu.history": "Starkgram History",
+-        "menu.details": "Message details (Starkgram)",
+-        "menu.hide": "Hide message (Starkgram)",
+-        "menu.repeat": "Repeat message (Starkgram)",
+-        "menu.userMessages": "Messages from this user (Starkgram)",
+-        "menu.addFilter": "Add Starkgram filter",
+-        "menu.shadowBan": "Hide author everywhere (Starkgram)",
+-        "menu.unshadowBan": "Show author again (Starkgram)",
++        "menu.starkgram": "Starkgram",
++        "menu.history": "Saved history",
++        "menu.details": "Message details",
++        "menu.hide": "Hide message",
++        "menu.repeat": "Repeat message",
++        "menu.userMessages": "Messages from this user",
++        "menu.addFilter": "Add filter",
++        "menu.shadowBan": "Hide author everywhere",
++        "menu.unshadowBan": "Show author again",
++        "menu.messageShot": "Message Shot",
++        "menu.translateChat": "Translate whole chat",
++        "menu.copyMessageId": "Copy message ID",
++        "menu.starkForward": "StarkForward",
+         "menu.reactions": "Reactions",
+         "menu.views": "Views",
+         "menu.forwards": "Forwards",
+@@ -1227,14 +1237,19 @@ public struct StarkgramStrings {
+         "countdown.newYear": "Новый год",
+         "countdown.lunarNewYear": "Лунный Новый год",
+         "countdown.nowruz": "Новруз",
+-        "menu.history": "История Starkgram",
+-        "menu.details": "Сведения о сообщении (Starkgram)",
+-        "menu.hide": "Скрыть сообщение (Starkgram)",
+-        "menu.repeat": "Повторить сообщение (Starkgram)",
+-        "menu.userMessages": "Сообщения этого пользователя (Starkgram)",
+-        "menu.addFilter": "Добавить фильтр Starkgram",
+-        "menu.shadowBan": "Скрыть автора везде (Starkgram)",
+-        "menu.unshadowBan": "Снова показать автора (Starkgram)",
++        "menu.starkgram": "Starkgram",
++        "menu.history": "Сохранённая история",
++        "menu.details": "Сведения о сообщении",
++        "menu.hide": "Скрыть сообщение",
++        "menu.repeat": "Повторить сообщение",
++        "menu.userMessages": "Сообщения этого пользователя",
++        "menu.addFilter": "Добавить фильтр",
++        "menu.shadowBan": "Скрыть автора везде",
++        "menu.unshadowBan": "Снова показать автора",
++        "menu.messageShot": "Message Shot",
++        "menu.translateChat": "Перевести весь чат",
++        "menu.copyMessageId": "Копировать ID сообщения",
++        "menu.starkForward": "StarkForward",
+         "menu.reactions": "Реакции",
+         "menu.views": "Просмотры",
+         "menu.forwards": "Пересылки",
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 84a4728..43f8c57 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -42,6 +42,23 @@ import AdsReportScreen
+ import WalletContext
+ import WalletSendScreen
+  
++/// Starkgram (patch 0058): paper plane inside the gold arc ring, drawn
++/// procedurally so the single "Starkgram" message-menu entry carries the
++/// Starkgram mark instead of a generic icon.
++private func starkgramMessageMenuIcon() -> UIImage? {
++    let size = CGSize(width: 24.0, height: 24.0)
++    return UIGraphicsImageRenderer(size: size).image { rendererContext in
++        let cgContext = rendererContext.cgContext
++        cgContext.setStrokeColor(UIColor(red: 0.96, green: 0.74, blue: 0.25, alpha: 1.0).cgColor)
++        cgContext.setLineWidth(1.8)
++        cgContext.strokeEllipse(in: CGRect(x: 1.5, y: 1.5, width: 21.0, height: 21.0))
++        if let plane = UIImage(systemName: "paperplane.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.0, weight: .semibold)) {
++            let tinted = generateTintedImage(image: plane, color: UIColor(red: 0.85, green: 0.16, blue: 0.16, alpha: 1.0))
++            tinted?.draw(in: CGRect(x: 6.5, y: 6.5, width: 11.0, height: 11.0))
++        }
++    }
++}
++
+ private struct MessageContextMenuData {
+     let starStatus: Bool?
+     let canReply: Bool
+@@ -1991,6 +2008,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             })))
+         }
+ 
++        var starkgramActions: [ContextMenuItem] = []
+         // StarkForward: forward stays available from restricted chats; the
+         // enqueue layer copies it as a new message with its media.
+         let starkgramForwardAvailable = StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .starkForwardEnabled) && !message.containsSecretMedia
+@@ -2005,10 +2023,14 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+         }
+         
+-        // Starkgram: history, shadow ban and filter-from-message.
++        // Starkgram (patch 0058): every enabled Starkgram function for
++        // this message is collected here and shown only inside the
++        // single "Starkgram" submenu under Select, never scattered
++        // through the main menu. Each entry keeps its existing
++        // activation toggle and applicability checks.
+         if messages.count == 1 {
+             if StarkgramHistoryStore.hasHistory(accountPeerId: context.account.peerId, messageId: message.id) {
+-                actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.history"), icon: { theme in
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.history"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     f(.dismissWithoutContent)
+@@ -2018,27 +2040,27 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             let starkgramAuthorId = message.forwardInfo?.author?.id ?? message.author?.id
+             if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuShadowBan), let starkgramAuthorId = starkgramAuthorId, starkgramAuthorId != context.account.peerId, starkgramAuthorId != message.id.peerId {
+                 let isShadowBanned = StarkgramSettings.shadowBannedPeerIds(accountPeerId: context.account.peerId).contains(starkgramAuthorId.toInt64())
+-                actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t(isShadowBanned ? "menu.unshadowBan" : "menu.shadowBan"), icon: { theme in
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t(isShadowBanned ? "menu.unshadowBan" : "menu.shadowBan"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     StarkgramSettings.setShadowBanned(accountPeerId: context.account.peerId, peerId: starkgramAuthorId, banned: !isShadowBanned)
+                     f(.dismissWithoutContent)
+                 })))
+             }
+-            if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuDetails) { actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.details"), icon: { theme in
++            if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuDetails) { starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.details"), icon: { theme in
+                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
+             }, action: { _, f in
+                 f(.dismissWithoutContent)
+                 controllerInteraction.navigationController()?.pushViewController(starkgramMessageDetailsController(context: context, message: EngineMessage(message)))
+             }))) }
+-            if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuHideMessage) { actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.hide"), icon: { theme in
++            if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuHideMessage) { starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.hide"), icon: { theme in
+                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
+             }, action: { _, f in
+                 StarkgramSettings.setMessageHidden(accountPeerId: context.account.peerId, messageKey: StarkgramSettings.messageKey(peerId: message.id.peerId, namespace: message.id.namespace, id: message.id.id), hidden: true)
+                 f(.dismissWithoutContent)
+             }))) }
+             if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuRepeatMessage), !message.containsSecretMedia, message.media.count <= 1, !message.media.contains(where: { $0 is TelegramMediaPoll || $0 is TelegramMediaAction }) {
+-                actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.repeat"), icon: { theme in
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.repeat"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     let mediaReference: AnyMediaReference? = message.media.first.map { .message(message: MessageReference(message), media: $0) }
+@@ -2049,7 +2071,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+             if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuUserMessages),
+                let starkAuthor = message.author, starkAuthor.id != message.id.peerId {
+-                actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.userMessages"), icon: { theme in
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.userMessages"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/User"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     f(.dismissWithoutContent)
+@@ -2073,13 +2095,13 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                     if let starkViews { starkParts.append("\(StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.views")): \(starkViews)") }
+                     if let starkForwards { starkParts.append("\(StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.forwards")): \(starkForwards)") }
+                     let starkNoAction: ((ContextMenuActionItem.Action) -> Void)? = nil
+-                    actions.append(.action(ContextMenuActionItem(text: starkParts.joined(separator: " · "), icon: { theme in
++                    starkgramActions.append(.action(ContextMenuActionItem(text: starkParts.joined(separator: " · "), icon: { theme in
+                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Statistics"), color: theme.actionSheet.primaryTextColor)
+                     }, action: starkNoAction)))
+                 }
+             }
+             if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .messageShotEnabled), !message.containsSecretMedia {
+-                actions.append(.action(ContextMenuActionItem(text: "Message Shot (Starkgram)", icon: { theme in
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.messageShot"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Share"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     f(.dismissWithoutContent)
+@@ -2092,7 +2114,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             if message.starkgramHasBurnablePhotoOrVideo,
+                StarkgramSettings.isReusableTimedMediaViewed(accountPeerId: context.account.peerId, messageId: message.id) {
+                 let starkStrings = StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode)
+-                actions.append(.action(ContextMenuActionItem(text: starkStrings.t("menu.burn"), textColor: .destructive, icon: { theme in
++                starkgramActions.append(.action(ContextMenuActionItem(text: starkStrings.t("menu.burn"), textColor: .destructive, icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor)
+                 }, action: { c, _ in
+                     c?.dismiss(completion: {
+@@ -2113,13 +2135,42 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+                 })))
+             }
+             if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .contextMenuAddFilter), !message.text.isEmpty {
+-                actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.addFilter"), icon: { theme in
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.addFilter"), icon: { theme in
+                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
+                 }, action: { _, f in
+                     f(.dismissWithoutContent)
+                     controllerInteraction.navigationController()?.pushViewController(starkgramFilterEditorController(context: context, initialPattern: NSRegularExpression.escapedPattern(for: String(message.text.prefix(80)))))
+                 })))
+             }
++            // Patch 0058: whole-chat translation, copy message ID and
++            // StarkForward from a restricted chat live in the Starkgram
++            // submenu too, gated by the same Personalizza menu visibility
++            // toggles as the chat header menu.
++            if StarkgramSettings.menuActionVisible(accountId: context.account.peerId.toInt64(), key: "stark.autoTranslate") {
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.translateChat"), icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    f(.dismissWithoutContent)
++                    let _ = starkgramToggleChatTranslation(context: context, peerId: message.id.peerId, threadId: message.threadId).startStandalone()
++                })))
++            }
++            if StarkgramSettings.menuActionVisible(accountId: context.account.peerId.toInt64(), key: "stark.copyChatId") {
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.copyMessageId"), icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    UIPasteboard.general.string = "\(message.id.id)"
++                    f(.dismissWithoutContent)
++                })))
++            }
++            if starkgramForwardAvailable && isCopyProtected {
++                starkgramActions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.starkForward"), icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
++                }, action: { _, f in
++                    interfaceInteraction.forwardMessages([message])
++                    f(.dismissWithoutContent)
++                })))
++            }
++
+         }
+ 
+         if data.messageActions.options.contains(.report) {
+@@ -2321,6 +2372,44 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+         }
+         
++        // Starkgram (patch 0058): one entry under Select opens the glass
++        // submenu with every enabled Starkgram function for this message.
++        if !starkgramActions.isEmpty {
++            // Directly under Select / Select All when they are shown;
++            // otherwise separated from the main actions above.
++            var starkgramNeedsSeparator = !actions.isEmpty
++            if let last = actions.last {
++                switch last {
++                case .separator:
++                    starkgramNeedsSeparator = false
++                case let .action(lastAction):
++                    if lastAction.text == chatPresentationInterfaceState.strings.Conversation_ContextMenuSelect || lastAction.text == chatPresentationInterfaceState.strings.Conversation_ContextMenuSelectAll(Int32(messages.count)) {
++                        starkgramNeedsSeparator = false
++                    }
++                case .custom:
++                    break
++                }
++            }
++            if starkgramNeedsSeparator {
++                actions.append(.separator)
++            }
++            let starkgramSubmenuActions = starkgramActions
++            let starkgramBackText = chatPresentationInterfaceState.strings.Common_Back
++            actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.starkgram"), icon: { _ in
++                return starkgramMessageMenuIcon()
++            }, action: { c, _ in
++                var subItems: [ContextMenuItem] = []
++                subItems.append(.action(ContextMenuActionItem(text: starkgramBackText, icon: { theme in
++                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
++                }, action: { c, _ in
++                    c?.popItems()
++                })))
++                subItems.append(.separator)
++                subItems.append(contentsOf: starkgramSubmenuActions)
++                c?.pushItems(items: .single(ContextController.Items(content: .list(subItems))))
++            })))
++        }
++
+         var canViewStats = false
+         var canViewAuthor = false
+         if let channel = chatPresentationInterfaceState.renderedPeer?.peer as? TelegramChannel, channel.isMonoForum, let associatedPeerId = channel.associatedPeerId {

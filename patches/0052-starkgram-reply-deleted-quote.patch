@@ -1,0 +1,52 @@
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+index dfbaa953..fc339530 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+@@ -564,7 +564,7 @@ private func replyMessageAttributeForEphemeralOutgoingMessage(transaction: Trans
+ 
+     var threadMessageId: MessageId?
+     var quote = replySubject.quote
+-    let isQuote = quote != nil
++    var isQuote = quote != nil
+     if let replyMessage = transaction.getMessage(replySubject.messageId) {
+         if replyMessage.id.namespace == Namespaces.Message.Cloud, let threadId = replyMessage.threadId {
+             threadMessageId = MessageId(peerId: replyMessage.id.peerId, namespace: Namespaces.Message.Cloud, id: Int32(clamping: threadId))
+@@ -588,6 +588,15 @@ private func replyMessageAttributeForEphemeralOutgoingMessage(transaction: Trans
+                 quote = EngineMessageReplyQuote(text: replyMessage.text, offset: nil, entities: messageTextEntitiesInRange(entities: replyMessage.textEntitiesAttribute?.entities ?? [], range: NSRange(location: 0, length: nsText.length), onlyQuoteable: true), media: replyMedia)
+             }
+         }
++        // Starkgram: replying to a locally preserved deleted message must
++        // carry its text as a real quote, otherwise other clients only see
++        // a reply to a message that no longer exists on the server.
++        if replyMessage.attributes.contains(where: { ($0 as? StarkgramHistoryAttribute)?.deletedAt != nil }) {
++            if quote == nil || quote?.text.isEmpty == true {
++                quote = EngineMessageReplyQuote(text: replyMessage.text, offset: nil, entities: [], media: nil)
++            }
++            isQuote = true
++        }
+     }
+ 
+     return ReplyMessageAttribute(messageId: replySubject.messageId, threadMessageId: threadMessageId, quote: quote, isQuote: isQuote, innerSubject: replySubject.innerSubject)
+@@ -1159,7 +1168,7 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
+                     if let replyToMessageId = replyToMessageId {
+                         var threadMessageId: MessageId?
+                         var quote = replyToMessageId.quote
+-                        let isQuote = quote != nil
++                        var isQuote = quote != nil
+                         if let replyMessage = transaction.getMessage(replyToMessageId.messageId) {
+                             if replyMessage.id.namespace == Namespaces.Message.Cloud, let threadId = replyMessage.threadId {
+                                 threadMessageId = MessageId(peerId: replyMessage.id.peerId, namespace: Namespaces.Message.Cloud, id: Int32(clamping: threadId))
+@@ -1183,6 +1192,13 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
+                                     quote = EngineMessageReplyQuote(text: replyMessage.text, offset: nil, entities: messageTextEntitiesInRange(entities: replyMessage.textEntitiesAttribute?.entities ?? [], range: NSRange(location: 0, length: nsText.length), onlyQuoteable: true), media: replyMedia)
+                                 }
+                             }
++                            if replyMessage.attributes.contains(where: { ($0 as? StarkgramHistoryAttribute)?.deletedAt != nil }) {
++                                if quote == nil || quote?.text.isEmpty == true {
++                                    let saved = StarkgramHistoryStore.versions(accountPeerId: account.peerId, messageId: replyToMessageId.messageId).last(where: { $0.kind == .deleted })?.text
++                                    quote = EngineMessageReplyQuote(text: saved ?? replyMessage.text, offset: nil, entities: [], media: nil)
++                                }
++                                isQuote = true
++                            }
+                         }
+                         // A reply to a sending copy kept for its Cloud id names that id, which the server knows it by.
+                         attributes.append(ReplyMessageAttribute(messageId: sentMessageReferenceId(transaction: transaction, messageId: replyToMessageId.messageId), threadMessageId: threadMessageId, quote: quote, isQuote: isQuote, innerSubject: replyToMessageId.innerSubject))

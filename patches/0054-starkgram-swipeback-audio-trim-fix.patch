@@ -1,0 +1,57 @@
+diff --git a/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift b/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
+index 694ff7e0..f223e936 100644
+--- a/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
++++ b/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
+@@ -498,7 +498,13 @@ private func starkgramMakeAudioStickerVisualVideo(audioURL: URL, startTime: Doub
+                     Thread.sleep(forTimeInterval: 0.002)
+                     waits += 1
+                 }
+-                if !audioInput.append(sample) {
++                // Retime trimmed audio to zero: reader samples keep
++                // original PTS (safeStart > 0 would push audio past
++                // the 3s visual, exporting silence).
++                var timing = CMSampleTimingInfo(duration: CMSampleBufferGetDuration(sample), presentationTimeStamp: CMTimeSubtract(CMSampleBufferGetPresentationTimeStamp(sample), CMTime(seconds: safeStart, preferredTimescale: 600)), decodeTimeStamp: .invalid)
++                var retimed: CMSampleBuffer?
++                let timingStatus = CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sample, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &retimed)
++                if timingStatus != noErr || retimed == nil || !audioInput.append(retimed!) {
+                     success = false
+                     break
+                 }
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index d2a7de2a..8affc98a 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -772,6 +772,9 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+         self.view.addSubview(self.valueLabel)
+         self.view.addSubview(self.slider)
+         // Dragging the slider right must adjust it, not swipe back.
++        // Telegram uses InteractiveTransitionGestureRecognizer (Display).
++        self.view.disablesInteractiveTransitionGestureRecognizerNow = { true }
++        self.slider.disablesInteractiveTransitionGestureRecognizer = true
+         let pan = UIPanGestureRecognizer()
+         pan.cancelsTouchesInView = false
+         self.slider.addGestureRecognizer(pan)
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+index acf4f315..c76b63ae 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+@@ -1,6 +1,7 @@
+ import Foundation
+ import UIKit
+ import TelegramCore
++import Display
+ 
+ /// Starkgram format toolbar (patch 0027, redone in patch 0042):
+ /// a row above the composer sharing the composer's own glass/colors
+@@ -68,6 +69,11 @@ public final class StarkgramFormatToolbarView: UIView {
+         // composer's glass container, so it stays transparent and
+         // only the chips are drawn, in composer colors.
+         self.backgroundColor = .clear
++        // Telegram swipe-back is InteractiveTransitionGestureRecognizer
++        // (Display), not interactivePopGestureRecognizer: declare the
++        // whole bar (chips included) as owning horizontal gestures.
++        self.disablesInteractiveTransitionGestureRecognizerNow = { true }
++        self.scrollView.disablesInteractiveTransitionGestureRecognizer = true
+         self.horizontalPan.delegate = self
+         self.horizontalPan.cancelsTouchesInView = false
+         self.addGestureRecognizer(self.horizontalPan)

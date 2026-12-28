@@ -307,3 +307,30 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       upload), online riportato offline subito, diagnostica in Privacy;
       fix emoji custom nera appena inviata/ricevuta. Da compilare e
       provare su iPhone.
+
+- [~] Patch 0041 — personalizzazione in ordine riferimento (originale,
+      rosso/oro, niente asset/testi di terzi): sezione Chat con salva
+      eliminati + configura (anteprima live, icone preset/emoji custom,
+      opacità, tinta bolla con color picker/hex, bordo colore/spessore,
+      esclusioni; segrete mai salvate), salva modifiche + configura
+      (anteprima, opacità testo precedente barrato, esclusioni),
+      traduttore con servizio Telegram/Apple sul dispositivo iOS 18+
+      (Google non offerto: nessun backend/relay) e lingua destinazione,
+      leggi tutti ovunque/solo telefono (contatori locali, conferme
+      soppresse 30 giorni), invia con Invio, secondi, personalizza menu
+      (pulsante Starkgram in chat con azioni Starkgram/Telegram/profilo
+      eseguibili, ghost per-chat, segna letto fantasma, nascondi=archivia,
+      traccia online locale, copia ID, autodistruzione; azioni profilo
+      filtrano anche il menu … del profilo; reset predefiniti; "regalo da
+      lui/lei" omesso, nessun backend), serie con badge elenco/intestazione/
+      profilo, autodistruzione miei messaggi 15s–1g per chat (eliminazione
+      per tutti, alla riapertura se app chiusa). Aspetto: font preset
+      Sistema/Helvetica/Avenir/Georgia/Times/Trebuchet/Verdana/Courier/
+      Menlo/Palatino + import; chat in vetro (Standard/Liquid Glass iOS 26
+      con ripiego smerigliato/Trasparente/Smerigliato, slider
+      trasparenza/colore, anteprima); sfondi locali aggiungi/scegli/elimina
+      (max 12) applicati in chat + sfondo elenco chat nelle chat; badge
+      notch Starkgram originale rosso/oro (scritta+logo procedurali,
+      varianti foto/predefinito/mono/silver/carbon/sand/pixel/sky/contour/
+      rose, solo notch/Dynamic Island, non blocca i tocchi). Stringhe
+      it/en/ru. Da compilare e provare su iPhone.

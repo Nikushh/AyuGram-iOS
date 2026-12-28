@@ -1,0 +1,2845 @@
+diff --git a/submodules/ChatListUI/Sources/Node/ChatListItem.swift b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+index 00470fdc..2deff4f3 100644
+--- a/submodules/ChatListUI/Sources/Node/ChatListItem.swift
++++ b/submodules/ChatListUI/Sources/Node/ChatListItem.swift
+@@ -3705,7 +3705,16 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
+                         if case let .channel(channel) = itemPeer.peer, channel.flags.contains(.isMonoforum) {
+                             titleBadgeText = item.presentationData.strings.ChatList_MonoforumLabel
+                         }
+-                        titleAttributedString = NSAttributedString(string: displayTitle, font: titleFont, textColor: textColor)
++                        var starkDisplayTitle = displayTitle
++                        // Starkgram streak badge (patch 0041).
++                        if StarkgramSettings.bool(accountPeerId: item.context.account.peerId, setting: .streakShowInChatList),
++                           let mainPeerId = itemPeer.chatMainPeer?.id {
++                            let streak = StarkgramStreaks.length(accountPeerId: item.context.account.peerId, peerId: mainPeerId)
++                            if streak > 0 {
++                                starkDisplayTitle += " 🔥\(streak)"
++                            }
++                        }
++                        titleAttributedString = NSAttributedString(string: starkDisplayTitle, font: titleFont, textColor: textColor)
+                     }
+                 case .group:
+                     titleAttributedString = NSAttributedString(string: item.presentationData.strings.ChatList_ArchivedChatsTitle, font: titleFont, textColor: theme.titleColor)
+diff --git a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+index cdacd586..82aad984 100644
+--- a/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
++++ b/submodules/ChatMessageBackground/Sources/ChatMessageBackground.swift
+@@ -72,6 +72,7 @@ public class ChatMessageBackground: ASDisplayNode {
+     private var imageFrame: CGRect?
+     private var imageView: UIImageView?
+     private var imageViewImage: UIImage?
++    private var starkGlassEffectView: UIVisualEffectView?
+ 
+     private var tearBands: [BubbleTearBand] = []
+     private var tearMaskView: BubbleTearMaskView?
+@@ -112,6 +113,60 @@ public class ChatMessageBackground: ASDisplayNode {
+         if let imageFrame = self.imageFrame {
+             imageView.frame = imageFrame
+         }
++        self.applyStarkGlass()
++    }
++
++    /// Starkgram glass bubbles (patch 0041). Settings are read from
++    /// UserDefaults directly to avoid a module dependency cycle.
++    /// Standard: transparency slider fades the bubble fill.
++    /// Liquid/transparent/frosted: a blur effect view under a tinted
++    /// bubble fill; the slider controls how much bubble color remains.
++    /// Liquid Glass uses UIGlassEffect on iOS 26+, frosted otherwise.
++    private func applyStarkGlass() {
++        guard let imageView = self.imageView else { return }
++        let defaults = UserDefaults.standard
++        let style = defaults.integer(forKey: "starkgram.global.glassStyle")
++        let value = CGFloat(defaults.object(forKey: "starkgram.global.glassValuePercent") == nil ? 0 : defaults.integer(forKey: "starkgram.global.glassValuePercent")) / 100.0
++        if style == 0 {
++            self.starkGlassEffectView?.removeFromSuperview()
++            self.starkGlassEffectView = nil
++            imageView.alpha = 1.0 - value * 0.8
++            return
++        }
++        let effect: UIVisualEffect
++        if style == 1 {
++            if #available(iOS 26.0, *) {
++                effect = UIGlassEffect(style: .regular)
++            } else {
++                effect = UIBlurEffect(style: .systemUltraThinMaterial)
++            }
++        } else if style == 2 {
++            effect = UIBlurEffect(style: .systemUltraThinMaterial)
++        } else {
++            effect = UIBlurEffect(style: .systemMaterial)
++        }
++        let effectView: UIVisualEffectView
++        if let existing = self.starkGlassEffectView {
++            effectView = existing
++            effectView.effect = effect
++        } else {
++            effectView = UIVisualEffectView(effect: effect)
++            effectView.isUserInteractionEnabled = false
++            self.starkGlassEffectView = effectView
++            self.view.insertSubview(effectView, belowSubview: imageView)
++        }
++        effectView.frame = self.imageFrame ?? self.bounds
++        effectView.alpha = style == 2 ? 0.55 : 0.9
++        if let image = self.imageViewImage, let cgImage = image.cgImage {
++            let maskLayer = CALayer()
++            maskLayer.contents = cgImage
++            maskLayer.contentsGravity = .resize
++            maskLayer.frame = effectView.bounds
++            effectView.layer.mask = maskLayer
++        } else {
++            effectView.layer.mask = nil
++        }
++        imageView.alpha = 0.15 + value * 0.75
+     }
+     
+     public func updateLayout(size: CGSize, transition: ContainedViewLayoutTransition) {
+@@ -122,6 +177,7 @@ public class ChatMessageBackground: ASDisplayNode {
+         }
+         transition.updateFrame(node: self.outlineImageNode, frame: CGRect(origin: CGPoint(), size: size).insetBy(dx: -1.0, dy: -1.0))
+         self.updateTearMask(size: size, animation: .None)
++        self.applyStarkGlass()
+     }
+ 
+     public func updateLayout(size: CGSize, transition: ListViewItemUpdateAnimation) {
+@@ -133,6 +189,7 @@ public class ChatMessageBackground: ASDisplayNode {
+ 
+         transition.animator.updateFrame(layer: self.outlineImageNode.layer, frame: CGRect(origin: CGPoint(), size: size).insetBy(dx: -1.0, dy: -1.0), completion: nil)
+         self.updateTearMask(size: size, animation: transition)
++        self.applyStarkGlass()
+     }
+ 
+     public func setMaskMode(_ maskMode: Bool) {
+@@ -402,6 +459,7 @@ public class ChatMessageBackground: ASDisplayNode {
+         }
+         
+         self.outlineImageNode.image = outlineImage
++        self.applyStarkGlass()
+     }
+ 
+     public func animateFrom(sourceView: UIView, transition: CombinedTransition) {
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+new file mode 100644
+index 00000000..c1fb0e16
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -0,0 +1,739 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import AccountContext
++import TelegramUIPreferences
++import AlertUI
++import Postbox
++import AsyncDisplayKit
++
++/// Patch 0041 customization subpages: deleted/edited configuration with
++/// live preview, menu customization, font presets, glass bubbles,
++/// local backgrounds and the original red/gold Starkgram notch badge.
++/// Everything is local; no third-party service, relay or telemetry.
++
++public enum StarkgramSubpage {
++    case deleted, edited, menu, font, glass, backgrounds, notch
++    var titleKey: String {
++        switch self {
++        case .deleted: return "custom.deletedTitle"
++        case .edited: return "custom.editedTitle"
++        case .menu: return "custom.menuTitle"
++        case .font: return "custom.fontTitle"
++        case .glass: return "custom.glassTitle"
++        case .backgrounds: return "custom.backgroundsTitle"
++        case .notch: return "custom.notchTitle"
++        }
++    }
++}
++
++private final class StarkgramSubpageArguments {
++    let toggleSetting: (StarkgramSetting, Bool) -> Void
++    let toggleCustom: (String, Bool) -> Void
++    let action: (Int) -> Void
++    let slider: (String, Int) -> Void
++    let text: (String, String) -> Void
++    init(toggleSetting: @escaping (StarkgramSetting, Bool) -> Void, toggleCustom: @escaping (String, Bool) -> Void, action: @escaping (Int) -> Void, slider: @escaping (String, Int) -> Void, text: @escaping (String, String) -> Void) {
++        self.toggleSetting = toggleSetting; self.toggleCustom = toggleCustom
++        self.action = action; self.slider = slider; self.text = text
++    }
++}
++
++private struct StarkgramSubpageEntry: ItemListNodeEntry {
++    enum Kind {
++        case header(String)
++        case footer(String)
++        case preview(StarkgramSubpage)
++        case toggle(StarkgramSetting, String, Bool, Bool)
++        case customToggle(String, String, Bool, Bool)
++        case disclosure(String, String, Int)
++        case slider(String, String, Int, Int, Int)
++        case input(String, String, String, String)
++    }
++    let id: Int32
++    let sectionId: ItemListSectionId
++    let kind: Kind
++    var section: ItemListSectionId { return self.sectionId }
++    var stableId: Int32 { return self.id }
++    static func <(lhs: StarkgramSubpageEntry, rhs: StarkgramSubpageEntry) -> Bool { return lhs.stableId < rhs.stableId }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        let arguments = arguments as! StarkgramSubpageArguments
++        switch self.kind {
++        case let .header(text):
++            return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
++        case let .footer(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        case let .preview(page):
++            return StarkgramPreviewItem(presentationData: presentationData, page: page, sectionId: self.section)
++        case let .toggle(setting, title, value, enabled):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, displayLocked: !enabled, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleSetting(setting, value) })
++        case let .customToggle(key, title, value, enabled):
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, displayLocked: !enabled, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleCustom(key, value) })
++        case let .disclosure(title, label, index):
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
++        case let .slider(key, title, value, minValue, maxValue):
++            return StarkgramCustomSliderItem(presentationData: presentationData, title: title, value: value, minValue: minValue, maxValue: maxValue, sectionId: self.section, updated: { value in arguments.slider(key, value) })
++        case let .input(key, title, text, placeholder):
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.text(key, value) }, action: {})
++        }
++    }
++}
++
++// Action indices (subpage-local): 0..7 deleted icon presets,
++// 10 tint color picker, 11 border color cycle, 12 menu reset,
++// 20..29 font presets, 30 import font, 40..43 glass styles,
++// 50 add background, 51..62 select background, 70..81 delete background,
++// 90..99 notch variants, 100 notch photo picker.
++public let starkgramFontPresets: [(key: String, title: String, fontName: String?)] = [
++    ("system", "custom.fontSystem", nil),
++    ("helvetica", "Helvetica Neue", "HelveticaNeue"),
++    ("avenir", "Avenir Next", "AvenirNext-Regular"),
++    ("georgia", "Georgia", "Georgia"),
++    ("times", "Times New Roman", "TimesNewRomanPSMT"),
++    ("trebuchet", "Trebuchet MS", "TrebuchetMS"),
++    ("verdana", "Verdana", "Verdana"),
++    ("courier", "Courier New", "CourierNewPSMT"),
++    ("menlo", "Menlo", "Menlo-Regular"),
++    ("palatino", "Palatino", "Palatino-Roman")
++]
++
++public let starkgramNotchVariants = ["photo", "default", "mono", "silver", "carbon", "sand", "pixel", "sky", "contour", "rose"]
++
++private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSubpage, strings: StarkgramStrings) -> [StarkgramSubpageEntry] {
++    let accountPeerId = context.account.peerId
++    let accountId = accountPeerId.toInt64()
++    func value(_ s: StarkgramSetting) -> Bool { return StarkgramSettings.bool(accountId: accountId, setting: s) }
++    var entries: [StarkgramSubpageEntry] = []
++    var nextId: Int32 = 1
++    func append(_ section: ItemListSectionId, _ kind: StarkgramSubpageEntry.Kind) {
++        entries.append(StarkgramSubpageEntry(id: nextId, sectionId: section, kind: kind))
++        nextId += 1
++    }
++    func exclusions(section: ItemListSectionId) {
++        append(section, .header(strings.t("custom.exclusions")))
++        // Secret chats are never saved: shown locked on, explained below.
++        append(section, .customToggle("exclude.secret", strings.t("custom.excludeSecret"), true, false))
++        append(section, .customToggle("exclude.private", strings.t("custom.excludePrivate"), !value(.saveHistoryPrivateChats), true))
++        append(section, .customToggle("exclude.channels", strings.t("custom.excludeChannels"), !value(.saveHistoryChannels), true))
++        append(section, .customToggle("exclude.bots", strings.t("custom.excludeBots"), !value(.saveHistoryForBots), true))
++        append(section, .customToggle("exclude.groups", strings.t("custom.excludeGroups"), !value(.saveHistoryGroups), true))
++        append(section, .customToggle("exclude.supergroups", strings.t("custom.excludeSupergroups"), !value(.saveHistorySupergroups), true))
++        append(section, .customToggle("exclude.blocked", strings.t("custom.excludeBlocked"), !value(.saveHistoryBlockedUsers), true))
++        append(section, .customToggle("exclude.own", strings.t("custom.excludeOwn"), !value(.saveHistoryOwnMessages), true))
++    }
++
++    switch page {
++    case .deleted:
++        append(1, .preview(page))
++        append(2, .header(strings.t("custom.icon")))
++        let preset = StarkgramSettings.deletedIconPreset(accountId: accountId)
++        for (index, icon) in StarkgramSettings.deletedIconPresets.enumerated() {
++            append(2, .disclosure(icon, preset == index ? "✓" : "", index))
++        }
++        let customText = StarkgramSettings.stringValue(accountId: accountId, key: "deletedMarkText")
++        append(2, .input("deletedMarkText", strings.t("custom.iconText"), customText, strings.t("mark.deleted")))
++        append(3, .slider("deletedOpacity", strings.t("custom.opacity"), StarkgramSettings.deletedOpacityPercent(accountId: accountId), 10, 100))
++        append(3, .toggle(.deletedTintEnabled, strings.t("custom.tint"), value(.deletedTintEnabled), true))
++        append(3, .disclosure(strings.t("custom.tintColor"), StarkgramSettings.deletedTintHex(accountId: accountId), 10))
++        append(3, .input("deletedTintHex", strings.t("custom.tintHex"), StarkgramSettings.deletedTintHex(accountId: accountId), "#D92626"))
++        append(3, .customToggle("deletedBorder", strings.t("custom.border"), StarkgramSettings.deletedOutlineEnabled(accountId: accountId), true))
++        let colorKeys = ["mark.color.red", "mark.color.gold", "mark.color.blue", "mark.color.purple"]
++        append(3, .disclosure(strings.t("custom.borderColor"), strings.t(colorKeys[min(3, StarkgramSettings.deletedOutlineColorIndex(accountId: accountId))]), 11))
++        append(3, .slider("deletedBorderWidth", strings.t("custom.borderWidth"), StarkgramSettings.deletedBorderWidthTenths(accountId: accountId), 5, 40))
++        exclusions(section: 4)
++        append(5, .footer(strings.t("custom.deletedFooter")))
++    case .edited:
++        append(1, .preview(page))
++        append(2, .slider("editedOpacity", strings.t("custom.oldOpacity"), StarkgramSettings.editedOpacityPercent(accountId: accountId), 10, 100))
++        let customText = StarkgramSettings.stringValue(accountId: accountId, key: "editedMarkText")
++        append(2, .input("editedMarkText", strings.t("mark.editedTitle"), customText, strings.t("mark.edited")))
++        exclusions(section: 3)
++        append(4, .footer(strings.t("custom.editedFooter")))
++    case .menu:
++        append(1, .toggle(.showStarkMenuButton, strings.t("showStarkMenuButton"), value(.showStarkMenuButton), true))
++        append(1, .footer(strings.t("custom.menuButtonFooter")))
++        let sections: [(String, [String])] = [
++            ("custom.menuStark", ["stark.markReadGhost", "stark.ghostChat", "stark.autoTranslate", "stark.hideChat", "stark.block", "stark.trackOnline", "stark.copyChatId", "stark.selfDestruct"]),
++            ("custom.menuTelegram", ["tg.search", "tg.mute", "tg.select", "tg.clear", "tg.profile"]),
++            ("custom.menuProfile", ["profile.gift", "profile.wallpaper", "profile.autoDelete", "profile.translate", "profile.block", "profile.discussion", "profile.stats", "profile.report", "profile.leave"])
++        ]
++        for (index, section) in sections.enumerated() {
++            let sectionId = ItemListSectionId(2 + index)
++            append(sectionId, .header(strings.t(section.0)))
++            for key in section.1 {
++                append(sectionId, .customToggle("menu.\(key)", strings.t("menu.\(key)"), StarkgramSettings.menuActionVisible(accountId: accountId, key: key), true))
++            }
++        }
++        append(5, .disclosure(strings.t("custom.menuReset"), "", 12))
++        append(5, .footer(strings.t("custom.menuFooter")))
++    case .font:
++        append(1, .preview(page))
++        let selected = StarkgramSettings.fontPreset(accountId: accountId)
++        for (index, preset) in starkgramFontPresets.enumerated() {
++            let title = preset.key == "system" ? strings.t(preset.title) : preset.title
++            let available = preset.fontName.map { UIFont(name: $0, size: 17.0) != nil } ?? true
++            let label = !available ? strings.t("custom.fontUnavailable") : (selected == preset.key ? "✓" : "")
++            append(1, .disclosure(title, label, 20 + index))
++        }
++        append(2, .header(strings.t("custom.fontYours")))
++        append(2, .disclosure(strings.t("custom.fontImport"), StarkgramSettings.customFontName(accountId: accountId) ?? "", 30))
++        append(2, .footer(strings.t("custom.fontFooter")))
++    case .glass:
++        append(1, .preview(page))
++        append(2, .header(strings.t("custom.glassStyle")))
++        let style = StarkgramSettings.glassStyle(accountId: accountId)
++        for (index, key) in ["custom.glassStandard", "custom.glassLiquid", "custom.glassTransparent", "custom.glassFrosted"].enumerated() {
++            append(2, .disclosure(strings.t(key), style == index ? "✓" : "", 40 + index))
++        }
++        append(2, .slider("glassValue", strings.t(style == 0 ? "custom.glassTransparency" : "custom.glassColor"), StarkgramSettings.glassValuePercent(accountId: accountId), 0, 100))
++        append(3, .toggle(.chatListBackgroundInChats, strings.t("chatListBackgroundInChats"), value(.chatListBackgroundInChats), true))
++        let selected = StarkgramSettings.selectedBackground(accountId: accountId)
++        append(3, .disclosure(strings.t("custom.chooseBackground"), selected.isEmpty ? strings.t("custom.backgroundNone") : selected, 50))
++        append(3, .footer(strings.t("custom.glassFooter")))
++    case .backgrounds:
++        append(1, .preview(page))
++        append(2, .header(strings.t("custom.backgrounds")))
++        let files = StarkgramSettings.backgroundFiles()
++        let selected = StarkgramSettings.selectedBackground(accountId: accountId)
++        if files.isEmpty {
++            append(2, .footer(strings.t("custom.backgroundNone")))
++        }
++        for (index, file) in files.prefix(12).enumerated() {
++            append(2, .disclosure(file, selected == file ? "✓" : "", 51 + index))
++            append(2, .disclosure("\(strings.t("custom.backgroundDelete")): \(file)", "", 70 + index))
++        }
++        append(3, .disclosure(strings.t("custom.addBackground"), "", 50))
++        append(3, .footer(strings.t("custom.backgroundFooter")))
++    case .notch:
++        append(1, .preview(page))
++        append(2, .toggle(.notchBadgeEnabled, strings.t("notchBadgeEnabled"), value(.notchBadgeEnabled), true))
++        let selected = StarkgramSettings.notchBadgeVariant(accountId: accountId)
++        for (index, variant) in starkgramNotchVariants.enumerated() {
++            append(2, .disclosure(strings.t("notch.\(variant)"), selected == variant ? "✓" : "", 90 + index))
++        }
++        append(2, .footer(strings.t("custom.notchFooter")))
++    }
++    return entries
++}
++
++public func starkgramSubpageController(context: AccountContext, page: StarkgramSubpage) -> ViewController {
++    let accountPeerId = context.account.peerId
++    let accountId = accountPeerId.toInt64()
++    let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
++    var refreshCounter = 0
++    func bump() { refreshCounter += 1; refresh.set(refreshCounter) }
++    weak var weakController: ViewController?
++
++    func applyFont(name: String?) {
++        let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
++            var current = current
++            current.chatBubbleSettings.customMessageFontName = name
++            return current
++        }).startStandalone()
++    }
++
++    let arguments = StarkgramSubpageArguments(toggleSetting: { setting, value in
++        StarkgramSettings.setBool(accountId: accountId, setting: setting, value: value)
++        bump()
++    }, toggleCustom: { key, value in
++        switch key {
++        case "exclude.private": StarkgramSettings.setBool(accountId: accountId, setting: .saveHistoryPrivateChats, value: !value)
++        case "exclude.channels": StarkgramSettings.setBool(accountId: accountId, setting: .saveHistoryChannels, value: !value)
++        case "exclude.bots": StarkgramSettings.setBool(accountId: accountId, setting: .saveHistoryForBots, value: !value)
++        case "exclude.groups": StarkgramSettings.setBool(accountId: accountId, setting: .saveHistoryGroups, value: !value)
++        case "exclude.supergroups": StarkgramSettings.setBool(accountId: accountId, setting: .saveHistorySupergroups, value: !value)
++        case "exclude.blocked": StarkgramSettings.setBool(accountId: accountId, setting: .saveHistoryBlockedUsers, value: !value)
++        case "exclude.own": StarkgramSettings.setBool(accountId: accountId, setting: .saveHistoryOwnMessages, value: !value)
++        case "deletedBorder": StarkgramSettings.setDeletedOutlineEnabled(accountId: accountId, value: value)
++        default:
++            if key.hasPrefix("menu.") {
++                StarkgramSettings.setMenuActionVisible(accountId: accountId, key: String(key.dropFirst(5)), value: value)
++            }
++        }
++        bump()
++    }, action: { index in
++        switch page {
++        case .deleted:
++            if index >= 0 && index < StarkgramSettings.deletedIconPresets.count {
++                StarkgramSettings.setDeletedIconPreset(accountId: accountId, value: index)
++            } else if index == 10 {
++                starkgramPresentColorPicker(presenter: weakController, initialHex: StarkgramSettings.deletedTintHex(accountId: accountId), completion: { hex in
++                    StarkgramSettings.setDeletedTintHex(accountId: accountId, value: hex)
++                    bump()
++                })
++                return
++            } else if index == 11 {
++                // Red/gold/blue/purple cycle; no green accent.
++                let values = [0, 1, 2, 4]
++                let current = StarkgramSettings.deletedOutlineColorIndex(accountId: accountId)
++                let next = values.first(where: { $0 > current }) ?? values[0]
++                StarkgramSettings.setDeletedOutlineColorIndex(accountId: accountId, value: next)
++            }
++        case .menu:
++            if index == 12 {
++                StarkgramSettings.resetMenuActions(accountId: accountId)
++            }
++        case .font:
++            if index >= 20 && index < 20 + starkgramFontPresets.count {
++                let preset = starkgramFontPresets[index - 20]
++                if let fontName = preset.fontName, UIFont(name: fontName, size: 17.0) == nil {
++                    return
++                }
++                StarkgramSettings.setFontPreset(accountId: accountId, value: preset.key)
++                if let fontName = preset.fontName {
++                    StarkgramSettings.setCustomFontName(accountId: accountId, value: fontName)
++                    StarkgramSettings.setBool(accountId: accountId, setting: .customFontEnabled, value: true)
++                    applyFont(name: fontName)
++                } else {
++                    StarkgramSettings.setBool(accountId: accountId, setting: .customFontEnabled, value: false)
++                    applyFont(name: nil)
++                }
++            } else if index == 30 {
++                starkgramImportCustomFont(accountId: accountId, presenter: weakController, completion: {
++                    StarkgramSettings.setFontPreset(accountId: accountId, value: "custom")
++                    applyFont(name: StarkgramSettings.customFontName(accountId: accountId))
++                    bump()
++                })
++                return
++            }
++        case .glass:
++            if index >= 40 && index <= 43 {
++                StarkgramSettings.setGlassStyle(accountId: accountId, value: index - 40)
++                StarkgramSettings.setGlassValuePercent(accountId: accountId, value: index == 40 ? 0 : 35)
++            } else if index == 50 {
++                weakController?.push(starkgramSubpageController(context: context, page: .backgrounds))
++                return
++            }
++        case .backgrounds:
++            let files = StarkgramSettings.backgroundFiles()
++            if index == 50 {
++                starkgramPickBackgroundImage(presenter: weakController, completion: { bump() })
++                return
++            } else if index >= 51 && index < 51 + files.count {
++                let file = files[index - 51]
++                let selected = StarkgramSettings.selectedBackground(accountId: accountId)
++                StarkgramSettings.setSelectedBackground(accountId: accountId, value: selected == file ? "" : file)
++            } else if index >= 70 && index < 70 + files.count {
++                let file = files[index - 70]
++                if let dir = StarkgramSettings.backgroundsDirectory {
++                    try? FileManager.default.removeItem(at: dir.appendingPathComponent(file))
++                }
++                if StarkgramSettings.selectedBackground(accountId: accountId) == file {
++                    StarkgramSettings.setSelectedBackground(accountId: accountId, value: "")
++                }
++            }
++        case .notch:
++            if index >= 90 && index < 90 + starkgramNotchVariants.count {
++                let variant = starkgramNotchVariants[index - 90]
++                StarkgramSettings.setNotchBadgeVariant(accountId: accountId, value: variant)
++                StarkgramSettings.setBool(accountId: accountId, setting: .notchBadgeEnabled, value: true)
++                if variant == "photo" {
++                    starkgramPickNotchPhoto(presenter: weakController, completion: { bump() })
++                    return
++                }
++            }
++        case .edited:
++            break
++        }
++        bump()
++    }, slider: { key, value in
++        switch key {
++        case "deletedOpacity": StarkgramSettings.setDeletedOpacityPercent(accountId: accountId, value: value)
++        case "editedOpacity": StarkgramSettings.setEditedOpacityPercent(accountId: accountId, value: value)
++        case "deletedBorderWidth": StarkgramSettings.setDeletedBorderWidthTenths(accountId: accountId, value: value)
++        case "glassValue": StarkgramSettings.setGlassValuePercent(accountId: accountId, value: value)
++        default: break
++        }
++        // Preview refreshes on release via bump in slider item completion;
++        // here only storage updates to avoid rebuilding while dragging.
++    }, text: { key, value in
++        switch key {
++        case "deletedMarkText":
++            StarkgramSettings.setDeletedMarkText(accountId: accountId, value: String(value.prefix(24)))
++            if !value.isEmpty {
++                StarkgramSettings.setIntValue(accountId: accountId, key: "deletedIconPreset", value: -1)
++            }
++        case "editedMarkText":
++            StarkgramSettings.setEditedMarkText(accountId: accountId, value: String(value.prefix(24)))
++        case "deletedTintHex":
++            let hex = value.trimmingCharacters(in: .whitespaces).uppercased()
++            if starkgramColor(fromHex: hex) != nil {
++                StarkgramSettings.setDeletedTintHex(accountId: accountId, value: hex.hasPrefix("#") ? hex : "#\(hex)")
++            }
++        default: break
++        }
++    })
++
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get(), StarkgramSettings.uiVersion)
++    |> deliverOnMainQueue
++    |> map { presentationData, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        var presentationData = presentationData
++        StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t(page.titleKey)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: starkgramSubpageEntries(context: context, page: page, strings: strings), style: .blocks, animateChanges: true)
++        return (controllerState, (listState, arguments))
++    }
++    let controller = ItemListController(context: context, state: signal)
++    weakController = controller
++    return controller
++}
++
++public func starkgramCustomAccentTheme(_ theme: PresentationTheme) -> PresentationTheme {
++    let red = UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0)
++    let gold = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0)
++    let list = theme.list.withUpdated(
++        itemAccentColor: red,
++        sectionHeaderTextColor: gold,
++        itemSwitchColors: theme.list.itemSwitchColors.withUpdated(contentColor: red, positiveColor: gold, negativeColor: gold)
++    )
++    return PresentationTheme(name: theme.name, index: theme.index, referenceTheme: theme.referenceTheme, overallDarkAppearance: theme.overallDarkAppearance, intro: theme.intro, passcode: theme.passcode, rootController: theme.rootController, list: list, chatList: theme.chatList, chat: theme.chat, actionSheet: theme.actionSheet, contextMenu: theme.contextMenu, inAppNotification: theme.inAppNotification, chart: theme.chart, preview: theme.preview)
++}
++
++public func starkgramColor(fromHex hex: String) -> UIColor? {
++    var value = hex.trimmingCharacters(in: .whitespaces)
++    if value.hasPrefix("#") { value = String(value.dropFirst()) }
++    guard value.count == 6, let number = UInt32(value, radix: 16) else { return nil }
++    return UIColor(red: CGFloat((number >> 16) & 0xff) / 255.0, green: CGFloat((number >> 8) & 0xff) / 255.0, blue: CGFloat(number & 0xff) / 255.0, alpha: 1.0)
++}
++
++public func starkgramHex(from color: UIColor) -> String {
++    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
++    color.getRed(&r, green: &g, blue: &b, alpha: &a)
++    return String(format: "#%02X%02X%02X", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
++}
++
++private final class StarkgramColorPickerDelegate: NSObject, UIColorPickerViewControllerDelegate {
++    let completion: (String) -> Void
++    var retainedSelf: StarkgramColorPickerDelegate?
++    init(completion: @escaping (String) -> Void) { self.completion = completion }
++    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
++        completion(starkgramHex(from: viewController.selectedColor))
++        retainedSelf = nil
++    }
++}
++
++private func starkgramPresentColorPicker(presenter: UIViewController?, initialHex: String, completion: @escaping (String) -> Void) {
++    guard let presenter else { return }
++    let picker = UIColorPickerViewController()
++    picker.selectedColor = starkgramColor(fromHex: initialHex) ?? .red
++    picker.supportsAlpha = false
++    let delegate = StarkgramColorPickerDelegate(completion: completion)
++    delegate.retainedSelf = delegate
++    picker.delegate = delegate
++    presenter.present(picker, animated: true)
++}
++
++private final class StarkgramImagePickerDelegate: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
++    let destination: URL
++    let maxDimension: CGFloat
++    let completion: () -> Void
++    var retainedSelf: StarkgramImagePickerDelegate?
++    init(destination: URL, maxDimension: CGFloat, completion: @escaping () -> Void) {
++        self.destination = destination; self.maxDimension = maxDimension; self.completion = completion
++    }
++    func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
++        defer { retainedSelf = nil }
++        picker.dismiss(animated: true)
++        guard let image = info[.originalImage] as? UIImage else { completion(); return }
++        let scale = min(1.0, maxDimension / max(image.size.width, image.size.height))
++        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
++        let renderer = UIGraphicsImageRenderer(size: size)
++        let resized = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
++        if let data = resized.jpegData(compressionQuality: 0.82) {
++            try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
++            try? data.write(to: destination, options: [.atomic])
++        }
++        StarkgramSettings.bumpUIVersion()
++        completion()
++    }
++    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
++        picker.dismiss(animated: true)
++        retainedSelf = nil
++        completion()
++    }
++}
++
++private func starkgramPickImage(presenter: UIViewController?, destination: URL, maxDimension: CGFloat, completion: @escaping () -> Void) {
++    guard let presenter, UIImagePickerController.isSourceTypeAvailable(.photoLibrary) else { completion(); return }
++    let picker = UIImagePickerController()
++    picker.sourceType = .photoLibrary
++    let delegate = StarkgramImagePickerDelegate(destination: destination, maxDimension: maxDimension, completion: completion)
++    delegate.retainedSelf = delegate
++    picker.delegate = delegate
++    presenter.present(picker, animated: true)
++}
++
++private func starkgramPickBackgroundImage(presenter: UIViewController?, completion: @escaping () -> Void) {
++    guard let dir = StarkgramSettings.backgroundsDirectory else { completion(); return }
++    let existing = StarkgramSettings.backgroundFiles()
++    if existing.count >= 12 {
++        completion()
++        return
++    }
++    let name = "bg-\(Int(Date().timeIntervalSince1970)).jpg"
++    starkgramPickImage(presenter: presenter, destination: dir.appendingPathComponent(name), maxDimension: 1600, completion: completion)
++}
++
++private func starkgramPickNotchPhoto(presenter: UIViewController?, completion: @escaping () -> Void) {
++    guard let url = StarkgramSettings.notchPhotoURL else { completion(); return }
++    starkgramPickImage(presenter: presenter, destination: url, maxDimension: 800, completion: completion)
++}
++
++// MARK: - Preview and slider items
++
++private final class StarkgramPreviewItem: ListViewItem, ItemListItem {
++    let presentationData: ItemListPresentationData
++    let page: StarkgramSubpage
++    let sectionId: ItemListSectionId
++    init(presentationData: ItemListPresentationData, page: StarkgramSubpage, sectionId: ItemListSectionId) {
++        self.presentationData = presentationData; self.page = page; self.sectionId = sectionId
++    }
++    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 132.0), insets: UIEdgeInsets())
++        Queue.mainQueue().async {
++            let node = StarkgramPreviewItemNode()
++            node.contentSize = layout.contentSize
++            node.insets = layout.insets
++            node.apply(item: self)
++            completion(node, { return (nil, { _ in }) })
++        }
++    }
++    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 132.0), insets: UIEdgeInsets())
++        Queue.mainQueue().async {
++            if let nodeValue = node() as? StarkgramPreviewItemNode {
++                nodeValue.apply(item: self)
++            }
++            completion(layout, { _ in })
++        }
++    }
++    var selectable: Bool { return false }
++    func selected(listView: ListView) {}
++}
++
++private final class StarkgramPreviewItemNode: ListViewItemNode {
++    private let incoming = UILabel()
++    private let outgoing = UILabel()
++    private let badge = UILabel()
++    private var pendingItem: StarkgramPreviewItem?
++
++    override init() { super.init(layerBacked: false) }
++
++    override func didLoad() {
++        super.didLoad()
++        for label in [incoming, outgoing, badge] {
++            label.numberOfLines = 2
++            label.layer.cornerRadius = 14.0
++            label.clipsToBounds = true
++            label.textAlignment = .center
++            self.view.addSubview(label)
++        }
++        if let pendingItem { self.apply(item: pendingItem) }
++    }
++
++    func apply(item: StarkgramPreviewItem) {
++        self.pendingItem = item
++        guard self.isNodeLoaded else { return }
++        let strings = StarkgramStrings(languageCode: StarkgramSettings.telegramLanguageCode)
++        let accountId = StarkgramSettings.globalIntValue(key: "previewAccountId", defaultValue: 0)
++        _ = accountId
++        let red = UIColor(red: 0.72, green: 0.10, blue: 0.10, alpha: 1.0)
++        let gold = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0)
++        self.view.backgroundColor = item.presentationData.theme.list.itemBlocksBackgroundColor
++        self.incoming.font = UIFont.systemFont(ofSize: 15.0)
++        self.outgoing.font = UIFont.systemFont(ofSize: 15.0)
++        self.incoming.textColor = item.presentationData.theme.list.itemPrimaryTextColor
++        self.outgoing.textColor = .white
++        self.incoming.backgroundColor = item.presentationData.theme.list.itemSecondaryTextColor.withAlphaComponent(0.18)
++        self.outgoing.backgroundColor = red
++        self.badge.isHidden = item.page != .notch
++        self.incoming.isHidden = item.page == .notch
++        self.outgoing.isHidden = item.page == .notch
++
++        switch item.page {
++        case .deleted:
++            self.incoming.text = strings.t("custom.previewIncoming")
++            let mark = StarkgramSettings.deletedMarkText(accountPeerId: PeerId(0), languageCode: strings.languageCode)
++            let text = NSMutableAttributedString(string: strings.t("custom.previewDeleted"), attributes: [.strikethroughStyle: NSUnderlineStyle.single.rawValue])
++            text.append(NSAttributedString(string: "  \(mark) 19:20"))
++            self.outgoing.attributedText = text
++            let opacity = CGFloat(StarkgramSettings.globalIntValue(key: "deletedOpacityPercent", defaultValue: 55)) / 100.0
++            self.outgoing.alpha = opacity
++            if StarkgramSettings.globalBool(setting: .deletedTintEnabled) || StarkgramSettings.intValue(accountId: 0, key: "deletedTintEnabled", defaultValue: 0) != 0 {
++                self.outgoing.backgroundColor = starkgramColor(fromHex: StarkgramSettings.globalStringValue(key: "deletedTintHex", defaultValue: "#D92626"))
++            }
++            let border = StarkgramSettings.globalIntValue(key: "deletedOutlineEnabled", defaultValue: 0) != 0
++            self.outgoing.layer.borderWidth = border ? CGFloat(StarkgramSettings.globalIntValue(key: "deletedBorderWidth", defaultValue: 15)) / 10.0 : 0.0
++            self.outgoing.layer.borderColor = gold.cgColor
++        case .edited:
++            self.incoming.text = strings.t("custom.previewIncoming")
++            let fade = CGFloat(StarkgramSettings.globalIntValue(key: "editedOpacityPercent", defaultValue: 65)) / 100.0
++            let text = NSMutableAttributedString(string: strings.t("custom.previewEdited") + "\n")
++            text.append(NSAttributedString(string: strings.t("custom.previewOld"), attributes: [
++                .strikethroughStyle: NSUnderlineStyle.single.rawValue,
++                .foregroundColor: UIColor.white.withAlphaComponent(fade)
++            ]))
++            self.outgoing.attributedText = text
++            self.outgoing.alpha = 1.0
++            self.outgoing.layer.borderWidth = 0.0
++        case .glass, .backgrounds:
++            self.incoming.text = strings.t("custom.previewIncoming")
++            self.outgoing.text = strings.t("custom.previewEdited")
++            let style = StarkgramSettings.globalIntValue(key: "glassStyle", defaultValue: 0)
++            let value = CGFloat(StarkgramSettings.globalIntValue(key: "glassValuePercent", defaultValue: 0)) / 100.0
++            if style == 0 {
++                self.outgoing.alpha = 1.0 - value * 0.8
++                self.incoming.alpha = 1.0 - value * 0.5
++            } else {
++                self.outgoing.backgroundColor = red.withAlphaComponent(0.25 + value * 0.65)
++                self.incoming.backgroundColor = UIColor.white.withAlphaComponent(0.18 + value * 0.4)
++                self.outgoing.alpha = 1.0
++                self.incoming.alpha = 1.0
++            }
++            self.outgoing.layer.borderWidth = style == 0 ? 0.0 : 1.0
++            self.outgoing.layer.borderColor = gold.withAlphaComponent(0.7).cgColor
++            if item.page == .backgrounds {
++                let selected = StarkgramSettings.globalStringValue(key: "selectedBackground")
++                if !selected.isEmpty, let dir = StarkgramSettings.backgroundsDirectory,
++                   let image = UIImage(contentsOfFile: dir.appendingPathComponent(selected).path) {
++                    self.view.layer.contents = image.cgImage
++                    self.view.layer.contentsGravity = .resizeAspectFill
++                } else {
++                    self.view.layer.contents = nil
++                }
++            }
++        case .font:
++            self.incoming.text = strings.t("custom.previewIncoming")
++            self.outgoing.text = "Starkgram AaBbCc 123"
++            if let name = StarkgramSettings.globalStringValue(key: "customFontName").isEmpty ? nil : StarkgramSettings.globalStringValue(key: "customFontName"),
++               let font = UIFont(name: name, size: 16.0) {
++                self.incoming.font = font
++                self.outgoing.font = font
++            }
++            self.outgoing.alpha = 1.0
++        case .notch:
++            self.badge.text = "✈ Starkgram"
++            self.badge.font = UIFont.boldSystemFont(ofSize: 15.0)
++            self.badge.textColor = gold
++            self.badge.backgroundColor = UIColor.black
++            self.badge.layer.borderWidth = 1.5
++            self.badge.layer.borderColor = red.cgColor
++            self.badge.layer.cornerRadius = 16.0
++        case .menu:
++            self.incoming.text = strings.t("custom.menuTitle")
++            self.outgoing.text = "✈ Starkgram"
++            self.outgoing.alpha = 1.0
++        }
++        self.setNeedsLayout()
++    }
++
++    override func layout() {
++        super.layout()
++        let width = self.bounds.width
++        self.incoming.frame = CGRect(x: 16.0, y: 14.0, width: min(280.0, width - 80.0), height: 44.0)
++        self.outgoing.frame = CGRect(x: max(16.0, width - 296.0), y: 68.0, width: min(280.0, width - 32.0), height: 50.0)
++        self.badge.frame = CGRect(x: (width - 170.0) / 2.0, y: 44.0, width: 170.0, height: 40.0)
++    }
++}
++
++private final class StarkgramCustomSliderItem: ListViewItem, ItemListItem {
++    let presentationData: ItemListPresentationData
++    let title: String
++    let value: Int
++    let minValue: Int
++    let maxValue: Int
++    let sectionId: ItemListSectionId
++    let updated: (Int) -> Void
++    init(presentationData: ItemListPresentationData, title: String, value: Int, minValue: Int, maxValue: Int, sectionId: ItemListSectionId, updated: @escaping (Int) -> Void) {
++        self.presentationData = presentationData; self.title = title; self.value = value
++        self.minValue = minValue; self.maxValue = maxValue; self.sectionId = sectionId; self.updated = updated
++    }
++    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 64.0), insets: UIEdgeInsets())
++        Queue.mainQueue().async {
++            let node = StarkgramCustomSliderItemNode()
++            node.contentSize = layout.contentSize
++            node.insets = layout.insets
++            node.apply(item: self)
++            completion(node, { return (nil, { _ in }) })
++        }
++    }
++    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 64.0), insets: UIEdgeInsets())
++        Queue.mainQueue().async {
++            if let nodeValue = node() as? StarkgramCustomSliderItemNode {
++                nodeValue.apply(item: self)
++            }
++            completion(layout, { _ in })
++        }
++    }
++    var selectable: Bool { return false }
++    func selected(listView: ListView) {}
++}
++
++private final class StarkgramCustomSliderItemNode: ListViewItemNode {
++    private let titleLabel = UILabel()
++    private let valueLabel = UILabel()
++    private let slider = UISlider()
++    private var updated: ((Int) -> Void)?
++    private var pendingItem: StarkgramCustomSliderItem?
++    private var isPercent = true
++
++    override init() { super.init(layerBacked: false) }
++
++    override func didLoad() {
++        super.didLoad()
++        self.titleLabel.font = UIFont.systemFont(ofSize: 17.0)
++        self.valueLabel.font = UIFont.systemFont(ofSize: 17.0)
++        self.valueLabel.textAlignment = .right
++        self.slider.tintColor = UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0)
++        self.slider.addTarget(self, action: #selector(self.sliderChanged), for: .valueChanged)
++        self.slider.addTarget(self, action: #selector(self.sliderEnded), for: [.touchUpInside, .touchUpOutside])
++        self.view.addSubview(self.titleLabel)
++        self.view.addSubview(self.valueLabel)
++        self.view.addSubview(self.slider)
++        if let pendingItem { self.apply(item: pendingItem) }
++    }
++
++    func apply(item: StarkgramCustomSliderItem) {
++        self.pendingItem = item
++        self.updated = item.updated
++        self.isPercent = item.maxValue == 100
++        guard self.isNodeLoaded else { return }
++        self.titleLabel.text = item.title
++        self.titleLabel.textColor = item.presentationData.theme.list.itemPrimaryTextColor
++        self.valueLabel.textColor = item.presentationData.theme.list.itemSecondaryTextColor
++        self.valueLabel.text = self.isPercent ? "\(item.value)%" : String(format: "%.1f", CGFloat(item.value) / 10.0)
++        self.slider.minimumValue = Float(item.minValue)
++        self.slider.maximumValue = Float(item.maxValue)
++        if abs(self.slider.value - Float(item.value)) > 0.5 {
++            self.slider.value = Float(item.value)
++        }
++        self.setNeedsLayout()
++    }
++
++    @objc private func sliderChanged() {
++        let value = Int(self.slider.value.rounded())
++        self.valueLabel.text = self.isPercent ? "\(value)%" : String(format: "%.1f", CGFloat(value) / 10.0)
++        self.updated?(value)
++    }
++
++    @objc private func sliderEnded() {
++        StarkgramSettings.bumpUIVersion()
++    }
++
++    override func layout() {
++        super.layout()
++        let width = self.bounds.width
++        self.titleLabel.frame = CGRect(x: 16.0, y: 6.0, width: width - 96.0, height: 22.0)
++        self.valueLabel.frame = CGRect(x: width - 76.0, y: 6.0, width: 60.0, height: 22.0)
++        self.slider.frame = CGRect(x: 16.0, y: 30.0, width: width - 32.0, height: 28.0)
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index 09a3f67f..0181f7d1 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -50,11 +50,10 @@ private enum StarkgramCategory: Int32, CaseIterable {
+     var subgroups: [StarkgramSubgroup] {
+         switch self {
+         case .chat: return [
+-            StarkgramSubgroup(key: "subgroup.deletedEdited", settings: [.saveDeletedMessages, .saveEditedHistory, .translucentDeletedMessages, .saveHistoryPrivateChats, .saveHistoryForBots, .saveHistoryGroups, .saveHistorySupergroups, .saveHistoryChannels, .saveHistoryBlockedUsers, .saveHistoryOwnMessages]),
+-            StarkgramSubgroup(key: "subgroup.translation", settings: [.translatorEnabled]),
++            // Patch 0041: exact reference order, built manually below.
++            StarkgramSubgroup(key: "subgroup.chatMain", settings: []),
+             StarkgramSubgroup(key: "subgroup.gestures", settings: [.preventAccidentalSwipes]),
+-            StarkgramSubgroup(key: "subgroup.streaks", settings: [.streaksEnabled, .streakRestoreEnabled]),
+-            StarkgramSubgroup(key: "subgroup.messages", settings: [.showMessageSeconds, .showForwardCount, .zalgoFilterEnabled, .hideReactionsInPrivateChats, .hideReactionsInGroups, .hideReactionsInChannels, .disableWelcomeSticker, .confirmStickerSend, .confirmGifSend, .confirmVoiceSend, .hideQuickShare, .messageShotEnabled, .messageInfoIcons, .formatToolbarEnabled, .contextMenuDetails, .contextMenuHideMessage, .contextMenuRepeatMessage, .contextMenuAddFilter, .contextMenuShadowBan, .contextMenuUserMessages, .contextMenuReactionsPanel, .adminShortcuts]),
++            StarkgramSubgroup(key: "subgroup.messages", settings: [ .showForwardCount, .zalgoFilterEnabled, .hideReactionsInPrivateChats, .hideReactionsInGroups, .hideReactionsInChannels, .disableWelcomeSticker, .confirmStickerSend, .confirmGifSend, .confirmVoiceSend, .hideQuickShare, .messageShotEnabled, .messageInfoIcons, .formatToolbarEnabled, .contextMenuDetails, .contextMenuHideMessage, .contextMenuRepeatMessage, .contextMenuAddFilter, .contextMenuShadowBan, .contextMenuUserMessages, .contextMenuReactionsPanel, .adminShortcuts]),
+             StarkgramSubgroup(key: "subgroup.filters", settings: [.filtersEnabled, .filtersEnabledInChats, .filtersOutsideChats]),
+             StarkgramSubgroup(key: "subgroup.composer", settings: [.hideComposerAttachButton, .hideComposerEmojiButton, .hideComposerMicButton, .hideComposerCommandsButton, .hideComposerGiftButton, .hideComposerAIButton, .hideComposerAutodeleteButton, .disableAttachmentPopup, .disableEmojiPopup, .hideBotCommandsMenuButton, .hideMenuReply, .hideMenuCopy, .hideMenuTranslate, .hideMenuPin, .hideMenuForward, .hideMenuReport, .hideMenuSelect])
+         ]
+@@ -203,6 +202,36 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 if matches(key) || matches(subgroup.key) { srow(.disclosure(strings.t(key), label, index)) }
+             }
+             switch (category, subgroup.key) {
++            case (.chat, "subgroup.chatMain"):
++                func toggleRow(_ setting: StarkgramSetting) {
++                    if matches(setting.rawValue) || matches(subgroup.key) {
++                        srow(.toggle(setting, strings.t(setting.rawValue), value(setting), true))
++                    }
++                }
++                toggleRow(.saveDeletedMessages)
++                disclosure("custom.configureDeleted", "", 40)
++                toggleRow(.saveEditedHistory)
++                disclosure("custom.configureEdited", "", 41)
++                toggleRow(.translatorEnabled)
++                disclosure("custom.translationService", strings.t(StarkgramSettings.translationService(accountId: accountId) == 1 ? "custom.serviceApple" : "custom.serviceTelegram"), 42)
++                let targetLanguage = StarkgramSettings.translationTargetLanguage(accountId: accountId)
++                disclosure("custom.translationLanguage", targetLanguage.isEmpty ? strings.t("custom.langDefault") : starkgramLanguageName(targetLanguage), 43)
++                if matches("custom.translationService") || matches(subgroup.key) { srow(.footer(strings.t("custom.translationFooter"))) }
++                disclosure("custom.readAll", "", 44)
++                toggleRow(.sendWithEnter)
++                toggleRow(.showMessageSeconds)
++                disclosure("custom.customizeMenu", "", 45)
++                if matches("custom.streaks") || matches(subgroup.key) { srow(.header(strings.t("custom.streaks"))) }
++                toggleRow(.streaksEnabled)
++                toggleRow(.streakShowInChatList)
++                toggleRow(.streakShowInChatHeader)
++                toggleRow(.streakShowInProfile)
++                toggleRow(.streakRestoreEnabled)
++                disclosure("action.streaks", "", 17)
++                if matches("custom.streaks") || matches(subgroup.key) { srow(.footer(strings.t("custom.streakFooter"))) }
++                disclosure("custom.selfDestructAfter", starkgramDurationLabel(seconds: StarkgramSettings.selfDestructSeconds(accountId: accountId), strings: strings), 46)
++                if matches("custom.selfDestruct") || matches(subgroup.key) { srow(.footer(strings.t("custom.selfDestructFooter"))) }
++                disclosure("action.savedHistoryByChat", StarkgramHistoryStore.savedMessageCount(accountPeerId: accountPeerId) == 0 ? strings.t("action.empty") : "\(StarkgramHistoryStore.savedMessageCount(accountPeerId: accountPeerId))", 19)
+             case (.chat, "subgroup.deletedEdited"):
+                 let colorKeys = ["mark.color.red", "mark.color.gold", "mark.color.blue", "mark.color.green", "mark.color.purple"]
+                 if matches("mark.deletedTitle") { srow(.markInput(strings.t("mark.deletedTitle"), StarkgramSettings.deletedMarkText(accountPeerId: accountPeerId, languageCode: strings.languageCode), strings.t("mark.deleted"), true)) }
+@@ -236,7 +265,12 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 disclosure("action.quickGhost", strings.t(value(.ghostModeEnabled) ? "action.on" : "action.off"), 3)
+             case (.privacy, "subgroup.streamer"):
+                 disclosure("action.quickStreamer", strings.t(value(.streamerMode) ? "action.on" : "action.off"), 4)
++            case (.appearance, "subgroup.backgrounds"):
++                disclosure("custom.appearanceBackgrounds", StarkgramSettings.selectedBackground(accountId: accountId).isEmpty ? strings.t("custom.backgroundNone") : StarkgramSettings.selectedBackground(accountId: accountId), 49)
++                disclosure("custom.appearanceGlass", "", 48)
++                disclosure("custom.appearanceNotch", strings.t("notch.\(StarkgramSettings.notchBadgeVariant(accountId: accountId))"), 50)
+             case (.appearance, "subgroup.bubblesFont"):
++                disclosure("custom.appearanceFont", strings.t(starkgramFontPresets.first(where: { $0.key == StarkgramSettings.fontPreset(accountId: accountId) })?.title ?? "custom.fontSystem"), 47)
+                 disclosure("action.bubbleRadius", "\(StarkgramSettings.globalIntValue(key: "bubbleCornerRadius", defaultValue: 0)) pt", 10)
+                 disclosure("action.avatarRadius", StarkgramSettings.avatarCornerRadiusPercent < 0 ? strings.t("action.default") : "\(StarkgramSettings.avatarCornerRadiusPercent)%", 11)
+                 disclosure("action.chatWidth", "\(StarkgramSettings.chatWidthPercent)%", 12)
+@@ -378,6 +412,28 @@ private func starkgramSettingsController(context: AccountContext, category: Star
+                     bump()
+                 })
+             }
++        case 40:
++            weakController?.push(starkgramSubpageController(context: context, page: .deleted))
++        case 41:
++            weakController?.push(starkgramSubpageController(context: context, page: .edited))
++        case 42:
++            starkgramTranslationServiceSheet(context: context, accountId: accountId, presenter: weakController, completion: bump)
++        case 43:
++            starkgramTranslationLanguageSheet(context: context, accountId: accountId, presenter: weakController, completion: bump)
++        case 44:
++            starkgramReadAllSheet(context: context, presenter: weakController, completion: bump)
++        case 45:
++            weakController?.push(starkgramSubpageController(context: context, page: .menu))
++        case 46:
++            starkgramSelfDestructSheet(context: context, accountId: accountId, presenter: weakController, completion: bump)
++        case 47:
++            weakController?.push(starkgramSubpageController(context: context, page: .font))
++        case 48:
++            weakController?.push(starkgramSubpageController(context: context, page: .glass))
++        case 49:
++            weakController?.push(starkgramSubpageController(context: context, page: .backgrounds))
++        case 50:
++            weakController?.push(starkgramSubpageController(context: context, page: .notch))
+         case 23:
+             if let url = URL(string: "https://github.com/Nikushh/Starkgram/issues") {
+                 UIApplication.shared.open(url, options: [:], completionHandler: nil)
+@@ -875,3 +931,90 @@ private func starkgramConfirmReset(context: AccountContext, accountId: Int64, pr
+         })
+     ]), in: .window(.root))
+ }
++
++
++// MARK: - Patch 0041 sheets
++
++func starkgramLanguageName(_ code: String) -> String {
++    let names = ["en": "English", "ar": "العربية", "zh": "中文", "fr": "Français", "de": "Deutsch", "it": "Italiano", "ja": "日本語", "ko": "한국어", "pt": "Português", "ru": "Русский", "es": "Español", "uk": "Українська"]
++    return names[code] ?? code
++}
++
++func starkgramDurationLabel(seconds: Int, strings: StarkgramStrings) -> String {
++    if seconds < 60 { return String(format: strings.t("duration.seconds"), seconds) }
++    if seconds < 3600 { return String(format: strings.t("duration.minutes"), seconds / 60) }
++    if seconds < 86400 { return String(format: strings.t("duration.hours"), seconds / 3600) }
++    return String(format: strings.t("duration.days"), seconds / 86400)
++}
++
++private func starkgramTranslationServiceSheet(context: AccountContext, accountId: Int64, presenter: ViewController?, completion: @escaping () -> Void) {
++    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    presenter?.present(textAlertController(context: context, title: strings.t("custom.translationService"), text: strings.t("custom.serviceGoogleNote"), actions: [
++        TextAlertAction(type: .defaultAction, title: strings.t("custom.serviceTelegram"), action: {
++            StarkgramSettings.setTranslationService(accountId: accountId, value: 0)
++            completion()
++        }),
++        TextAlertAction(type: .defaultAction, title: strings.t("custom.serviceApple"), action: {
++            StarkgramSettings.setTranslationService(accountId: accountId, value: 1)
++            completion()
++        }),
++        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
++    ]), in: .window(.root))
++}
++
++private func starkgramTranslationLanguageSheet(context: AccountContext, accountId: Int64, presenter: ViewController?, completion: @escaping () -> Void) {
++    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    let codes = ["", "en", "ar", "zh", "fr", "de", "it", "ja", "ko", "pt", "ru", "es", "uk"]
++    var actions: [TextAlertAction] = codes.map { code in
++        TextAlertAction(type: .defaultAction, title: code.isEmpty ? strings.t("custom.langDefault") : starkgramLanguageName(code), action: {
++            StarkgramSettings.setTranslationTargetLanguage(accountId: accountId, value: code)
++            let _ = updateTranslationSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
++                return current.withUpdatedTranslateToLanguage(code.isEmpty ? nil : code)
++            }).startStandalone()
++            completion()
++        })
++    }
++    actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
++    presenter?.present(textAlertController(context: context, title: strings.t("custom.translationLanguage"), text: strings.t("custom.translationFooter"), actions: actions), in: .window(.root))
++}
++
++private func starkgramReadAllSheet(context: AccountContext, presenter: ViewController?, completion: @escaping () -> Void) {
++    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    let signal = combineLatest(
++        context.engine.messages.unreadChatListPeerIds(groupId: .root, filterPredicate: nil),
++        context.engine.messages.unreadChatListPeerIds(groupId: .archive, filterPredicate: nil)
++    ) |> take(1) |> deliverOnMainQueue
++    let _ = signal.startStandalone(next: { rootIds, archiveIds in
++        let peerIds = Array(Set(rootIds + archiveIds))
++        let text = strings.t("custom.readAllEverywhereNote") + "\n" + strings.t("custom.readAllLocalNote")
++        presenter?.present(textAlertController(context: context, title: String(format: strings.t("custom.readAllTitle"), peerIds.count), text: text, actions: [
++            TextAlertAction(type: .defaultAction, title: strings.t("custom.readAllEverywhere"), action: {
++                let _ = context.engine.messages.markAllChatsAsReadInteractively(items: [(groupId: .root, filterPredicate: nil), (groupId: .archive, filterPredicate: nil)]).startStandalone()
++                completion()
++            }),
++            TextAlertAction(type: .defaultAction, title: strings.t("custom.readAllLocal"), action: {
++                // Suppress receipts first, then clear counters locally.
++                StarkgramSettings.setLocalOnlyRead(accountPeerId: context.account.peerId, peerIds: peerIds)
++                let _ = context.engine.messages.markAllChatsAsReadInteractively(items: [(groupId: .root, filterPredicate: nil), (groupId: .archive, filterPredicate: nil)]).startStandalone()
++                completion()
++            }),
++            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
++        ]), in: .window(.root))
++    })
++}
++
++private func starkgramSelfDestructSheet(context: AccountContext, accountId: Int64, presenter: ViewController?, completion: @escaping () -> Void) {
++    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    var actions: [TextAlertAction] = StarkgramSettings.selfDestructDurations.map { seconds in
++        TextAlertAction(type: .defaultAction, title: starkgramDurationLabel(seconds: seconds, strings: strings), action: {
++            StarkgramSettings.setSelfDestructSeconds(accountId: accountId, value: seconds)
++            completion()
++        })
++    }
++    actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
++    presenter?.present(textAlertController(context: context, title: strings.t("custom.selfDestructAfter"), text: strings.t("custom.selfDestructFooter"), actions: actions), in: .window(.root))
++}
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+index 074c704d..dfbaa953 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift
+@@ -825,6 +825,26 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
+                 }
+             }
+ 
++            // Starkgram self-destruct (patch 0041): record own messages
++            // in enabled chats for deletion for everyone after the delay.
++            if StarkgramSettings.isSelfDestructChat(accountPeerId: account.peerId, peerId: peerId) {
++                let seconds = StarkgramSettings.selfDestructSeconds(accountId: account.peerId.toInt64())
++                if seconds > 0 {
++                    var records: [StarkgramSettings.SelfDestructRecord] = []
++                    for messageId in resultIds {
++                        guard let messageId, let message = transaction.getMessage(messageId) else { continue }
++                        // Skip scheduled messages: they are not sent yet.
++                        if message.attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute }) { continue }
++                        records.append(StarkgramSettings.SelfDestructRecord(
++                            peerId: peerId.toInt64(),
++                            globallyUniqueId: message.globallyUniqueId ?? 0,
++                            timestamp: message.timestamp,
++                            fireAt: Date().timeIntervalSince1970 + TimeInterval(seconds)
++                        ))
++                    }
++                    StarkgramSettings.addSelfDestructRecords(accountPeerId: account.peerId, records: records)
++                }
++            }
+             return (resultIds, ephemeralMessageIds)
+         }
+         |> map { resultIds, ephemeralMessageIds -> [MessageId?] in
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramExtras.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramExtras.swift
+index 222a2a4d..aac2ab2b 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramExtras.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramExtras.swift
+@@ -43,6 +43,7 @@ public enum StarkgramStreaks {
+     }
+ 
+     private static func save(accountId: Int64, _ store: [String: PeerStreak]) {
++        lengthCache.removeValue(forKey: "\(accountId)")
+         guard let data = try? JSONEncoder().encode(store), let url = fileURL(accountId: accountId) else { return }
+         try? data.write(to: url, options: [.atomic])
+         writeWidgetSnapshot(accountId: accountId, store: store)
+@@ -99,6 +100,28 @@ public enum StarkgramStreaks {
+         return length
+     }
+ 
++    private static var lengthCache: [String: (day: String, lengths: [Int64: Int])] = [:]
++
++    /// Cached streak length for chat-list/header/profile badges
++    /// (patch 0041): the store file is read at most once per day per
++    /// account unless a message is recorded.
++    public static func length(accountPeerId: PeerId, peerId: PeerId) -> Int {
++        guard StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .streaksEnabled) else { return 0 }
++        lock.lock(); defer { lock.unlock() }
++        let accountId = accountPeerId.toInt64()
++        let today = dayKey(Date())
++        if let cached = lengthCache["\(accountId)"], cached.day == today {
++            return cached.lengths[peerId.toInt64()] ?? 0
++        }
++        let store = load(accountId: accountId)
++        var lengths: [Int64: Int] = [:]
++        for entry in store.values {
++            lengths[entry.peerId] = streakLength(entry)
++        }
++        lengthCache["\(accountId)"] = (today, lengths)
++        return lengths[peerId.toInt64()] ?? 0
++    }
++
+     public struct Row {
+         public var peerId: Int64
+         public var name: String
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 08d3ef1a..6dd283c4 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -387,6 +387,150 @@ public struct StarkgramStrings {
+         "ghost.diag.online": "online",
+         "ghost.diag.typing": "sta scrivendo/registrando",
+         "ghost.diag.upload": "progresso upload",
++        "sendWithEnter": "Invia con Invio",
++        "showStarkMenuButton": "Mostra pulsante menu Starkgram",
++        "streakShowInChatList": "Serie nell'elenco chat",
++        "streakShowInChatHeader": "Serie nell'intestazione della chat",
++        "streakShowInProfile": "Serie nel profilo",
++        "deletedTintEnabled": "Colora bolla eliminati",
++        "chatListBackgroundInChats": "Sfondo elenco chat nelle chat",
++        "notchBadgeEnabled": "Badge Starkgram nel notch",
++        "custom.chatMain": "Chat",
++        "subgroup.chatMain": "Chat",
++        "custom.configureDeleted": "Configura messaggi eliminati",
++        "custom.configureEdited": "Configura cronologia modifiche",
++        "custom.translationService": "Servizio di traduzione",
++        "custom.translationLanguage": "Lingua di traduzione",
++        "custom.readAll": "Leggi tutti i messaggi",
++        "custom.customizeMenu": "Personalizza menu",
++        "custom.streaks": "Serie",
++        "custom.selfDestruct": "Autodistruzione dei miei messaggi",
++        "custom.selfDestructAfter": "Elimina i miei messaggi per tutti dopo",
++        "custom.deletedTitle": "Messaggi eliminati",
++        "custom.editedTitle": "Cronologia modifiche",
++        "custom.menuTitle": "Personalizza menu",
++        "custom.fontTitle": "Font",
++        "custom.glassTitle": "Chat in vetro",
++        "custom.backgroundsTitle": "Sfondi chat",
++        "custom.notchTitle": "Badge notch Starkgram",
++        "custom.previewIncoming": "Ciao! Ci vediamo ancora oggi?",
++        "custom.previewDeleted": "Questo messaggio è stato eliminato",
++        "custom.previewEdited": "Arrivo tra dieci minuti",
++        "custom.previewOld": "Arrivo tra un'ora",
++        "custom.icon": "Icona eliminati",
++        "custom.iconText": "Testo/emoji personalizzata",
++        "custom.iconCustom": "Personalizzata",
++        "custom.opacity": "Opacità bolla",
++        "custom.tint": "Colora bolla",
++        "custom.tintColor": "Colore tinta",
++        "custom.tintHex": "Colore esadecimale",
++        "custom.border": "Mostra bordo",
++        "custom.borderColor": "Colore bordo",
++        "custom.borderWidth": "Spessore bordo",
++        "custom.exclusions": "Esclusioni",
++        "custom.excludeSecret": "Chat segrete (mai salvate)",
++        "custom.excludePrivate": "Chat private",
++        "custom.excludeChannels": "Canali",
++        "custom.excludeBots": "Bot",
++        "custom.excludeGroups": "Gruppi",
++        "custom.excludeSupergroups": "Supergruppi",
++        "custom.excludeBlocked": "Utenti bloccati",
++        "custom.excludeOwn": "Miei messaggi",
++        "custom.deletedFooter": "L'icona compare accanto al messaggio eliminato conservato, barrato nella chat. Le chat escluse eliminano normalmente senza copia. Le chat segrete non vengono mai salvate, per sicurezza.",
++        "custom.editedFooter": "La versione precedente resta sotto il messaggio, barrata, con l'opacità scelta. Le categorie sono condivise con gli eliminati; le chat segrete non vengono mai salvate.",
++        "custom.oldOpacity": "Opacità testo precedente",
++        "custom.serviceTelegram": "Telegram",
++        "custom.serviceApple": "Apple (sul dispositivo, iOS 18+)",
++        "custom.serviceGoogle": "Google (non disponibile)",
++        "custom.serviceGoogleNote": "Google non è offerto: Starkgram non ha un backend Google e non usa relay o servizi terzi. Restano Telegram e Apple sul dispositivo (iOS 18+, con ripiego su Telegram se non disponibile).",
++        "custom.langDefault": "Predefinita (lingua dell'app)",
++        "custom.translationFooter": "Il servizio e la lingua valgono per la traduzione automatica delle chat. Nessun servizio terzo, nessuna telemetria.",
++        "custom.readAllTitle": "Chat non lette: %d",
++        "custom.readAllEverywhere": "Leggi ovunque",
++        "custom.readAllEverywhereNote": "Segna come letto su tutti i dispositivi: i mittenti vedranno la lettura.",
++        "custom.readAllLocal": "Solo su questo telefono",
++        "custom.readAllLocalNote": "Azzera i contatori qui e non invia le conferme di lettura per queste chat (30 giorni).",
++        "custom.sendEnterFooter": "Con Invio invii il messaggio invece di andare a capo (tastiera hardware e software).",
++        "custom.menuButtonFooter": "Il pulsante accanto all'avatar della chat apre le azioni scelte qui sotto. Le azioni profilo valgono anche per il menu … del profilo, solo dove applicabili.",
++        "custom.menuStark": "Azioni Starkgram",
++        "custom.menuTelegram": "Azioni Telegram",
++        "custom.menuProfile": "Azioni del profilo",
++        "custom.menuReset": "Ripristina predefiniti",
++        "custom.menuFooter": "Nascondi chat archivia la chat (puoi dearchiviarla). Traccia online registra localmente l'ultimo online osservato mentre l'app è aperta; la presenza può essere approssimativa o nascosta. «Regalo da lui/lei» non è offerto: non esiste un backend corrispondente in Starkgram.",
++        "menu.stark.markReadGhost": "Segna come letto (fantasma)",
++        "menu.stark.ghostChat": "Modalità fantasma in questa chat",
++        "menu.stark.autoTranslate": "Traduzione automatica",
++        "menu.stark.hideChat": "Nascondi chat (archivia)",
++        "menu.stark.block": "Blocca chat",
++        "menu.stark.trackOnline": "Traccia stato online",
++        "menu.stark.copyChatId": "Copia ID chat",
++        "menu.stark.selfDestruct": "Autodistruzione dei miei messaggi",
++        "menu.tg.search": "Cerca messaggi",
++        "menu.tg.mute": "Silenzia / riattiva",
++        "menu.tg.select": "Seleziona messaggi",
++        "menu.tg.clear": "Cancella cronologia",
++        "menu.tg.profile": "Apri profilo",
++        "menu.profile.gift": "Invia un regalo",
++        "menu.profile.wallpaper": "Cambia sfondo",
++        "menu.profile.autoDelete": "Attiva autoeliminazione",
++        "menu.profile.translate": "Traduci",
++        "menu.profile.block": "Blocca utente",
++        "menu.profile.discussion": "Apri discussione",
++        "menu.profile.stats": "Statistiche",
++        "menu.profile.report": "Segnala",
++        "menu.profile.leave": "Esci dalla chat",
++        "custom.streakFooter": "La serie conta i giorni consecutivi con messaggi in entrambe le direzioni in chat private. Il conteggio parte da quando attivi le serie: non è retroattivo.",
++        "custom.selfDestructFooter": "Vale per le chat dove attivi l'autodistruzione dal menu Starkgram. I tuoi messaggi vengono eliminati per tutti dopo il tempo scelto, mentre l'app può eseguire l'eliminazione; se l'app è chiusa, avviene alla riapertura.",
++        "custom.fontSystem": "Sistema",
++        "custom.fontImport": "Importa font…",
++        "custom.fontYours": "I tuoi font",
++        "custom.fontFooter": "Il font si applica ai messaggi delle chat. Importa un file .ttf/.otf; alcune schermate già disegnate si aggiornano dopo il riavvio.",
++        "custom.fontUnavailable": "non disponibile su questo iPhone",
++        "custom.glassStyle": "Stile bolla",
++        "custom.glassStandard": "Standard",
++        "custom.glassLiquid": "Liquid Glass",
++        "custom.glassTransparent": "Vetro trasparente",
++        "custom.glassFrosted": "Smerigliato",
++        "custom.glassTransparency": "Trasparenza",
++        "custom.glassColor": "Colore bolla",
++        "custom.glassFooter": "Valori più alti rendono le bolle più trasparenti/colorate. Il vetro usa più batteria sugli iPhone più datati. Liquid Glass richiede iOS 26: prima usa un vetro smerigliato equivalente.",
++        "custom.chooseBackground": "Scegli sfondo",
++        "custom.addBackground": "Aggiungi sfondo",
++        "custom.backgroundNone": "Non impostato",
++        "custom.backgroundDelete": "Elimina sfondo",
++        "custom.backgroundFooter": "Gli sfondi aggiunti restano sul dispositivo (max 12, ridimensionati) e si applicano nelle chat. Tocca per usare, tocca di nuovo per rimuovere la selezione.",
++        "custom.backgrounds": "Sfondi",
++        "custom.notchFooter": "Badge originale Starkgram rosso/oro sopra il notch (iPhone con notch o Dynamic Island), senza bloccare i tocchi. Da Foto usa una tua immagine con la scritta Starkgram sopra.",
++        "notch.photo": "Da Foto",
++        "notch.default": "Predefinito",
++        "notch.mono": "Mono",
++        "notch.silver": "Silver",
++        "notch.carbon": "Carbon",
++        "notch.sand": "Sand",
++        "notch.pixel": "Pixel",
++        "notch.sky": "Sky",
++        "notch.contour": "Contour",
++        "notch.rose": "Rose",
++        "custom.appearanceFont": "Font",
++        "custom.appearanceGlass": "Chat in vetro",
++        "custom.appearanceBackgrounds": "Sfondi chat",
++        "custom.appearanceNotch": "Badge notch",
++        "chatmenu.title": "Starkgram",
++        "chatmenu.copiedId": "ID chat copiato: %@",
++        "chatmenu.ghostOn": "Fantasma in questa chat: attivo",
++        "chatmenu.ghostOff": "Fantasma in questa chat: disattivato",
++        "chatmenu.trackOn": "Tracciamento online attivo",
++        "chatmenu.trackOff": "Tracciamento online disattivato",
++        "chatmenu.lastOnline": "Ultimo online osservato: %@",
++        "chatmenu.neverOnline": "Nessun online osservato finora",
++        "chatmenu.selfDestructOn": "Autodistruzione attiva (%@)",
++        "chatmenu.selfDestructOff": "Autodistruzione disattivata",
++        "chatmenu.archived": "Chat archiviata",
++        "chatmenu.markedRead": "Segnata come letta solo qui",
++        "duration.seconds": "%d s",
++        "duration.minutes": "%d min",
++        "duration.hours": "%d h",
++        "duration.days": "%d g",
+     ]
+     static let en: [String: String] = [
+         "signIn.qr": "Log in with QR code",
+@@ -755,6 +899,150 @@ public struct StarkgramStrings {
+         "ghost.diag.online": "online",
+         "ghost.diag.typing": "typing/recording",
+         "ghost.diag.upload": "upload progress",
++        "sendWithEnter": "Send with Return",
++        "showStarkMenuButton": "Show Starkgram menu button",
++        "streakShowInChatList": "Streaks in chat list",
++        "streakShowInChatHeader": "Streaks in chat header",
++        "streakShowInProfile": "Streaks in profile",
++        "deletedTintEnabled": "Tint deleted bubble",
++        "chatListBackgroundInChats": "Chat-list background inside chats",
++        "notchBadgeEnabled": "Starkgram notch badge",
++        "custom.chatMain": "Chat",
++        "subgroup.chatMain": "Chat",
++        "custom.configureDeleted": "Configure deleted messages",
++        "custom.configureEdited": "Configure edit history",
++        "custom.translationService": "Translation service",
++        "custom.translationLanguage": "Translation language",
++        "custom.readAll": "Read all messages",
++        "custom.customizeMenu": "Customize menu",
++        "custom.streaks": "Streaks",
++        "custom.selfDestruct": "Self-destruct my messages",
++        "custom.selfDestructAfter": "Delete my messages for everyone after",
++        "custom.deletedTitle": "Deleted messages",
++        "custom.editedTitle": "Edit history",
++        "custom.menuTitle": "Customize menu",
++        "custom.fontTitle": "Font",
++        "custom.glassTitle": "Glass chat",
++        "custom.backgroundsTitle": "Chat backgrounds",
++        "custom.notchTitle": "Starkgram notch badge",
++        "custom.previewIncoming": "Hi! Are we still meeting today?",
++        "custom.previewDeleted": "This message was deleted",
++        "custom.previewEdited": "Arriving in ten minutes",
++        "custom.previewOld": "Arriving in an hour",
++        "custom.icon": "Deleted icon",
++        "custom.iconText": "Custom text/emoji",
++        "custom.iconCustom": "Custom",
++        "custom.opacity": "Bubble opacity",
++        "custom.tint": "Tint bubble",
++        "custom.tintColor": "Tint color",
++        "custom.tintHex": "Hex color",
++        "custom.border": "Show border",
++        "custom.borderColor": "Border color",
++        "custom.borderWidth": "Border width",
++        "custom.exclusions": "Exclusions",
++        "custom.excludeSecret": "Secret chats (never saved)",
++        "custom.excludePrivate": "Private chats",
++        "custom.excludeChannels": "Channels",
++        "custom.excludeBots": "Bots",
++        "custom.excludeGroups": "Groups",
++        "custom.excludeSupergroups": "Supergroups",
++        "custom.excludeBlocked": "Blocked users",
++        "custom.excludeOwn": "My messages",
++        "custom.deletedFooter": "The icon appears next to the kept deleted message, struck through in chat. Excluded chats delete normally with no copy. Secret chats are never saved, for safety.",
++        "custom.editedFooter": "The previous version stays under the message, struck through, at the chosen opacity. Categories are shared with deleted messages; secret chats are never saved.",
++        "custom.oldOpacity": "Previous-text opacity",
++        "custom.serviceTelegram": "Telegram",
++        "custom.serviceApple": "Apple (on device, iOS 18+)",
++        "custom.serviceGoogle": "Google (unavailable)",
++        "custom.serviceGoogleNote": "Google is not offered: Starkgram has no Google backend and uses no relay or third-party service. Telegram and on-device Apple (iOS 18+, falling back to Telegram when unavailable) remain.",
++        "custom.langDefault": "Default (app language)",
++        "custom.translationFooter": "Service and language apply to automatic chat translation. No third-party service, no telemetry.",
++        "custom.readAllTitle": "Unread chats: %d",
++        "custom.readAllEverywhere": "Read everywhere",
++        "custom.readAllEverywhereNote": "Marks read on all devices: senders will see the read receipt.",
++        "custom.readAllLocal": "Only on this phone",
++        "custom.readAllLocalNote": "Clears counters here and sends no read receipts for these chats (30 days).",
++        "custom.sendEnterFooter": "Return sends the message instead of a new line (hardware and software keyboard).",
++        "custom.menuButtonFooter": "The button beside the chat avatar opens the actions chosen below. Profile actions also apply to the profile … menu, only where applicable.",
++        "custom.menuStark": "Starkgram actions",
++        "custom.menuTelegram": "Telegram actions",
++        "custom.menuProfile": "Profile actions",
++        "custom.menuReset": "Reset defaults",
++        "custom.menuFooter": "Hide chat archives the chat (you can unarchive it). Track online locally records the last observed online time while the app is open; presence may be approximate or hidden. “Gift from them” is not offered: Starkgram has no matching backend.",
++        "menu.stark.markReadGhost": "Mark as read (ghost)",
++        "menu.stark.ghostChat": "Ghost mode in this chat",
++        "menu.stark.autoTranslate": "Auto-translate",
++        "menu.stark.hideChat": "Hide chat (archive)",
++        "menu.stark.block": "Block chat",
++        "menu.stark.trackOnline": "Track online status",
++        "menu.stark.copyChatId": "Copy chat ID",
++        "menu.stark.selfDestruct": "Self-destruct my messages",
++        "menu.tg.search": "Search messages",
++        "menu.tg.mute": "Mute / unmute",
++        "menu.tg.select": "Select messages",
++        "menu.tg.clear": "Clear history",
++        "menu.tg.profile": "Open profile",
++        "menu.profile.gift": "Send a gift",
++        "menu.profile.wallpaper": "Change wallpaper",
++        "menu.profile.autoDelete": "Enable auto-delete",
++        "menu.profile.translate": "Translate",
++        "menu.profile.block": "Block user",
++        "menu.profile.discussion": "Open discussion",
++        "menu.profile.stats": "Statistics",
++        "menu.profile.report": "Report",
++        "menu.profile.leave": "Leave chat",
++        "custom.streakFooter": "A streak counts consecutive days with messages both ways in private chats. Counting starts when you enable streaks: it is not retroactive.",
++        "custom.selfDestructFooter": "Applies to chats where you enable self-destruct from the Starkgram menu. Your messages are deleted for everyone after the chosen time when the app can run the deletion; if the app is closed, it happens on reopening.",
++        "custom.fontSystem": "System",
++        "custom.fontImport": "Import font…",
++        "custom.fontYours": "Your fonts",
++        "custom.fontFooter": "The font applies to chat messages. Import a .ttf/.otf file; some already-drawn screens update after restart.",
++        "custom.fontUnavailable": "unavailable on this iPhone",
++        "custom.glassStyle": "Bubble style",
++        "custom.glassStandard": "Standard",
++        "custom.glassLiquid": "Liquid Glass",
++        "custom.glassTransparent": "Transparent glass",
++        "custom.glassFrosted": "Frosted",
++        "custom.glassTransparency": "Transparency",
++        "custom.glassColor": "Bubble color",
++        "custom.glassFooter": "Higher values make bubbles more transparent/tinted. Glass uses more battery on older iPhones. Liquid Glass needs iOS 26: before that an equivalent frosted glass is used.",
++        "custom.chooseBackground": "Choose background",
++        "custom.addBackground": "Add background",
++        "custom.backgroundNone": "Not set",
++        "custom.backgroundDelete": "Delete background",
++        "custom.backgroundFooter": "Added backgrounds stay on device (max 12, resized) and apply inside chats. Tap to use, tap again to clear the selection.",
++        "custom.backgrounds": "Backgrounds",
++        "custom.notchFooter": "Original red/gold Starkgram badge over the notch (iPhones with notch or Dynamic Island), never blocking touches. Photo uses your image with the Starkgram wordmark over it.",
++        "notch.photo": "From Photo",
++        "notch.default": "Default",
++        "notch.mono": "Mono",
++        "notch.silver": "Silver",
++        "notch.carbon": "Carbon",
++        "notch.sand": "Sand",
++        "notch.pixel": "Pixel",
++        "notch.sky": "Sky",
++        "notch.contour": "Contour",
++        "notch.rose": "Rose",
++        "custom.appearanceFont": "Font",
++        "custom.appearanceGlass": "Glass chat",
++        "custom.appearanceBackgrounds": "Chat backgrounds",
++        "custom.appearanceNotch": "Notch badge",
++        "chatmenu.title": "Starkgram",
++        "chatmenu.copiedId": "Chat ID copied: %@",
++        "chatmenu.ghostOn": "Ghost in this chat: on",
++        "chatmenu.ghostOff": "Ghost in this chat: off",
++        "chatmenu.trackOn": "Online tracking on",
++        "chatmenu.trackOff": "Online tracking off",
++        "chatmenu.lastOnline": "Last observed online: %@",
++        "chatmenu.neverOnline": "No online observed yet",
++        "chatmenu.selfDestructOn": "Self-destruct on (%@)",
++        "chatmenu.selfDestructOff": "Self-destruct off",
++        "chatmenu.archived": "Chat archived",
++        "chatmenu.markedRead": "Marked read only here",
++        "duration.seconds": "%d s",
++        "duration.minutes": "%d min",
++        "duration.hours": "%d h",
++        "duration.days": "%d d",
+     ]
+     static let ru: [String: String] = [
+         "signIn.qr": "Войти по QR-коду",
+@@ -1123,5 +1411,149 @@ public struct StarkgramStrings {
+         "ghost.diag.online": "онлайн",
+         "ghost.diag.typing": "печатает/записывает",
+         "ghost.diag.upload": "прогресс загрузки",
++        "sendWithEnter": "Отправлять по Enter",
++        "showStarkMenuButton": "Кнопка меню Starkgram",
++        "streakShowInChatList": "Серии в списке чатов",
++        "streakShowInChatHeader": "Серии в шапке чата",
++        "streakShowInProfile": "Серии в профиле",
++        "deletedTintEnabled": "Тонировать пузырь удалённых",
++        "chatListBackgroundInChats": "Фон списка чатов в чатах",
++        "notchBadgeEnabled": "Бейдж Starkgram в вырезе",
++        "custom.chatMain": "Chat",
++        "subgroup.chatMain": "Чат",
++        "custom.configureDeleted": "Настроить удалённые сообщения",
++        "custom.configureEdited": "Настроить историю правок",
++        "custom.translationService": "Служба перевода",
++        "custom.translationLanguage": "Язык перевода",
++        "custom.readAll": "Прочитать все сообщения",
++        "custom.customizeMenu": "Настроить меню",
++        "custom.streaks": "Серии",
++        "custom.selfDestruct": "Самоуничтожение моих сообщений",
++        "custom.selfDestructAfter": "Удалять мои сообщения для всех через",
++        "custom.deletedTitle": "Удалённые сообщения",
++        "custom.editedTitle": "История правок",
++        "custom.menuTitle": "Настроить меню",
++        "custom.fontTitle": "Шрифт",
++        "custom.glassTitle": "Стеклянный чат",
++        "custom.backgroundsTitle": "Фоны чатов",
++        "custom.notchTitle": "Бейдж Starkgram в вырезе",
++        "custom.previewIncoming": "Привет! Мы сегодня встречаемся?",
++        "custom.previewDeleted": "Это сообщение удалено",
++        "custom.previewEdited": "Буду через десять минут",
++        "custom.previewOld": "Буду через час",
++        "custom.icon": "Значок удалённых",
++        "custom.iconText": "Свой текст/эмодзи",
++        "custom.iconCustom": "Свой",
++        "custom.opacity": "Непрозрачность пузыря",
++        "custom.tint": "Тонировать пузырь",
++        "custom.tintColor": "Цвет тонировки",
++        "custom.tintHex": "Цвет HEX",
++        "custom.border": "Показывать рамку",
++        "custom.borderColor": "Цвет рамки",
++        "custom.borderWidth": "Толщина рамки",
++        "custom.exclusions": "Исключения",
++        "custom.excludeSecret": "Секретные чаты (никогда не сохраняются)",
++        "custom.excludePrivate": "Личные чаты",
++        "custom.excludeChannels": "Каналы",
++        "custom.excludeBots": "Боты",
++        "custom.excludeGroups": "Группы",
++        "custom.excludeSupergroups": "Супергруппы",
++        "custom.excludeBlocked": "Заблокированные",
++        "custom.excludeOwn": "Мои сообщения",
++        "custom.deletedFooter": "Значок появляется рядом с сохранённым удалённым сообщением, зачёркнутым в чате. Исключённые чаты удаляют как обычно, без копии. Секретные чаты никогда не сохраняются ради безопасности.",
++        "custom.editedFooter": "Предыдущая версия остаётся под сообщением, зачёркнутая, с выбранной непрозрачностью. Категории общие с удалёнными; секретные чаты никогда не сохраняются.",
++        "custom.oldOpacity": "Непрозрачность прежнего текста",
++        "custom.serviceTelegram": "Telegram",
++        "custom.serviceApple": "Apple (на устройстве, iOS 18+)",
++        "custom.serviceGoogle": "Google (недоступно)",
++        "custom.serviceGoogleNote": "Google не предлагается: у Starkgram нет бэкенда Google, реле и сторонних служб. Остаются Telegram и Apple на устройстве (iOS 18+, с откатом на Telegram).",
++        "custom.langDefault": "По умолчанию (язык приложения)",
++        "custom.translationFooter": "Служба и язык действуют для автоперевода чатов. Без сторонних служб и телеметрии.",
++        "custom.readAllTitle": "Непрочитанных чатов: %d",
++        "custom.readAllEverywhere": "Прочитать везде",
++        "custom.readAllEverywhereNote": "Отметит прочитанным на всех устройствах: отправители увидят прочтение.",
++        "custom.readAllLocal": "Только на этом телефоне",
++        "custom.readAllLocalNote": "Сбрасывает счётчики здесь и не отправляет подтверждения прочтения для этих чатов (30 дней).",
++        "custom.sendEnterFooter": "Return sends the message instead of a new line (hardware and software keyboard).",
++        "custom.menuButtonFooter": "Кнопка рядом с аватаром чата открывает выбранные ниже действия. Действия профиля также действуют для меню … профиля, где применимо.",
++        "custom.menuStark": "Действия Starkgram",
++        "custom.menuTelegram": "Действия Telegram",
++        "custom.menuProfile": "Действия профиля",
++        "custom.menuReset": "Сбросить по умолчанию",
++        "custom.menuFooter": "Hide chat archives the chat (you can unarchive it). Track online locally records the last observed online time while the app is open; presence may be approximate or hidden. “Gift from them” is not offered: Starkgram has no matching backend.",
++        "menu.stark.markReadGhost": "Отметить прочитанным (призрак)",
++        "menu.stark.ghostChat": "Режим призрака в этом чате",
++        "menu.stark.autoTranslate": "Автоперевод",
++        "menu.stark.hideChat": "Скрыть чат (архив)",
++        "menu.stark.block": "Заблокировать чат",
++        "menu.stark.trackOnline": "Отслеживать онлайн",
++        "menu.stark.copyChatId": "Копировать ID чата",
++        "menu.stark.selfDestruct": "Самоуничтожение моих сообщений",
++        "menu.tg.search": "Поиск сообщений",
++        "menu.tg.mute": "Выкл./вкл. звук",
++        "menu.tg.select": "Выбрать сообщения",
++        "menu.tg.clear": "Очистить историю",
++        "menu.tg.profile": "Открыть профиль",
++        "menu.profile.gift": "Отправить подарок",
++        "menu.profile.wallpaper": "Сменить фон",
++        "menu.profile.autoDelete": "Включить автоудаление",
++        "menu.profile.translate": "Перевести",
++        "menu.profile.block": "Заблокировать",
++        "menu.profile.discussion": "Открыть обсуждение",
++        "menu.profile.stats": "Статистика",
++        "menu.profile.report": "Пожаловаться",
++        "menu.profile.leave": "Покинуть чат",
++        "custom.streakFooter": "A streak counts consecutive days with messages both ways in private chats. Counting starts when you enable streaks: it is not retroactive.",
++        "custom.selfDestructFooter": "Applies to chats where you enable self-destruct from the Starkgram menu. Your messages are deleted for everyone after the chosen time when the app can run the deletion; if the app is closed, it happens on reopening.",
++        "custom.fontSystem": "Системный",
++        "custom.fontImport": "Импорт шрифта…",
++        "custom.fontYours": "Ваши шрифты",
++        "custom.fontFooter": "The font applies to chat messages. Import a .ttf/.otf file; some already-drawn screens update after restart.",
++        "custom.fontUnavailable": "недоступен на этом iPhone",
++        "custom.glassStyle": "Стиль пузыря",
++        "custom.glassStandard": "Стандартный",
++        "custom.glassLiquid": "Liquid Glass",
++        "custom.glassTransparent": "Прозрачное стекло",
++        "custom.glassFrosted": "Матовое",
++        "custom.glassTransparency": "Прозрачность",
++        "custom.glassColor": "Цвет пузыря",
++        "custom.glassFooter": "Higher values make bubbles more transparent/tinted. Glass uses more battery on older iPhones. Liquid Glass needs iOS 26: before that an equivalent frosted glass is used.",
++        "custom.chooseBackground": "Выбрать фон",
++        "custom.addBackground": "Добавить фон",
++        "custom.backgroundNone": "Не задан",
++        "custom.backgroundDelete": "Удалить фон",
++        "custom.backgroundFooter": "Added backgrounds stay on device (max 12, resized) and apply inside chats. Tap to use, tap again to clear the selection.",
++        "custom.backgrounds": "Фоны",
++        "custom.notchFooter": "Original red/gold Starkgram badge over the notch (iPhones with notch or Dynamic Island), never blocking touches. Photo uses your image with the Starkgram wordmark over it.",
++        "notch.photo": "Из фото",
++        "notch.default": "По умолчанию",
++        "notch.mono": "Моно",
++        "notch.silver": "Серебро",
++        "notch.carbon": "Карбон",
++        "notch.sand": "Песок",
++        "notch.pixel": "Пиксель",
++        "notch.sky": "Небо",
++        "notch.contour": "Контур",
++        "notch.rose": "Роза",
++        "custom.appearanceFont": "Шрифт",
++        "custom.appearanceGlass": "Стеклянный чат",
++        "custom.appearanceBackgrounds": "Фоны чатов",
++        "custom.appearanceNotch": "Бейдж в вырезе",
++        "chatmenu.title": "Starkgram",
++        "chatmenu.copiedId": "Chat ID copied: %@",
++        "chatmenu.ghostOn": "Ghost in this chat: on",
++        "chatmenu.ghostOff": "Ghost in this chat: off",
++        "chatmenu.trackOn": "Online tracking on",
++        "chatmenu.trackOff": "Online tracking off",
++        "chatmenu.lastOnline": "Last observed online: %@",
++        "chatmenu.neverOnline": "No online observed yet",
++        "chatmenu.selfDestructOn": "Self-destruct on (%@)",
++        "chatmenu.selfDestructOff": "Self-destruct off",
++        "chatmenu.archived": "Chat archived",
++        "chatmenu.markedRead": "Marked read only here",
++        "duration.seconds": "%d s",
++        "duration.minutes": "%d min",
++        "duration.hours": "%d h",
++        "duration.days": "%d d",
+     ]
+ }
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index c47c3f5c..9303f53d 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -233,6 +233,15 @@ public enum StarkgramSetting: String, CaseIterable {
+     case profileBadgeEnabled
+     case profileBadgeOthersEnabled
+     case badgeBioMarkerEnabled
++    // Patch 0041 customization
++    case sendWithEnter
++    case showStarkMenuButton
++    case streakShowInChatList
++    case streakShowInChatHeader
++    case streakShowInProfile
++    case deletedTintEnabled
++    case chatListBackgroundInChats
++    case notchBadgeEnabled
+ 
+     public var defaultValue: Bool {
+         switch self {
+@@ -288,7 +297,8 @@ public enum StarkgramSetting: String, CaseIterable {
+              .localTranscriptionEnabled, .preventAccidentalSwipes,
+              .formatToolbarEnabled, .audioStickersEnabled,
+              .profileBadgeEnabled, .profileBadgeOthersEnabled,
+-             .badgeBioMarkerEnabled:
++             .badgeBioMarkerEnabled, .sendWithEnter, .deletedTintEnabled,
++             .chatListBackgroundInChats, .notchBadgeEnabled:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
+@@ -296,7 +306,8 @@ public enum StarkgramSetting: String, CaseIterable {
+              .contextMenuHideMessage, .contextMenuRepeatMessage,
+              .contextMenuAddFilter, .contextMenuShadowBan,
+              .contextMenuUserMessages, .contextMenuReactionsPanel, .gifLoop,
+-             .audioStickerTapPlay:
++             .audioStickerTapPlay, .showStarkMenuButton,
++             .streakShowInChatList, .streakShowInChatHeader, .streakShowInProfile:
+             return true
+         }
+     }
+@@ -393,7 +404,7 @@ public enum StarkgramSettings {
+             // covering view exists before any account context.
+             defaults.set(value, forKey: "starkgram.global.streamerMode")
+         }
+-        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled].contains(setting) {
++        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled, .sendWithEnter, .showStarkMenuButton, .streakShowInChatList, .streakShowInChatHeader, .streakShowInProfile, .chatListBackgroundInChats, .notchBadgeEnabled, .deletedTintEnabled].contains(setting) {
+             // Avatar rendering has no reliable account id: mirror globally.
+             defaults.set(value, forKey: "starkgram.global.\(setting.rawValue)")
+         }
+@@ -425,13 +436,19 @@ public enum StarkgramSettings {
+         markReadAllowanceLock.unlock()
+     }
+ 
+-    public static func suppressReadMessages(accountPeerId: PeerId) -> Bool {
++    public static func suppressReadMessages(accountPeerId: PeerId, peerId: PeerId? = nil) -> Bool {
+         markReadAllowanceLock.lock()
+         let allowance = markReadAllowanceUntil[accountPeerId.toInt64()] ?? 0
+         markReadAllowanceLock.unlock()
+         if allowance > Date().timeIntervalSince1970 {
+             return false
+         }
++        if let peerId, isGhostChat(accountPeerId: accountPeerId, peerId: peerId) {
++            return true
++        }
++        if let peerId, localOnlyReadUntil(accountPeerId: accountPeerId, peerId: peerId) > Date().timeIntervalSince1970 {
++            return true
++        }
+         return suppresses(accountPeerId: accountPeerId, sendSetting: .sendReadMessages)
+     }
+ 
+@@ -443,11 +460,13 @@ public enum StarkgramSettings {
+         return suppresses(accountPeerId: accountPeerId, sendSetting: .sendOnlinePackets)
+     }
+ 
+-    public static func suppressTypingActivity(accountPeerId: PeerId) -> Bool {
++    public static func suppressTypingActivity(accountPeerId: PeerId, peerId: PeerId? = nil) -> Bool {
++        if let peerId, isGhostChat(accountPeerId: accountPeerId, peerId: peerId) { return true }
+         return suppresses(accountPeerId: accountPeerId, sendSetting: .sendTypingActivity)
+     }
+ 
+-    public static func suppressUploadProgress(accountPeerId: PeerId) -> Bool {
++    public static func suppressUploadProgress(accountPeerId: PeerId, peerId: PeerId? = nil) -> Bool {
++        if let peerId, isGhostChat(accountPeerId: accountPeerId, peerId: peerId) { return true }
+         return suppresses(accountPeerId: accountPeerId, sendSetting: .sendUploadProgress)
+     }
+ 
+@@ -571,10 +590,26 @@ public enum StarkgramSettings {
+         return defaults.string(forKey: "starkgram.global.telegramLanguageCode") ?? "en"
+     }
+ 
++    public static let deletedIconPresets = ["🗑", "✏️", "👁", "🔥", "⭐️", "⚡️", "💀", "📌"]
++    public static func deletedIconPreset(accountId: Int64) -> Int {
++        return intValue(accountId: accountId, key: "deletedIconPreset", defaultValue: -1)
++    }
++    public static func setDeletedIconPreset(accountId: Int64, value: Int) {
++        setIntValue(accountId: accountId, key: "deletedIconPreset", value: value)
++        if value >= 0 {
++            defaults.set("", forKey: "starkgram.\(accountId).deletedMarkText")
++        }
++    }
+     public static func deletedMarkText(accountPeerId: PeerId, languageCode: String? = nil) -> String {
+         let key = "starkgram.\(accountPeerId.toInt64()).deletedMarkText"
+         let value = defaults.string(forKey: key) ?? ""
+-        return value.isEmpty ? StarkgramStrings(languageCode: languageCode ?? telegramLanguageCode).t("mark.deleted") : value
++        if !value.isEmpty { return value }
++        var preset = deletedIconPreset(accountId: accountPeerId.toInt64())
++        if preset < 0 { preset = globalIntValue(key: "deletedIconPreset", defaultValue: -1) }
++        if preset >= 0 && preset < deletedIconPresets.count {
++            return deletedIconPresets[preset]
++        }
++        return StarkgramStrings(languageCode: languageCode ?? telegramLanguageCode).t("mark.deleted")
+     }
+ 
+     public static func editedMarkText(accountPeerId: PeerId, languageCode: String? = nil) -> String {
+@@ -601,7 +636,7 @@ public enum StarkgramSettings {
+         return min(100, max(10, intValue(accountId: accountId, key: "deletedOpacityPercent", defaultValue: 55)))
+     }
+     public static func editedOpacityPercent(accountId: Int64) -> Int {
+-        return min(100, max(10, intValue(accountId: accountId, key: "editedOpacityPercent", defaultValue: 100)))
++        return min(100, max(10, intValue(accountId: accountId, key: "editedOpacityPercent", defaultValue: 65)))
+     }
+     public static func setDeletedOpacityPercent(accountId: Int64, value: Int) {
+         setIntValue(accountId: accountId, key: "deletedOpacityPercent", value: min(100, max(10, value)))
+@@ -819,7 +854,7 @@ public enum StarkgramSettings {
+             defaults.removeObject(forKey: "starkgram.0.\(setting.rawValue)")
+             defaults.removeObject(forKey: "starkgram.global.\(setting.rawValue)")
+         }
+-        for key in ["bubbleCornerRadius", "avatarCornerRadiusPercent", "chatWidthPercent", "channelBottomButtonMode", "messageShotTheme", "swipeThresholdPercent", "deletedOpacityPercent", "editedOpacityPercent", "deletedOutlineEnabled", "editedOutlineEnabled", "deletedOutlineColorIndex", "editedOutlineColorIndex"] {
++        for key in ["bubbleCornerRadius", "avatarCornerRadiusPercent", "chatWidthPercent", "channelBottomButtonMode", "messageShotTheme", "swipeThresholdPercent", "deletedOpacityPercent", "editedOpacityPercent", "deletedOutlineEnabled", "editedOutlineEnabled", "deletedOutlineColorIndex", "editedOutlineColorIndex", "deletedIconPreset", "deletedTintHex", "deletedBorderWidth", "translationService", "translationTargetLanguage", "selfDestructSeconds", "fontPreset", "glassStyle", "glassValuePercent", "selectedBackground", "notchBadgeVariant"] {
+             defaults.removeObject(forKey: "starkgram.\(accountId).\(key)")
+             defaults.removeObject(forKey: "starkgram.global.\(key)")
+         }
+@@ -878,6 +913,264 @@ public enum StarkgramSettings {
+         return count
+     }
+ 
++
++    // MARK: - Patch 0041 customization storage
++
++    public static func stringValue(accountId: Int64, key: String, defaultValue: String = "") -> String {
++        return defaults.string(forKey: "starkgram.\(accountId).\(key)") ?? defaults.string(forKey: "starkgram.global.\(key)") ?? defaultValue
++    }
++    public static func setStringValue(accountId: Int64, key: String, value: String) {
++        defaults.set(value, forKey: "starkgram.\(accountId).\(key)")
++        defaults.set(value, forKey: "starkgram.global.\(key)")
++        bumpUIVersion()
++    }
++    public static func globalStringValue(key: String, defaultValue: String = "") -> String {
++        return defaults.string(forKey: "starkgram.global.\(key)") ?? defaultValue
++    }
++
++    /// Deleted bubble tint hex "#RRGGBB" (Stark red default).
++    public static func deletedTintHex(accountId: Int64) -> String {
++        let value = stringValue(accountId: accountId, key: "deletedTintHex", defaultValue: "#D92626")
++        return value.isEmpty ? "#D92626" : value
++    }
++    public static func setDeletedTintHex(accountId: Int64, value: String) {
++        setStringValue(accountId: accountId, key: "deletedTintHex", value: value)
++    }
++    /// Border width in points x10 (5...40), default 15 = 1.5pt.
++    public static func deletedBorderWidthTenths(accountId: Int64) -> Int {
++        return min(40, max(5, intValue(accountId: accountId, key: "deletedBorderWidth", defaultValue: 15)))
++    }
++    public static func setDeletedBorderWidthTenths(accountId: Int64, value: Int) {
++        setIntValue(accountId: accountId, key: "deletedBorderWidth", value: min(40, max(5, value)))
++    }
++
++    /// Translation service: 0 Telegram, 1 Apple on-device (iOS 18+).
++    /// No third-party service is offered: there is no Google backend in
++    /// Starkgram and adding one would mean a relay/telemetry.
++    public static func translationService(accountId: Int64) -> Int {
++        return min(1, max(0, intValue(accountId: accountId, key: "translationService", defaultValue: 0)))
++    }
++    public static func setTranslationService(accountId: Int64, value: Int) {
++        setIntValue(accountId: accountId, key: "translationService", value: min(1, max(0, value)))
++    }
++    /// Target language code, "" = app language.
++    public static func translationTargetLanguage(accountId: Int64) -> String {
++        return stringValue(accountId: accountId, key: "translationTargetLanguage")
++    }
++    public static func setTranslationTargetLanguage(accountId: Int64, value: String) {
++        setStringValue(accountId: accountId, key: "translationTargetLanguage", value: value)
++    }
++
++    // Per-peer sets (ghost chat, self-destruct, tracked online).
++    private static func peerSet(accountPeerId: PeerId, key: String) -> Set<Int64> {
++        return Set((defaults.array(forKey: "starkgram.\(accountPeerId.toInt64()).\(key)") as? [NSNumber] ?? []).map { $0.int64Value })
++    }
++    private static func setPeerSet(accountPeerId: PeerId, key: String, values: Set<Int64>) {
++        defaults.set(Array(values).map { NSNumber(value: $0) }, forKey: "starkgram.\(accountPeerId.toInt64()).\(key)")
++        bumpUIVersion()
++    }
++    public static func isGhostChat(accountPeerId: PeerId, peerId: PeerId) -> Bool {
++        return peerSet(accountPeerId: accountPeerId, key: "ghostChatPeerIds").contains(peerId.toInt64())
++    }
++    public static func setGhostChat(accountPeerId: PeerId, peerId: PeerId, enabled: Bool) {
++        var values = peerSet(accountPeerId: accountPeerId, key: "ghostChatPeerIds")
++        if enabled { values.insert(peerId.toInt64()) } else { values.remove(peerId.toInt64()) }
++        setPeerSet(accountPeerId: accountPeerId, key: "ghostChatPeerIds", values: values)
++    }
++    public static func isSelfDestructChat(accountPeerId: PeerId, peerId: PeerId) -> Bool {
++        return peerSet(accountPeerId: accountPeerId, key: "selfDestructPeerIds").contains(peerId.toInt64())
++    }
++    public static func setSelfDestructChat(accountPeerId: PeerId, peerId: PeerId, enabled: Bool) {
++        var values = peerSet(accountPeerId: accountPeerId, key: "selfDestructPeerIds")
++        if enabled { values.insert(peerId.toInt64()) } else { values.remove(peerId.toInt64()) }
++        setPeerSet(accountPeerId: accountPeerId, key: "selfDestructPeerIds", values: values)
++    }
++    public static func trackedOnlinePeerIds(accountPeerId: PeerId) -> Set<Int64> {
++        return peerSet(accountPeerId: accountPeerId, key: "trackedOnlinePeerIds")
++    }
++    public static func isTrackedOnline(accountPeerId: PeerId, peerId: PeerId) -> Bool {
++        return trackedOnlinePeerIds(accountPeerId: accountPeerId).contains(peerId.toInt64())
++    }
++    public static func setTrackedOnline(accountPeerId: PeerId, peerId: PeerId, enabled: Bool) {
++        var values = trackedOnlinePeerIds(accountPeerId: accountPeerId)
++        if enabled { values.insert(peerId.toInt64()) } else { values.remove(peerId.toInt64()) }
++        setPeerSet(accountPeerId: accountPeerId, key: "trackedOnlinePeerIds", values: values)
++    }
++    /// Last observed online timestamp per tracked peer (local only).
++    public static func noteTrackedOnline(accountPeerId: PeerId, peerId: PeerId, timestamp: TimeInterval) {
++        let key = "starkgram.\(accountPeerId.toInt64()).trackedOnlineLastSeen"
++        var dict = defaults.dictionary(forKey: key) as? [String: NSNumber] ?? [:]
++        dict["\(peerId.toInt64())"] = NSNumber(value: timestamp)
++        defaults.set(dict, forKey: key)
++    }
++    public static func trackedOnlineLastSeen(accountPeerId: PeerId, peerId: PeerId) -> TimeInterval? {
++        let key = "starkgram.\(accountPeerId.toInt64()).trackedOnlineLastSeen"
++        return (defaults.dictionary(forKey: key) as? [String: NSNumber])?["\(peerId.toInt64())"]?.doubleValue
++    }
++
++    /// "Read all only on this phone": read receipts for these peers are
++    /// suppressed until the stored time, so counters clear locally and
++    /// nothing is sent. A later real read after the window can still
++    /// report the chat as read, which is true by then.
++    public static func setLocalOnlyRead(accountPeerId: PeerId, peerIds: [PeerId], days: Int = 30) {
++        let key = "starkgram.\(accountPeerId.toInt64()).localOnlyReadUntil"
++        var dict = defaults.dictionary(forKey: key) as? [String: NSNumber] ?? [:]
++        let until = Date().timeIntervalSince1970 + TimeInterval(days * 86400)
++        for peerId in peerIds {
++            dict["\(peerId.toInt64())"] = NSNumber(value: until)
++        }
++        defaults.set(dict, forKey: key)
++        bumpUIVersion()
++    }
++    public static func localOnlyReadUntil(accountPeerId: PeerId, peerId: PeerId) -> TimeInterval {
++        let key = "starkgram.\(accountPeerId.toInt64()).localOnlyReadUntil"
++        return (defaults.dictionary(forKey: key) as? [String: NSNumber])?["\(peerId.toInt64())"]?.doubleValue ?? 0
++    }
++
++    /// Self-destruct delay for own messages, seconds. 0 = off globally
++    /// (per-chat enablement is in selfDestructPeerIds).
++    public static let selfDestructDurations = [15, 30, 60, 300, 900, 3600, 86400]
++    public static func selfDestructSeconds(accountId: Int64) -> Int {
++        return intValue(accountId: accountId, key: "selfDestructSeconds", defaultValue: 60)
++    }
++    public static func setSelfDestructSeconds(accountId: Int64, value: Int) {
++        setIntValue(accountId: accountId, key: "selfDestructSeconds", value: value)
++    }
++
++    // Menu action visibility. Keys are stable identifiers; defaults
++    // match the reference inventory (most on, a few off).
++    public static let menuActionDefaults: [(key: String, defaultValue: Bool)] = [
++        ("stark.markReadGhost", true), ("stark.ghostChat", true),
++        ("stark.autoTranslate", true), ("stark.hideChat", true),
++        ("stark.block", false), ("stark.trackOnline", true),
++        ("stark.copyChatId", true), ("stark.selfDestruct", false),
++        ("tg.search", true), ("tg.mute", true), ("tg.select", false),
++        ("tg.clear", false), ("tg.profile", true),
++        ("profile.gift", true), ("profile.wallpaper", false),
++        ("profile.autoDelete", false), ("profile.translate", true),
++        ("profile.block", false), ("profile.discussion", false),
++        ("profile.stats", false), ("profile.report", false),
++        ("profile.leave", false)
++    ]
++    public static func menuActionVisible(accountId: Int64, key: String) -> Bool {
++        let storageKey = "starkgram.\(accountId).menuAction.\(key)"
++        if defaults.object(forKey: storageKey) == nil {
++            return menuActionDefaults.first(where: { $0.key == key })?.defaultValue ?? true
++        }
++        return defaults.bool(forKey: storageKey)
++    }
++    public static func setMenuActionVisible(accountId: Int64, key: String, value: Bool) {
++        defaults.set(value, forKey: "starkgram.\(accountId).menuAction.\(key)")
++        defaults.set(value, forKey: "starkgram.global.menuAction.\(key)")
++        bumpUIVersion()
++    }
++    public static func resetMenuActions(accountId: Int64) {
++        for entry in menuActionDefaults {
++            defaults.removeObject(forKey: "starkgram.\(accountId).menuAction.\(entry.key)")
++            defaults.removeObject(forKey: "starkgram.global.menuAction.\(entry.key)")
++        }
++        setBool(accountId: accountId, setting: .showStarkMenuButton, value: true)
++        bumpUIVersion()
++    }
++    public static func menuActionVisibleGlobally(key: String) -> Bool {
++        let storageKey = "starkgram.global.menuAction.\(key)"
++        if defaults.object(forKey: storageKey) == nil {
++            return menuActionDefaults.first(where: { $0.key == key })?.defaultValue ?? true
++        }
++        return defaults.bool(forKey: storageKey)
++    }
++
++    // Appearance: font preset, glass bubbles, backgrounds, notch badge.
++    public static func fontPreset(accountId: Int64) -> String {
++        return stringValue(accountId: accountId, key: "fontPreset", defaultValue: "system")
++    }
++    public static func setFontPreset(accountId: Int64, value: String) {
++        setStringValue(accountId: accountId, key: "fontPreset", value: value)
++    }
++    /// Glass style: 0 standard, 1 liquid glass, 2 transparent, 3 frosted.
++    public static func glassStyle(accountId: Int64) -> Int {
++        return min(3, max(0, intValue(accountId: accountId, key: "glassStyle", defaultValue: 0)))
++    }
++    public static func setGlassStyle(accountId: Int64, value: Int) {
++        setIntValue(accountId: accountId, key: "glassStyle", value: min(3, max(0, value)))
++    }
++    public static func glassValuePercent(accountId: Int64) -> Int {
++        return min(100, max(0, intValue(accountId: accountId, key: "glassValuePercent", defaultValue: 0)))
++    }
++    public static func setGlassValuePercent(accountId: Int64, value: Int) {
++        setIntValue(accountId: accountId, key: "glassValuePercent", value: min(100, max(0, value)))
++    }
++    /// Selected local background filename in Documents/StarkgramBackgrounds, "" = none.
++    public static func selectedBackground(accountId: Int64) -> String {
++        return stringValue(accountId: accountId, key: "selectedBackground")
++    }
++    public static func setSelectedBackground(accountId: Int64, value: String) {
++        setStringValue(accountId: accountId, key: "selectedBackground", value: value)
++    }
++    public static var backgroundsDirectory: URL? {
++        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
++        let dir = documents.appendingPathComponent("StarkgramBackgrounds", isDirectory: true)
++        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
++        return dir
++    }
++    public static func backgroundFiles() -> [String] {
++        guard let dir = backgroundsDirectory,
++              let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
++        return files.filter { $0.hasSuffix(".jpg") }.sorted()
++    }
++    /// Notch badge variant: photo/default/mono/silver/carbon/sand/pixel/sky/contour/rose.
++    public static func notchBadgeVariant(accountId: Int64) -> String {
++        return stringValue(accountId: accountId, key: "notchBadgeVariant", defaultValue: "default")
++    }
++    public static func setNotchBadgeVariant(accountId: Int64, value: String) {
++        setStringValue(accountId: accountId, key: "notchBadgeVariant", value: value)
++    }
++    public static var notchPhotoURL: URL? {
++        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
++        let dir = documents.appendingPathComponent("StarkgramNotch", isDirectory: true)
++        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
++        return dir.appendingPathComponent("photo.jpg")
++    }
++
++
++    // Pending self-destruct deletions (patch 0041): own messages to
++    // delete for everyone at fireAt. Stored locally; processed while
++    // the app runs and on reopening.
++    public struct SelfDestructRecord: Codable {
++        public var peerId: Int64
++        public var globallyUniqueId: Int64
++        public var timestamp: Int32
++        public var fireAt: TimeInterval
++        public init(peerId: Int64, globallyUniqueId: Int64, timestamp: Int32, fireAt: TimeInterval) {
++            self.peerId = peerId; self.globallyUniqueId = globallyUniqueId
++            self.timestamp = timestamp; self.fireAt = fireAt
++        }
++    }
++    public static func selfDestructRecords(accountPeerId: PeerId) -> [SelfDestructRecord] {
++        let key = "starkgram.\(accountPeerId.toInt64()).selfDestructRecords"
++        guard let data = defaults.data(forKey: key),
++              let records = try? JSONDecoder().decode([SelfDestructRecord].self, from: data) else { return [] }
++        return records
++    }
++    public static func addSelfDestructRecords(accountPeerId: PeerId, records: [SelfDestructRecord]) {
++        guard !records.isEmpty else { return }
++        var all = selfDestructRecords(accountPeerId: accountPeerId)
++        all.append(contentsOf: records)
++        // Bounded: oldest beyond 500 are dropped (they are past due
++        // and processed first on reopening in practice).
++        all = Array(all.suffix(500))
++        if let data = try? JSONEncoder().encode(all) {
++            defaults.set(data, forKey: "starkgram.\(accountPeerId.toInt64()).selfDestructRecords")
++        }
++        bumpUIVersion()
++    }
++    public static func removeSelfDestructRecords(accountPeerId: PeerId, fireAtOrBefore: TimeInterval) {
++        let remaining = selfDestructRecords(accountPeerId: accountPeerId).filter { $0.fireAt > fireAtOrBefore }
++        if let data = try? JSONEncoder().encode(remaining) {
++            defaults.set(data, forKey: "starkgram.\(accountPeerId.toInt64()).selfDestructRecords")
++        }
++    }
++
+     // MARK: - Peer identifiers
+ 
+     /// Raw MTProto id (positive) for a peer.
+diff --git a/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift b/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
+index 55308b88..e237298c 100644
+--- a/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
++++ b/submodules/TelegramCore/Sources/State/Core/SyncCoreReadStateExecutors.swift
+@@ -140,7 +140,7 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPee
+         }
+         let pushed = SyncCoreReadStateAnswerBox(.pushed(namespace: namespace, state: readState))
+         // Starkgram Ghost Mode: settle as pushed without sending read receipts.
+-        if StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId) {
++        if StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId, peerId: peerId) {
+             return .single(.pushed(content: pushed))
+         }
+         let sent: Signal<Void, SyncCoreRequestError>
+@@ -218,7 +218,7 @@ private func syncCorePeerReadValidation(postbox: Postbox, network: Network, acco
+             return .single(nothing)
+         }
+         // Starkgram Ghost Mode: keep the local read mark, no server validation.
+-        if StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId) {
++        if StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId, peerId: peerId) {
+             return .single(nothing)
+         }
+         guard let inputPeer = apiInputPeer(peer) else {
+@@ -288,7 +288,7 @@ private enum SyncCoreThreadReadRequest {
+ /// named is a definite answer (the old path drops it, logged).
+ private func syncCoreThreadReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {
+     // Starkgram Ghost Mode: settle thread reads locally.
+-    if StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId) {
++    if StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId, peerId: peerId) {
+         return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))
+     }
+     return postbox.transaction { transaction -> SyncCoreThreadReadRequest? in
+diff --git a/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift b/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift
+index 8a46da77..9157bce6 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift
+@@ -146,13 +146,13 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId:
+     if let activity = activity {
+         switch activity {
+         case .uploadingFile, .uploadingPhoto, .uploadingVideo, .uploadingInstantVideo:
+-            if StarkgramSettings.suppressUploadProgress(accountPeerId: accountPeerId) {
++            if StarkgramSettings.suppressUploadProgress(accountPeerId: accountPeerId, peerId: peerId) {
+                 return .complete()
+             }
+         case .speakingInGroupCall:
+             break
+         default:
+-            if StarkgramSettings.suppressTypingActivity(accountPeerId: accountPeerId) {
++            if StarkgramSettings.suppressTypingActivity(accountPeerId: accountPeerId, peerId: peerId) {
+                 return .complete()
+             }
+         }
+diff --git a/submodules/TelegramCore/Sources/State/PendingThreadReads.swift b/submodules/TelegramCore/Sources/State/PendingThreadReads.swift
+index b38ea6ff..9db34233 100644
+--- a/submodules/TelegramCore/Sources/State/PendingThreadReads.swift
++++ b/submodules/TelegramCore/Sources/State/PendingThreadReads.swift
+@@ -85,7 +85,7 @@ private enum ThreadReadRequest {
+ private func pushThreadRead(postbox: Postbox, network: Network, accountPeerId: PeerId?, item: PendingThreadReads.Item) -> Signal<Never, NoError> {
+     let peerId = PeerId(item.peerId)
+     // Starkgram Ghost Mode: drop the queued thread read without sending it.
+-    if let accountPeerId = accountPeerId, StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId) {
++    if let accountPeerId = accountPeerId, StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId, peerId: peerId) {
+         return postbox.transaction { transaction -> Void in
+             removePendingThreadRead(transaction: transaction, item: item)
+         }
+diff --git a/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift b/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
+index fa58b086..fda26023 100644
+--- a/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
++++ b/submodules/TelegramCore/Sources/State/SynchronizePeerReadState.swift
+@@ -223,7 +223,7 @@ func localReadMarkIsAheadOfServer(localMaxIncomingReadId: MessageId.Id, serverMa
+ 
+ private func validatePeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId) -> Signal<Never, PeerReadStateValidationError> {
+     // Starkgram Ghost Mode: keep the local read mark, never reconcile it with the server.
+-    if StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId) {
++    if StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId, peerId: peerId) {
+         return confirmSynchronized(postbox: postbox, peerId: peerId)
+         |> ignoreValues
+     }
+@@ -288,7 +288,7 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
+ 
+ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
+     // Starkgram Ghost Mode: settle locally without sending read receipts.
+-    if StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId) {
++    if StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId, peerId: peerId) {
+         return .single(readState)
+     }
+     if peerId.namespace == Namespaces.Peer.SecretChat {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift b/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
+index b8cbcfb6..2e2c62fd 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageItemView/Sources/ChatMessageItemView.swift
+@@ -749,6 +749,7 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
+         self.alpha = 1.0
+         self.layer.borderWidth = 0.0
+         self.layer.borderColor = nil
++        self.layer.backgroundColor = nil
+         self.frame = CGRect()
+     }
+     
+@@ -762,17 +763,26 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
+             UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0),
+             UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0),
+             UIColor(red: 0.15, green: 0.45, blue: 0.90, alpha: 1.0),
+-            UIColor(red: 0.15, green: 0.70, blue: 0.35, alpha: 1.0),
++            UIColor(red: 0.55, green: 0.30, blue: 0.85, alpha: 1.0),
+             UIColor(red: 0.55, green: 0.30, blue: 0.85, alpha: 1.0)
+         ]
+         if marker?.deletedAt != nil {
+-            if StarkgramSettings.bool(accountPeerId: item.context.account.peerId, setting: .translucentDeletedMessages) {
+-                self.alpha = CGFloat(StarkgramSettings.deletedOpacityPercent(accountId: accountId)) / 100.0
++            // Patch 0041: opacity slider always applies (100% = opaque).
++            self.alpha = CGFloat(StarkgramSettings.deletedOpacityPercent(accountId: accountId)) / 100.0
++            if StarkgramSettings.bool(accountPeerId: item.context.account.peerId, setting: .deletedTintEnabled) {
++                // Starkgram (patch 0041): tint the kept deleted bubble.
++                let hex = StarkgramSettings.deletedTintHex(accountId: accountId)
++                var hexValue = hex
++                if hexValue.hasPrefix("#") { hexValue = String(hexValue.dropFirst()) }
++                if hexValue.count == 6, let number = UInt32(hexValue, radix: 16) {
++                    self.layer.backgroundColor = UIColor(red: CGFloat((number >> 16) & 0xff) / 255.0, green: CGFloat((number >> 8) & 0xff) / 255.0, blue: CGFloat(number & 0xff) / 255.0, alpha: 0.35).cgColor
++                    self.layer.cornerRadius = 12.0
++                }
+             } else {
+-                self.alpha = 1.0
++                self.layer.backgroundColor = nil
+             }
+             if StarkgramSettings.deletedOutlineEnabled(accountId: accountId) {
+-                self.layer.borderWidth = 1.5
++                self.layer.borderWidth = CGFloat(StarkgramSettings.deletedBorderWidthTenths(accountId: accountId)) / 10.0
+                 self.layer.cornerRadius = 12.0
+                 self.layer.borderColor = outlineColors[StarkgramSettings.deletedOutlineColorIndex(accountId: accountId)].cgColor
+             } else {
+@@ -780,7 +790,10 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
+                 self.layer.borderColor = nil
+             }
+         } else if marker?.editedAt != nil {
+-            self.alpha = CGFloat(StarkgramSettings.editedOpacityPercent(accountId: accountId)) / 100.0
++            // Patch 0041: edited opacity now fades only the previous
++            // text inline, not the whole message.
++            self.alpha = 1.0
++            self.layer.backgroundColor = nil
+             if StarkgramSettings.editedOutlineEnabled(accountId: accountId) {
+                 self.layer.borderWidth = 1.5
+                 self.layer.cornerRadius = 12.0
+@@ -793,6 +806,7 @@ open class ChatMessageItemView: ListViewItemNode, ChatMessageItemNodeProtocol {
+             self.alpha = 1.0
+             self.layer.borderWidth = 0.0
+             self.layer.borderColor = nil
++            self.layer.backgroundColor = nil
+         }
+     }
+     
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
+index 21d76267..b690c84b 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift
+@@ -651,7 +651,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
+                             if !previousText.isEmpty && previousText != rawText {
+                                 let mutable = NSMutableAttributedString(attributedString: attributedText)
+                                 let mark = StarkgramSettings.editedMarkText(accountPeerId: item.context.account.peerId, languageCode: item.presentationData.strings.primaryComponent.languageCode)
+-                                let previousAttributed = NSMutableAttributedString(string: "\n\(mark): \(previousText)", font: textFont, textColor: messageTheme.primaryTextColor.withAlphaComponent(0.65))
++                                let previousAttributed = NSMutableAttributedString(string: "\n\(mark): \(previousText)", font: textFont, textColor: messageTheme.primaryTextColor.withAlphaComponent(CGFloat(StarkgramSettings.editedOpacityPercent(accountId: item.context.account.peerId.toInt64())) / 100.0))
+                                 previousAttributed.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: 0, length: previousAttributed.length))
+                                 mutable.append(previousAttributed)
+                                 attributedText = mutable
+diff --git a/submodules/TelegramUI/Components/Chat/ChatNavigationButton/Sources/ChatNavigationButton.swift b/submodules/TelegramUI/Components/Chat/ChatNavigationButton/Sources/ChatNavigationButton.swift
+index c25d71cc..bc98fc1c 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatNavigationButton/Sources/ChatNavigationButton.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatNavigationButton/Sources/ChatNavigationButton.swift
+@@ -16,6 +16,7 @@ public enum ChatNavigationButtonAction: Equatable {
+     case spacer
+     case edit
+     case toggleSideList
++    case starkMenu
+ }
+ 
+ public struct ChatNavigationButton: Equatable {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+index e68c06af..e2a2d636 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+@@ -5751,7 +5751,12 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     public func chatInputTextNodeShouldReturn(modifierFlags: UIKeyModifierFlags) -> Bool {
+         var shouldSendMessage = false
+         if self.sendActionButtons.sendButton.supernode != nil && !self.sendActionButtons.sendButton.isHidden && !self.sendActionButtons.sendContainerNode.alpha.isZero {
+-            if let context = self.context, context.sharedContext.currentChatSettings.with({ $0 }).sendWithCmdEnter {
++            if let context = self.context, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .sendWithEnter) {
++                // Starkgram (patch 0041): Return sends, Shift+Return = new line.
++                if !modifierFlags.contains(.shift) {
++                    shouldSendMessage = true
++                }
++            } else if let context = self.context, context.sharedContext.currentChatSettings.with({ $0 }).sendWithCmdEnter {
+                 if modifierFlags.contains(.command) {
+                     shouldSendMessage = true
+                 }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+index 7221730c..3bcf7b24 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+@@ -987,6 +987,17 @@ func infoItems(
+         }))
+     }
+ 
++    // Starkgram streak in profile (patch 0041).
++    if let peer = data.peer, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .streakShowInProfile) {
++        let streak = StarkgramStreaks.length(accountPeerId: context.account.peerId, peerId: peer.id)
++        if streak > 0 {
++            let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3098, label: strings.t("custom.streaks"), text: "🔥 \(streak)", textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
++                interaction.requestLayout(animated)
++            }))
++        }
++    }
++
+     // Starkgram profile badge (patch 0027). Telegram does not reveal
+     // which client another user is on and Starkgram has no server, so
+     // the active badge requires a recent verified Starkgram signal
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+index 2ed1688f..b788729a 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+@@ -33,6 +33,44 @@ import PeerAvatarGalleryUI
+ import PhoneNumberFormat
+ import LensTransition
+ 
++
++/// Starkgram menu customization (patch 0041): profile … menu entries
++/// filtered by the user's toggles, separators cleaned up.
++private func starkgramFilteredProfileMenu(_ entries: [ProfileMenuEntry]) -> [ProfileMenuEntry] {
++    func key(for kind: ProfileMenuItemKind) -> String? {
++        switch kind {
++        case .sendGift: return "profile.gift"
++        case .changeWallpaper: return "profile.wallpaper"
++        case .autoDelete, .autoDeleteInterval, .autoDeleteOther, .autoDeleteDisable, .autoDeleteInfo, .channelAutoDeleteInfo: return "profile.autoDelete"
++        case .translate: return "profile.translate"
++        case .block: return "profile.block"
++        case .viewDiscussion: return "profile.discussion"
++        case .statistics: return "profile.stats"
++        case .report: return "profile.report"
++        case .leaveGroup, .leaveChannel: return "profile.leave"
++        default: return nil
++        }
++    }
++    var result: [ProfileMenuEntry] = []
++    for entry in entries {
++        switch entry {
++        case let .item(item):
++            if let key = key(for: item.kind), !StarkgramSettings.menuActionVisibleGlobally(key: key) {
++                continue
++            }
++            result.append(entry)
++        case .separator:
++            if !result.isEmpty, case .item = result.last {
++                result.append(entry)
++            }
++        }
++    }
++    while let last = result.last, case .separator = last {
++        result.removeLast()
++    }
++    return result
++}
++
+ /// The club's night as the page's card colours read it: a box, so the stored colour sampler reads the latest value without
+ /// a capture list.
+ final class ProfileClubNightBox {
+@@ -3861,7 +3899,7 @@ final class ProfileScreenComponent: Component {
+                 if let channel = snapshot.channel {
+                     // A channel's More menu (slice 6b).
+                     if let menu = channel.menu {
+-                        self.presentButtonMenu(profileGroupMoreMenu(menu), kind: kind, view: view, gesture: gesture, controller: controller)
++                        self.presentButtonMenu(starkgramFilteredProfileMenu(profileGroupMoreMenu(menu)), kind: kind, view: view, gesture: gesture, controller: controller)
+                     } else {
+                         gesture?.cancel()
+                     }
+@@ -3870,12 +3908,12 @@ final class ProfileScreenComponent: Component {
+                 if let group = snapshot.group {
+                     // A group's More menu (slice 5b).
+                     if let menu = group.menu {
+-                        self.presentButtonMenu(profileGroupMoreMenu(menu), kind: kind, view: view, gesture: gesture, controller: controller)
++                        self.presentButtonMenu(starkgramFilteredProfileMenu(profileGroupMoreMenu(menu)), kind: kind, view: view, gesture: gesture, controller: controller)
+                         return
+                     }
+                     action = nil
+                 } else {
+-                    self.presentButtonMenu(profileUserMoreMenu(snapshot.moreMenu), kind: kind, view: view, gesture: gesture, controller: controller)
++                    self.presentButtonMenu(starkgramFilteredProfileMenu(profileUserMoreMenu(snapshot.moreMenu)), kind: kind, view: view, gesture: gesture, controller: controller)
+                     return
+                 }
+             case .stop:
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+index bb7470b2..fe33f11b 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+@@ -129,6 +129,8 @@ extension ChatControllerImpl {
+             break
+         case .toggleSideList:
+             self.toggleSideList()
++        case .starkMenu:
++            self.presentStarkgramMenu()
+         case .cancelMessageSelection:
+             self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+         case .clearHistory:
+@@ -739,3 +741,115 @@ extension ChatControllerImpl {
+         }
+     }
+ }
++
++// MARK: - Starkgram menu (patch 0041)
++
++extension ChatControllerImpl {
++    func presentStarkgramMenu() {
++        guard case let .peer(peerId) = self.chatLocation else { return }
++        let context = self.context
++        let accountPeerId = context.account.peerId
++        let accountId = accountPeerId.toInt64()
++        let strings = StarkgramStrings(languageCode: self.presentationData.strings.primaryComponent.languageCode)
++        func visible(_ key: String) -> Bool {
++            return StarkgramSettings.menuActionVisible(accountId: accountId, key: key)
++        }
++        func showMessage(_ text: String) {
++            self.present(textAlertController(context: context, title: "Starkgram", text: text, actions: [
++                TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
++            ]), in: .window(.root))
++        }
++        var actions: [TextAlertAction] = []
++        func add(_ key: String, _ action: @escaping () -> Void) {
++            if visible(key) {
++                actions.append(TextAlertAction(type: .defaultAction, title: strings.t("menu.\(key)"), action: action))
++            }
++        }
++        // Starkgram actions
++        add("stark.markReadGhost") {
++            StarkgramSettings.setLocalOnlyRead(accountPeerId: accountPeerId, peerIds: [peerId])
++            let _ = context.engine.messages.togglePeersUnreadMarkInteractively(peerIds: [peerId], setToValue: false).startStandalone()
++            showMessage(strings.t("chatmenu.markedRead"))
++        }
++        add("stark.ghostChat") {
++            let enabled = !StarkgramSettings.isGhostChat(accountPeerId: accountPeerId, peerId: peerId)
++            StarkgramSettings.setGhostChat(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
++            showMessage(strings.t(enabled ? "chatmenu.ghostOn" : "chatmenu.ghostOff"))
++        }
++        add("stark.autoTranslate") { [weak self] in
++            guard let self else { return }
++            let threadId = self.chatLocation.threadId
++            let _ = updateChatTranslationStateInteractively(engine: context.engine, peerId: peerId, threadId: threadId, { state in
++                guard let state else { return nil }
++                return state.withIsEnabled(!state.isEnabled)
++            }).startStandalone()
++        }
++        add("stark.hideChat") {
++            let _ = context.engine.peers.updatePeersGroupIdInteractively(peerIds: [peerId], groupId: .archive).startStandalone()
++            showMessage(strings.t("chatmenu.archived"))
++        }
++        add("stark.block") {
++            let _ = context.engine.privacy.requestUpdatePeerIsBlocked(peerId: peerId, isBlocked: true).startStandalone()
++        }
++        add("stark.trackOnline") {
++            let enabled = !StarkgramSettings.isTrackedOnline(accountPeerId: accountPeerId, peerId: peerId)
++            StarkgramSettings.setTrackedOnline(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
++            StarkgramOnlineTracker.shared.refresh(context: context)
++            if enabled, let last = StarkgramSettings.trackedOnlineLastSeen(accountPeerId: accountPeerId, peerId: peerId) {
++                let formatter = DateFormatter()
++                formatter.dateStyle = .medium
++                formatter.timeStyle = .short
++                showMessage(strings.t("chatmenu.trackOn") + "\n" + String(format: strings.t("chatmenu.lastOnline"), formatter.string(from: Date(timeIntervalSince1970: last))))
++            } else {
++                showMessage(strings.t(enabled ? "chatmenu.trackOn" : "chatmenu.trackOff") + (enabled ? "\n" + strings.t("chatmenu.neverOnline") : ""))
++            }
++        }
++        add("stark.copyChatId") {
++            let botApiId = StarkgramSettings.botApiId(peerId: peerId)
++            UIPasteboard.general.string = "\(botApiId)"
++            showMessage(String(format: strings.t("chatmenu.copiedId"), "\(botApiId)"))
++        }
++        add("stark.selfDestruct") {
++            let enabled = !StarkgramSettings.isSelfDestructChat(accountPeerId: accountPeerId, peerId: peerId)
++            StarkgramSettings.setSelfDestructChat(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
++            if enabled {
++                let seconds = StarkgramSettings.selfDestructSeconds(accountId: accountId)
++                showMessage(String(format: strings.t("chatmenu.selfDestructOn"), "\(seconds)s"))
++            } else {
++                showMessage(strings.t("chatmenu.selfDestructOff"))
++            }
++        }
++        // Telegram actions
++        add("tg.search") { [weak self] in
++            self?.beginMessageSearch("")
++        }
++        add("tg.mute") { [weak self] in
++            guard let self else { return }
++            let _ = context.engine.peers.togglePeerMuted(peerId: peerId, threadId: self.chatLocation.threadId).startStandalone()
++        }
++        add("tg.select") { [weak self] in
++            self?.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withUpdatedSelectedMessages([]) } })
++        }
++        add("tg.clear") { [weak self] in
++            self?.navigationButtonAction(.clearHistory)
++        }
++        add("tg.profile") { [weak self] in
++            self?.navigationButtonAction(.openChatInfo(expandAvatar: false, section: nil))
++        }
++        // Profile actions executable directly from chat; the rest
++        // (wallpaper/auto-delete/discussion/stats/leave) are filtered
++        // in the profile … menu itself by the same toggles.
++        add("profile.gift") { [weak self] in
++            self?.interfaceInteraction?.sendGift(peerId)
++        }
++        add("profile.block") {
++            let _ = context.engine.privacy.requestUpdatePeerIsBlocked(peerId: peerId, isBlocked: true).startStandalone()
++        }
++        add("profile.report") { [weak self] in
++            self?.reportPeer()
++        }
++        actions.append(TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {}))
++        self.chatDisplayNode.dismissInput()
++        self.present(textAlertController(context: context, title: strings.t("chatmenu.title"), text: "", actions: actions), in: .window(.root))
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift b/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift
+index ce8fcaf0..6b3484fd 100644
+--- a/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift
++++ b/submodules/TelegramUI/Sources/Chat/UpdateChatPresentationInterfaceState.swift
+@@ -557,6 +557,16 @@ func updateChatPresentationInterfaceStateImpl(
+             }
+             chatTitleContent = .peer(peerView: peerView, customTitle: customTitle, customSubtitle: subtitle, onlineMemberCount: onlineMemberCount, isScheduledMessages: isScheduledMessages, isMuted: isMuted, customMessageCount: customMessageCount, hidePeerStatus: hidePeerStatus, isEnabled: isEnabled)
+         }
++        // Starkgram streak badge in chat header (patch 0041).
++        if StarkgramSettings.bool(accountPeerId: selfController.context.account.peerId, setting: .streakShowInChatHeader),
++           case let .peer(peerView, customTitle, customSubtitle, onlineMemberCount, isScheduledMessages, isMuted, customMessageCount, hidePeerStatus, isEnabled) = chatTitleContent,
++           customTitle == nil, let peer = peerView.peer {
++            let streak = StarkgramStreaks.length(accountPeerId: selfController.context.account.peerId, peerId: peerView.peerId)
++            if streak > 0 {
++                let title = EnginePeer(peer).displayTitle(strings: selfController.presentationData.strings, displayOrder: selfController.presentationData.nameDisplayOrder)
++                chatTitleContent = .peer(peerView: peerView, customTitle: "\(title) 🔥\(streak)", customSubtitle: customSubtitle, onlineMemberCount: onlineMemberCount, isScheduledMessages: isScheduledMessages, isMuted: isMuted, customMessageCount: customMessageCount, hidePeerStatus: hidePeerStatus, isEnabled: isEnabled)
++            }
++        }
+         var titleTransition = ComponentTransition(transition)
+         if case .messageOptions = selfController.subject {
+             titleTransition = titleTransition.withAnimation(.none)
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index e0f975bd..49b7b9bc 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -6817,6 +6817,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+                         strongSelf.presentCrossfadeSnapshot()
+                     }
+                 }
++                // Starkgram local background / chat-list background (patch 0041).
++                if strongSelf.isNodeLoaded {
++                    StarkgramChatBackground.apply(to: strongSelf.chatBackgroundNode.view, accountPeerId: strongSelf.context.account.peerId, chatListColor: presentationData.theme.chatList.backgroundColor)
++                }
+                 strongSelf.presentationReady.set(.single(true))
+             }
+         })
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateNavigationButtons.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateNavigationButtons.swift
+index b4d8e3f9..0ee9b05b 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateNavigationButtons.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateNavigationButtons.swift
+@@ -308,6 +308,19 @@ func secondaryRightNavigationButtonForChatInterfaceState(context: AccountContext
+             return moreInfoNavigationButton
+         }
+     }
+-    
++    // Starkgram menu button (patch 0041), beside the chat avatar/info.
++    if StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showStarkMenuButton),
++       case let .peer(peerId) = presentationInterfaceState.chatLocation,
++       peerId != context.account.peerId,
++       presentationInterfaceState.subject != .scheduledMessages {
++        if let currentButton, currentButton.action == .starkMenu {
++            return currentButton
++        }
++        let image = UIImage(systemName: "paperplane.circle.fill")?.withRenderingMode(.alwaysTemplate)
++        let buttonItem = UIBarButtonItem(image: image, style: .plain, target: target, action: selector)
++        buttonItem.tintColor = UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0)
++        buttonItem.accessibilityLabel = "Starkgram"
++        return ChatNavigationButton(action: .starkMenu, buttonItem: buttonItem)
++    }
+     return nil
+ }
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+new file mode 100644
+index 00000000..5f503132
+--- /dev/null
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -0,0 +1,297 @@
++import Foundation
++import UIKit
++import SwiftSignalKit
++import TelegramCore
++import AccountContext
++import Display
++
++/// Patch 0041 managers: online tracking (local presence log), the
++/// original red/gold Starkgram notch badge, and the local chat
++/// background overlay. No server, relay or telemetry.
++
++public final class StarkgramOnlineTracker {
++    public static let shared = StarkgramOnlineTracker()
++    private var disposables: [Int64: Disposable] = [:]
++    private var accountPeerId: PeerId?
++
++    public func refresh(context: AccountContext) {
++        let accountPeerId = context.account.peerId
++        self.accountPeerId = accountPeerId
++        let tracked = StarkgramSettings.trackedOnlinePeerIds(accountPeerId: accountPeerId)
++        for (peerIdValue, disposable) in self.disposables where !tracked.contains(peerIdValue) {
++            disposable.dispose()
++            self.disposables.removeValue(forKey: peerIdValue)
++        }
++        for peerIdValue in tracked where self.disposables[peerIdValue] == nil {
++            let peerId = PeerId(peerIdValue)
++            self.disposables[peerIdValue] = (context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Presence(id: peerId))
++            |> deliverOnMainQueue).start(next: { presence in
++                guard let presence else { return }
++                switch presence.status {
++                case let .present(until):
++                    StarkgramSettings.noteTrackedOnline(accountPeerId: accountPeerId, peerId: peerId, timestamp: TimeInterval(until))
++                default:
++                    if presence.lastActivity > 0 {
++                        StarkgramSettings.noteTrackedOnline(accountPeerId: accountPeerId, peerId: peerId, timestamp: TimeInterval(presence.lastActivity))
++                    }
++                }
++            })
++        }
++    }
++}
++
++// MARK: - Notch badge (original Starkgram red/gold, procedural)
++
++public final class StarkgramNotchBadgeManager {
++    public static let shared = StarkgramNotchBadgeManager()
++    private var timer: Timer?
++    private var badgeView: StarkgramNotchBadgeView?
++    private weak var installedWindow: UIWindow?
++
++    public func refresh() {
++        if self.timer == nil {
++            self.timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
++                self?.update()
++            }
++        }
++        self.update()
++    }
++
++    private func update() {
++        let enabled = StarkgramSettings.globalBool(setting: .notchBadgeEnabled)
++        guard enabled else {
++            self.badgeView?.removeFromSuperview()
++            self.badgeView = nil
++            return
++        }
++        guard let window = UIApplication.shared.connectedScenes
++            .compactMap({ $0 as? UIWindowScene })
++            .flatMap({ $0.windows })
++            .first(where: { $0.isKeyWindow }) ?? UIApplication.shared.connectedScenes
++            .compactMap({ $0 as? UIWindowScene })
++            .flatMap({ $0.windows }).first else {
++            return
++        }
++        // Only where there is a notch / Dynamic Island to sit over.
++        guard window.safeAreaInsets.top > 20.0 else {
++            self.badgeView?.removeFromSuperview()
++            self.badgeView = nil
++            return
++        }
++        let badge: StarkgramNotchBadgeView
++        if let existing = self.badgeView, self.installedWindow === window {
++            badge = existing
++        } else {
++            self.badgeView?.removeFromSuperview()
++            badge = StarkgramNotchBadgeView()
++            badge.isUserInteractionEnabled = false
++            window.addSubview(badge)
++            self.badgeView = badge
++            self.installedWindow = window
++        }
++        window.bringSubviewToFront(badge)
++        let width: CGFloat = 150.0
++        let height: CGFloat = 30.0
++        badge.frame = CGRect(x: (window.bounds.width - width) / 2.0, y: 0.0, width: width, height: height)
++        badge.variant = StarkgramSettings.globalStringValue(key: "notchBadgeVariant", defaultValue: "default")
++        badge.setNeedsDisplay()
++    }
++}
++
++/// Procedurally drawn badge: paper-plane mark + "Starkgram" wordmark.
++/// Variants only change the original red/gold-based palette/pattern;
++/// no third-party wording or assets.
++public final class StarkgramNotchBadgeView: UIView {
++    public var variant: String = "default"
++
++    public override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.backgroundColor = .clear
++        self.isOpaque = false
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    private func palette() -> (background: UIColor, foreground: UIColor, accent: UIColor) {
++        let red = UIColor(red: 0.72, green: 0.08, blue: 0.08, alpha: 1.0)
++        let gold = UIColor(red: 0.92, green: 0.68, blue: 0.18, alpha: 1.0)
++        switch self.variant {
++        case "mono":
++            return (.black, .white, .white)
++        case "silver":
++            return (UIColor(white: 0.75, alpha: 1.0), .black, red)
++        case "carbon":
++            return (UIColor(white: 0.12, alpha: 1.0), gold, red)
++        case "sand":
++            return (UIColor(red: 0.87, green: 0.76, blue: 0.58, alpha: 1.0), red, gold)
++        case "pixel":
++            return (.black, gold, red)
++        case "sky":
++            return (UIColor(red: 0.35, green: 0.55, blue: 0.85, alpha: 1.0), .white, gold)
++        case "contour":
++            return (.black, gold, gold)
++        case "rose":
++            return (UIColor(red: 0.85, green: 0.45, blue: 0.55, alpha: 1.0), .white, gold)
++        default:
++            return (.black, gold, red)
++        }
++    }
++
++    public override func draw(_ rect: CGRect) {
++        guard let context = UIGraphicsGetCurrentContext() else { return }
++        let palette = self.palette()
++        let path = UIBezierPath(roundedRect: rect, byRoundingCorners: [.bottomLeft, .bottomRight], cornerRadii: CGSize(width: 16.0, height: 16.0))
++        context.saveGState()
++        path.addClip()
++        if self.variant == "photo", let url = StarkgramSettings.notchPhotoURL,
++           let image = UIImage(contentsOfFile: url.path) {
++            image.draw(in: rect)
++            UIColor.black.withAlphaComponent(0.35).setFill()
++            context.fill(rect)
++        } else {
++            palette.background.setFill()
++            context.fill(rect)
++            if self.variant == "pixel" {
++                palette.accent.setFill()
++                var x: CGFloat = 0.0
++                while x < rect.width {
++                    var y: CGFloat = 0.0
++                    while y < rect.height {
++                        if Int(x / 6.0 + y / 6.0) % 2 == 0 {
++                            context.fill(CGRect(x: x, y: y, width: 3.0, height: 3.0))
++                        }
++                        y += 6.0
++                    }
++                    x += 6.0
++                }
++            } else if self.variant == "contour" {
++                palette.accent.withAlphaComponent(0.5).setStroke()
++                for inset in stride(from: 4.0, to: 24.0, by: 6.0) {
++                    UIBezierPath(roundedRect: rect.insetBy(dx: inset, dy: inset / 2.0), cornerRadius: 12.0).stroke()
++                }
++            } else if self.variant == "carbon" {
++                UIColor.white.withAlphaComponent(0.08).setFill()
++                var x: CGFloat = 0.0
++                while x < rect.width {
++                    context.fill(CGRect(x: x, y: 0.0, width: 2.0, height: rect.height))
++                    x += 6.0
++                }
++            }
++        }
++        context.restoreGState()
++        palette.accent.setStroke()
++        path.lineWidth = 1.5
++        path.stroke()
++
++        // Paper-plane mark (original simple geometry).
++        let plane = UIBezierPath()
++        let cx: CGFloat = 22.0
++        let cy = rect.height / 2.0 + 3.0
++        plane.move(to: CGPoint(x: cx - 9.0, y: cy))
++        plane.addLine(to: CGPoint(x: cx + 10.0, y: cy - 8.0))
++        plane.addLine(to: CGPoint(x: cx + 2.0, y: cy + 9.0))
++        plane.addLine(to: CGPoint(x: cx - 1.0, y: cy + 1.0))
++        plane.close()
++        palette.accent.setFill()
++        plane.fill()
++
++        let text = "Starkgram" as NSString
++        let attributes: [NSAttributedString.Key: Any] = [
++            .font: UIFont.boldSystemFont(ofSize: 13.0),
++            .foregroundColor: palette.foreground
++        ]
++        let textSize = text.size(withAttributes: attributes)
++        text.draw(at: CGPoint(x: 38.0, y: (rect.height - textSize.height) / 2.0 + 2.0), withAttributes: attributes)
++    }
++}
++
++// MARK: - Local chat background overlay
++
++public enum StarkgramChatBackground {
++    private static let imageViewTag = 0x53544152 // "STAR"
++
++    /// Applies the selected local background (or the chat-list
++    /// background color) over the wallpaper node, under the messages.
++    public static func apply(to backgroundView: UIView, accountPeerId: PeerId, chatListColor: UIColor) {
++        let existing = backgroundView.viewWithTag(imageViewTag) as? UIImageView
++        let selected = StarkgramSettings.selectedBackground(accountId: accountPeerId.toInt64())
++        let useChatList = StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .chatListBackgroundInChats)
++        if selected.isEmpty && !useChatList {
++            existing?.removeFromSuperview()
++            return
++        }
++        let imageView: UIImageView
++        if let existing {
++            imageView = existing
++        } else {
++            imageView = UIImageView()
++            imageView.tag = imageViewTag
++            imageView.contentMode = .scaleAspectFill
++            imageView.clipsToBounds = true
++            imageView.isUserInteractionEnabled = false
++            imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++            backgroundView.addSubview(imageView)
++        }
++        imageView.frame = backgroundView.bounds
++        if !selected.isEmpty, let dir = StarkgramSettings.backgroundsDirectory,
++           let image = UIImage(contentsOfFile: dir.appendingPathComponent(selected).path) {
++            imageView.image = image
++            imageView.backgroundColor = .clear
++        } else {
++            imageView.image = nil
++            imageView.backgroundColor = chatListColor
++        }
++    }
++}
++
++// MARK: - Self-destruct own messages
++
++public final class StarkgramSelfDestructManager {
++    public static let shared = StarkgramSelfDestructManager()
++    private var timer: Timer?
++    private weak var context: AccountContext?
++
++    public func refresh(context: AccountContext) {
++        self.context = context
++        if self.timer == nil {
++            self.timer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
++                self?.processDue()
++            }
++        }
++        self.processDue()
++    }
++
++    private func processDue() {
++        guard let context = self.context else { return }
++        let accountPeerId = context.account.peerId
++        let now = Date().timeIntervalSince1970
++        let due = StarkgramSettings.selfDestructRecords(accountPeerId: accountPeerId).filter { $0.fireAt <= now }
++        guard !due.isEmpty else { return }
++        StarkgramSettings.removeSelfDestructRecords(accountPeerId: accountPeerId, fireAtOrBefore: now)
++        let peerIds = Array(Set(due.map { $0.peerId }))
++        let _ = (context.account.postbox.transaction { transaction -> [MessageId] in
++            var ids: [MessageId] = []
++            for peerIdValue in peerIds {
++                let peerId = PeerId(peerIdValue)
++                let records = due.filter { $0.peerId == peerIdValue }
++                let messages = transaction.getMessagesWithThreadId(peerId: peerId, namespace: Namespaces.Message.Cloud, threadId: 0, from: MessageIndex.upperBound(peerId: peerId, namespace: Namespaces.Message.Cloud), includeFrom: false, to: MessageIndex.lowerBound(peerId: peerId, namespace: Namespaces.Message.Cloud), limit: 300)
++                for message in messages where message.author?.id == accountPeerId {
++                    let matches = records.contains { record in
++                        (record.globallyUniqueId != 0 && message.globallyUniqueId == record.globallyUniqueId)
++                            || (record.globallyUniqueId == 0 && message.timestamp == record.timestamp)
++                    }
++                    if matches {
++                        ids.append(message.id)
++                    }
++                }
++            }
++            return ids
++        } |> deliverOnMainQueue).startStandalone(next: { ids in
++            if !ids.isEmpty {
++                let _ = context.engine.messages.deleteMessagesInteractively(messageIds: ids, type: .forEveryone).startStandalone()
++            }
++        })
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index f43242f0..8080e471 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -279,6 +279,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         self.rootTabController = tabBarController
+         self.pushViewController(tabBarController, animated: false)
+         StarkgramCountdownManager.shared.refresh(accountPeerId: self.context.account.peerId)
++        StarkgramNotchBadgeManager.shared.refresh()
++        StarkgramOnlineTracker.shared.refresh(context: self.context)
++        StarkgramSelfDestructManager.shared.refresh(context: self.context)
+     }
+         
+     public func updateRootControllers(showCallsTab: Bool, showNewsTab: Bool) {
+diff --git a/submodules/TranslateUI/Sources/ChatTranslation.swift b/submodules/TranslateUI/Sources/ChatTranslation.swift
+index c2ffdda5..876d27ba 100644
+--- a/submodules/TranslateUI/Sources/ChatTranslation.swift
++++ b/submodules/TranslateUI/Sources/ChatTranslation.swift
+@@ -289,15 +289,24 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
+             }
+         }
+         
+-        let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
++        // Starkgram (patch 0041): service choice. Telegram = server
++        // translation; Apple = on-device TranslationSession (iOS 18+),
++        // falling back to Telegram when unavailable. No third party.
+         var enableLocalIfPossible = false
+-        switch translationConfiguration.auto {
+-        case .system:
++        if StarkgramSettings.translationService(accountId: context.account.peerId.toInt64()) == 1 {
+             if #available(iOS 18.0, *) {
+                 enableLocalIfPossible = true
+             }
+-        default:
+-            break
++        } else {
++            let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
++            switch translationConfiguration.auto {
++            case .system:
++                if #available(iOS 18.0, *) {
++                    enableLocalIfPossible = true
++                }
++            default:
++                break
++            }
+         }
+         return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
+         |> `catch` { _ -> Signal<Never, NoError> in
+@@ -319,6 +328,15 @@ public func chatTranslationState(context: AccountContext, peerId: EnginePeer.Id,
+         }
+         return combineLatest(sharesPeerChoice, cachedChatTranslationPeerChoice(engine: context.engine, peerId: peerId))
+         |> map { sharesPeerChoice, peerChoice -> ChatTranslationState? in
++            // Starkgram (patch 0041): chosen target wins over cached toLang.
++            let starkTarget = StarkgramSettings.translationTargetLanguage(accountId: context.account.peerId.toInt64())
++            if !starkTarget.isEmpty {
++                let effective = sharesPeerChoice ? effectiveChatTranslationState(state, peerChoice: peerChoice) : state
++                if normalizeTranslationLanguage(effective.fromLang) == normalizeTranslationLanguage(starkTarget) {
++                    return effective.withToLang(nil).withIsEnabled(false)
++                }
++                return effective.withToLang(starkTarget)
++            }
+             guard sharesPeerChoice else {
+                 return state
+             }
+@@ -345,6 +363,12 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+     
+     if #available(iOS 12.0, *) {
+         var baseLang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
++        // Starkgram (patch 0041): chosen target language overrides the
++        // app language as the translation destination.
++        let starkTargetLanguage = StarkgramSettings.translationTargetLanguage(accountId: context.account.peerId.toInt64())
++        if !starkTargetLanguage.isEmpty {
++            baseLang = starkTargetLanguage
++        }
+         let rawSuffix = "-raw"
+         if baseLang.hasSuffix(rawSuffix) {
+             baseLang = String(baseLang.dropLast(rawSuffix.count))
+@@ -356,7 +380,7 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+         }
+         // Only what is read below: the Translation sheet stores its language here while a chat is on screen.
+         |> distinctUntilChanged(isEqual: { lhs, rhs in
+-            return lhs.translateChats == rhs.translateChats && lhs.ignoredLanguages == rhs.ignoredLanguages
++            return lhs.translateChats == rhs.translateChats && lhs.ignoredLanguages == rhs.ignoredLanguages && lhs.translateToLanguage == rhs.translateToLanguage
+         })
+ 
+         return combineLatest(

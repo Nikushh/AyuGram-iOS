@@ -1,0 +1,122 @@
+diff --git a/submodules/Display/Source/ListView.swift b/submodules/Display/Source/ListView.swift
+--- a/submodules/Display/Source/ListView.swift
++++ b/submodules/Display/Source/ListView.swift
+@@ -1870,9 +1870,17 @@
+     /// Same index bases as the inline `index == 0 ? nil : self.items[index - 1]` expressions this
+     /// replaces, so the values are identical.
+     func neighbors(at index: Int) -> ListViewItemNeighbors {
++        // Callers run on the background transaction queue with indices
++        // captured against an earlier items array; if the list shrank
++        // since, index can be stale. Snapshot once and bounds-check
++        // instead of trapping on self.items[index +/- 1].
++        let items = self.items
++        guard index >= 0 && index < items.count else {
++            return ListViewItemNeighbors(previous: nil, next: nil)
++        }
+         return ListViewItemNeighbors(
+-            previous: index == 0 ? nil : self.items[index - 1].neighborDescriptor,
+-            next: index == self.items.count - 1 ? nil : self.items[index + 1].neighborDescriptor
++            previous: index == 0 ? nil : items[index - 1].neighborDescriptor,
++            next: index == items.count - 1 ? nil : items[index + 1].neighborDescriptor
+         )
+     }
+ 
+@@ -2389,7 +2397,17 @@
+                         // self.items may differ from what this layout was computed against.
+                         let appliedNeighbors = self.neighbors(at: index)
+ 
+-                        self.items[index].updateNode(async: { f in
++                        // Same staleness applies to the index itself: it was
++                        // captured from state.nodes, and the list may have
++                        // shrunk since. Snapshot and bounds-check rather
++                        // than trapping on self.items[index].
++                        let items = self.items
++                        guard index >= 0 && index < items.count else {
++                            continueWithoutNode = true
++                            break
++                        }
++
++                        items[index].updateNode(async: { f in
+                             if synchronous {
+                                 f()
+                             } else {
+@@ -2471,9 +2489,23 @@
+                 
+                 if let insertionItemIndexAndDirection = insertionItemIndexAndDirection {
+                     let index = insertionItemIndexAndDirection.0
++                    // This runs on the background transaction queue while
++                    // the main thread can replace self.items with a
++                    // shorter list (deletions, filtering). The insertion
++                    // index comes from state captured earlier, so it can
++                    // be past the end of the current items; subscripting
++                    // it unchecked was the build-1 SIGTRAP crash. Snapshot
++                    // once, and if the index is stale, finish this
++                    // transaction with what we have: the next update
++                    // recomputes from fresh state.
++                    let items = self.items
++                    guard index >= 0 && index < items.count else {
++                        completion(state, operations)
++                        break
++                    }
+                     let threadId = pthread_self()
+                     var tailRecurse = false
+-                    self.nodeForItem(synchronous: synchronous, synchronousLoads: synchronousLoads, item: self.items[index], previousNode: previousNodes[index], index: index, neighbors: self.neighbors(at: index), params: ListViewItemLayoutParams(width: state.visibleSize.width, leftInset: state.insets.left, rightInset: state.insets.right, availableHeight: state.visibleSize.height - state.insets.top - state.insets.bottom), updateAnimationIsAnimated: animated, updateAnimationIsCrossfade: false, customAnimationTransition: customAnimationTransition, completion: { (node, layout, apply) in
++                    self.nodeForItem(synchronous: synchronous, synchronousLoads: synchronousLoads, item: items[index], previousNode: previousNodes[index], index: index, neighbors: self.neighbors(at: index), params: ListViewItemLayoutParams(width: state.visibleSize.width, leftInset: state.insets.left, rightInset: state.insets.right, availableHeight: state.visibleSize.height - state.insets.top - state.insets.bottom), updateAnimationIsAnimated: animated, updateAnimationIsCrossfade: false, customAnimationTransition: customAnimationTransition, completion: { (node, layout, apply) in
+                         if pthread_equal(pthread_self(), threadId) != 0 && !tailRecurse {
+                             tailRecurse = true
+                             state.insertNode(index, node: node, layout: layout, apply: apply, offsetDirection: insertionItemIndexAndDirection.1, animated: animated && animatedInsertIndices.contains(index), operations: &operations, itemCount: self.items.count)
+diff --git a/submodules/Display/Source/ListViewIntermediateState.swift b/submodules/Display/Source/ListViewIntermediateState.swift
+--- a/submodules/Display/Source/ListViewIntermediateState.swift
++++ b/submodules/Display/Source/ListViewIntermediateState.swift
+@@ -547,7 +547,14 @@
+                 }
+             }
+             
+-            if fixedNode == nil {
++            // The scroll position can outlive the items it was captured
++            // against: if the list shrank since (deletions, filtering),
++            // fixedIndex may be past the end. Never hand back an index
++            // outside 0 ..< itemCount; fall through and derive the
++            // insertion point from the nodes that still exist instead.
++            // Returning it unchecked trapped in fillMissingNodes on
++            // self.items[index] (SIGTRAP, background transaction queue).
++            if fixedNode == nil && fixedIndex >= 0 && fixedIndex < itemCount {
+                 return ListViewInsertionPoint(index: fixedIndex, point: CGPoint(), direction: .Down)
+             }
+         }
+@@ -592,7 +599,7 @@
+                 let node = self.nodes[i]
+                 if let index = node.index {
+                     if index != currentUpperNode.index - 1 {
+-                        if currentUpperNode.frame.minY > -self.invisibleInset - CGFloat.ulpOfOne {
++                        if currentUpperNode.index - 1 >= 0 && currentUpperNode.index - 1 < itemCount && currentUpperNode.frame.minY > -self.invisibleInset - CGFloat.ulpOfOne {
+                             var directionHint: ListViewInsertionOffsetDirection?
+                             if let hint = insertDirectionHints[currentUpperNode.index - 1] , currentUpperNode.frame.minY > self.itemOffsetInsets.top - CGFloat.ulpOfOne {
+                                 directionHint = ListViewInsertionOffsetDirection(hint)
+@@ -606,7 +613,7 @@
+                 }
+             }
+             
+-            if currentUpperNode.index != 0 && currentUpperNode.frame.minY > -self.invisibleInset - CGFloat.ulpOfOne {
++            if currentUpperNode.index > 0 && currentUpperNode.index - 1 < itemCount && currentUpperNode.frame.minY > -self.invisibleInset - CGFloat.ulpOfOne {
+                 var directionHint: ListViewInsertionOffsetDirection?
+                 if let hint = insertDirectionHints[currentUpperNode.index - 1] {
+                     if currentUpperNode.frame.minY >= self.itemOffsetInsets.top - CGFloat.ulpOfOne {
+@@ -625,7 +632,7 @@
+                     let node = self.nodes[i]
+                     if let index = node.index {
+                         if index != currentLowerNode.index + 1 {
+-                            if currentLowerNode.frame.maxY < self.visibleSize.height + self.invisibleInset - CGFloat.ulpOfOne {
++                            if currentLowerNode.index + 1 >= 0 && currentLowerNode.index + 1 < itemCount && currentLowerNode.frame.maxY < self.visibleSize.height + self.invisibleInset - CGFloat.ulpOfOne {
+                                 var directionHint: ListViewInsertionOffsetDirection?
+                                 if let hint = insertDirectionHints[currentLowerNode.index + 1] , currentLowerNode.frame.maxY < self.visibleSize.height - self.itemOffsetInsets.bottom + CGFloat.ulpOfOne {
+                                     directionHint = ListViewInsertionOffsetDirection(hint)
+@@ -640,7 +647,7 @@
+                 }
+             }
+             
+-            if currentLowerNode.index != itemCount - 1 && currentLowerNode.frame.maxY < self.visibleSize.height + self.invisibleInset - CGFloat.ulpOfOne {
++            if currentLowerNode.index + 1 >= 0 && currentLowerNode.index + 1 < itemCount && currentLowerNode.frame.maxY < self.visibleSize.height + self.invisibleInset - CGFloat.ulpOfOne {
+                 var directionHint: ListViewInsertionOffsetDirection?
+                 if let hint = insertDirectionHints[currentLowerNode.index + 1] , currentLowerNode.frame.maxY < self.visibleSize.height - self.itemOffsetInsets.bottom + CGFloat.ulpOfOne {
+                     directionHint = ListViewInsertionOffsetDirection(hint)

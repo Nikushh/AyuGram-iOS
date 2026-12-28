@@ -1,0 +1,32 @@
+diff --git a/submodules/TranslateUI/Sources/ChatTranslation.swift b/submodules/TranslateUI/Sources/ChatTranslation.swift
+--- a/submodules/TranslateUI/Sources/ChatTranslation.swift
++++ b/submodules/TranslateUI/Sources/ChatTranslation.swift
+@@ -275,15 +275,24 @@ public func starkgramToggleChatTranslation(context: AccountContext, peerId: Engin
+             let base = state ?? ChatTranslationState(baseLang: "", fromLang: "", timestamp: nil, toLang: nil, isEnabled: false)
+             return base.withToLang(starkTarget.isEmpty ? base.toLang : starkTarget).withIsEnabled(enabled)
+         })
++        let completion: Signal<Never, NoError>
+         if enabled {
+             // Unhide the bar too: hiding it once must not make the feature
+             // look broken forever.
+-            return update
++            completion = update
+             |> then(context.engine.messages.togglePeerMessagesTranslationHidden(peerId: peerId, hidden: false))
+-            |> then(Signal<Bool, NoError>.single(enabled))
+         } else {
+-            return update
+-            |> then(Signal<Bool, NoError>.single(enabled))
++            completion = update
++        }
++        // Starkgram (patch 0060): `then` requires both signals to share the
++        // same value type, but the update/unhide chain is Signal<Never> and
++        // this function returns Signal<Bool>. Emit the new state when the
++        // chain completes instead of chaining a Bool signal with `then`.
++        return Signal<Bool, NoError> { subscriber in
++            return completion.start(completed: {
++                subscriber.putNext(enabled)
++                subscriber.putCompletion()
++            })
+         }
+     }
+ }

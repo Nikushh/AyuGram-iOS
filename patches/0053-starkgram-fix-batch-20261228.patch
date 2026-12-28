@@ -1,0 +1,2108 @@
+diff --git a/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift b/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
+index 7b5b4359..694ff7e0 100644
+--- a/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
++++ b/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
+@@ -81,7 +81,7 @@ private final class StarkgramAudioStickerCreator: NSObject, PHPickerViewControll
+             self.finish()
+             return
+         }
+-        let alert = UIAlertController(title: "🎧 \(self.strings.t("creator.title"))", message: self.strings.t("creator.message"), preferredStyle: .actionSheet)
++        let alert = UIAlertController(title: "♪ \(self.strings.t("creator.title"))", message: self.strings.t("creator.message"), preferredStyle: .actionSheet)
+         alert.view.tintColor = StarkgramCreatorColors.red
+         alert.addAction(UIAlertAction(title: self.strings.t("creator.importVideo"), style: .default) { [weak self] _ in
+             self?.importVideo()
+@@ -538,13 +538,17 @@ private func starkgramAudioStickerVisualImage() -> UIImage? {
+         let ring = UIBezierPath(ovalIn: CGRect(x: 106.0, y: 76.0, width: 300.0, height: 300.0))
+         ring.lineWidth = 10.0
+         ring.stroke()
+-        let headphone = "🎧" as NSString
+-        let headphoneAttributes: [NSAttributedString.Key: Any] = [
+-            .font: UIFont.systemFont(ofSize: 150.0),
+-            .foregroundColor: StarkgramCreatorColors.cream
+-        ]
+-        let headphoneSize = headphone.size(withAttributes: headphoneAttributes)
+-        headphone.draw(at: CGPoint(x: (size.width - headphoneSize.width) / 2.0, y: 226.0 - headphoneSize.height / 2.0), withAttributes: headphoneAttributes)
++        // Dedicated waveform mark (patch 0053), not a generic emoji.
++        StarkgramCreatorColors.cream.setFill()
++        let barHeights: [CGFloat] = [56.0, 104.0, 152.0, 196.0, 152.0, 104.0, 56.0]
++        let barWidth: CGFloat = 22.0
++        let barSpacing: CGFloat = 16.0
++        let totalWidth = CGFloat(barHeights.count) * barWidth + CGFloat(barHeights.count - 1) * barSpacing
++        var barX = (size.width - totalWidth) / 2.0
++        for barHeight in barHeights {
++            UIBezierPath(roundedRect: CGRect(x: barX, y: 226.0 - barHeight / 2.0, width: barWidth, height: barHeight), cornerRadius: barWidth / 2.0).fill()
++            barX += barWidth + barSpacing
++        }
+         let title = "Starkgram" as NSString
+         let titleAttributes: [NSAttributedString.Key: Any] = [
+             .font: UIFont.systemFont(ofSize: 54.0, weight: .bold),
+@@ -611,7 +615,7 @@ private final class StarkgramAudioRecorderController: UIViewController, AVAudioR
+     override func viewDidLoad() {
+         super.viewDidLoad()
+         self.view.backgroundColor = StarkgramCreatorColors.deepRed
+-        self.titleLabel.text = "🎧 \(self.strings.t("creator.recordAudio"))"
++        self.titleLabel.text = "♪ \(self.strings.t("creator.recordAudio"))"
+         self.statusLabel.text = self.strings.t("creator.recordHint")
+         for label in [self.titleLabel, self.statusLabel] {
+             label.textColor = StarkgramCreatorColors.cream
+@@ -820,7 +824,7 @@ private final class StarkgramAudioTrimController: UIViewController, AVAudioPlaye
+     override func viewDidLoad() {
+         super.viewDidLoad()
+         self.view.backgroundColor = StarkgramCreatorColors.deepRed
+-        self.titleLabel.text = "🎧 \(self.strings.t("creator.trimTitle"))"
++        self.titleLabel.text = "♪ \(self.strings.t("creator.trimTitle"))"
+         self.titleLabel.font = UIFont.systemFont(ofSize: 22.0, weight: .bold)
+         self.titleLabel.textColor = StarkgramCreatorColors.gold
+         self.statusLabel.font = UIFont.systemFont(ofSize: 16.0)
+diff --git a/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift b/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
+index e7ce9cf3..e10118de 100644
+--- a/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
++++ b/submodules/ChatListUI/Sources/StarkgramNewYearOverlay.swift
+@@ -57,8 +57,8 @@ public final class StarkgramNewYearOverlayView: UIView {
+         emitter.emitterPosition = CGPoint(x: bounds.width / 2, y: -10)
+         emitter.emitterSize = CGSize(width: bounds.width, height: 1)
+         let cell = CAEmitterCell()
+-        cell.birthRate = 60
+-        cell.lifetime = 6
++        cell.birthRate = 20 // patch 0053: was 60, heat/GPU cost
++        cell.lifetime = 4
+         cell.velocity = 55
+         cell.velocityRange = 30
+         cell.yAcceleration = 18
+diff --git a/submodules/FFMpegBinding/Sources/FFMpegVideoWriter.m b/submodules/FFMpegBinding/Sources/FFMpegVideoWriter.m
+index 4fd76097..a68eaf77 100755
+--- a/submodules/FFMpegBinding/Sources/FFMpegVideoWriter.m
++++ b/submodules/FFMpegBinding/Sources/FFMpegVideoWriter.m
+@@ -181,6 +181,9 @@
+         _audioBuffer = [NSMutableData data];
+         _audioPts = 0;
+         av_dict_set(&_formatContext->metadata, "STARKGRAM_AUDIO", "1", 0);
++        av_dict_set(&_formatContext->metadata, "title", "Starkgram audio sticker", 0);
++        av_dict_set(&_audioStream->metadata, "STARKGRAM_AUDIO", "1", 0);
++        av_dict_set(&_audioStream->metadata, "title", "Starkgram audio", 0);
+     }
+ 
+     ret = avformat_write_header(_formatContext, nil);
+diff --git a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
+index 3b9e0ea2..5bc2cc8f 100644
+--- a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
++++ b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
+@@ -163,6 +163,7 @@ public final class SecretMediaPreviewController: ViewController {
+     }
+     
+     private var messageView: MessageView?
++    private var expiredPlaceholderView: UIView?
+     private var currentNodeMessageId: MessageId?
+     private var currentNodeMessageIsVideo = false
+     private var currentNodeMessageIsViewOnce = false
+@@ -242,6 +243,76 @@ public final class SecretMediaPreviewController: ViewController {
+         self.dismiss(forceAway: false)
+     }
+ 
++    /// Patch 0053: reopening destroyed/expired timed media shows a
++    /// clear placeholder with a close button, never a black screen
++    /// (the pager simply had no item and stayed black).
++    private func showExpiredPlaceholder() {
++        guard self.expiredPlaceholderView == nil, self.isViewLoaded else {
++            return
++        }
++        let strings = StarkgramStrings(languageCode: self.presentationData.strings.primaryComponent.languageCode)
++        let container = UIView()
++        container.backgroundColor = UIColor(white: 0.08, alpha: 1.0)
++        container.translatesAutoresizingMaskIntoConstraints = false
++        let icon = UIImageView(image: UIImage(systemName: "flame", withConfiguration: UIImage.SymbolConfiguration(pointSize: 54.0, weight: .semibold)))
++        icon.tintColor = UIColor(red: 0.92, green: 0.68, blue: 0.18, alpha: 1.0)
++        icon.contentMode = .center
++        icon.translatesAutoresizingMaskIntoConstraints = false
++        let title = UILabel()
++        title.text = strings.t("viewOnce.expiredTitle")
++        title.font = UIFont.boldSystemFont(ofSize: 20.0)
++        title.textColor = .white
++        title.textAlignment = .center
++        title.numberOfLines = 0
++        title.translatesAutoresizingMaskIntoConstraints = false
++        let text = UILabel()
++        text.text = strings.t("viewOnce.expiredText")
++        text.font = UIFont.systemFont(ofSize: 15.0)
++        text.textColor = UIColor.white.withAlphaComponent(0.75)
++        text.textAlignment = .center
++        text.numberOfLines = 0
++        text.translatesAutoresizingMaskIntoConstraints = false
++        let close = UIButton(type: .system)
++        close.setTitle(self.presentationData.strings.Common_Close, for: .normal)
++        close.titleLabel?.font = UIFont.boldSystemFont(ofSize: 17.0)
++        close.setTitleColor(.white, for: .normal)
++        close.backgroundColor = UIColor(red: 0.72, green: 0.10, blue: 0.10, alpha: 1.0)
++        close.layer.cornerRadius = 16.0
++        close.translatesAutoresizingMaskIntoConstraints = false
++        close.addTarget(self, action: #selector(self.donePressed), for: .touchUpInside)
++        container.addSubview(icon)
++        container.addSubview(title)
++        container.addSubview(text)
++        container.addSubview(close)
++        self.view.addSubview(container)
++        self.expiredPlaceholderView = container
++        self.title = strings.t("viewOnce.expiredTitle")
++        self.navigationItem.rightBarButtonItem = nil
++        NSLayoutConstraint.activate([
++            container.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
++            container.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
++            container.topAnchor.constraint(equalTo: self.view.topAnchor),
++            container.bottomAnchor.constraint(equalTo: self.view.bottomAnchor),
++            icon.centerXAnchor.constraint(equalTo: container.centerXAnchor),
++            icon.centerYAnchor.constraint(equalTo: container.centerYAnchor, constant: -110.0),
++            icon.heightAnchor.constraint(equalToConstant: 64.0),
++            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 18.0),
++            title.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 32.0),
++            title.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -32.0),
++            text.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10.0),
++            text.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 40.0),
++            text.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -40.0),
++            close.topAnchor.constraint(equalTo: text.bottomAnchor, constant: 26.0),
++            close.centerXAnchor.constraint(equalTo: container.centerXAnchor),
++            close.widthAnchor.constraint(equalToConstant: 180.0),
++            close.heightAnchor.constraint(equalToConstant: 50.0)
++        ])
++        if !self.didSetReady {
++            self.didSetReady = true
++            self._ready.set(.single(true))
++        }
++    }
++
+     @objc func burnPressed() {
+         let controller = starkgramBurnConfirmation(context: self.context, messageId: self.messageId, presentationData: self.presentationData, onBurned: { [weak self] in
+             self?.dismiss(forceAway: true)
+@@ -563,7 +634,7 @@ public final class SecretMediaPreviewController: ViewController {
+                         }
+                     }
+                 }, sendSticker: nil, present: { _, _ in }) else {
+-                    self._ready.set(.single(true))
++                    self.showExpiredPlaceholder()
+                     return
+                 }
+                 
+@@ -612,10 +683,13 @@ public final class SecretMediaPreviewController: ViewController {
+                 }
+             }
+         } else {
+-            if !self.didSetReady {
++            // Destroyed/expired (or deleted) timed media: placeholder,
++            // never the black empty pager (patch 0053). A message that
++            // vanished before ever opening still just closes.
++            if self.currentNodeMessageId != nil || self.currentNodeMessageIsVideo || self.currentNodeMessageIsViewOnce {
++                self.showExpiredPlaceholder()
++            } else if !self.didSetReady {
+                 self._ready.set(.single(true))
+-            }
+-            if !(self.currentNodeMessageIsVideo || self.currentNodeMessageIsViewOnce) {
+                 self.dismiss()
+             }
+             self.currentMessageIsDismissed = true
+diff --git a/submodules/MediaPlayer/Sources/StarkgramAudioStickerProbe.swift b/submodules/MediaPlayer/Sources/StarkgramAudioStickerProbe.swift
+index c73a3793..bab18dfb 100644
+--- a/submodules/MediaPlayer/Sources/StarkgramAudioStickerProbe.swift
++++ b/submodules/MediaPlayer/Sources/StarkgramAudioStickerProbe.swift
+@@ -5,9 +5,14 @@ import FFMpegBinding
+ /// (patch 0027). The attribute prefilter in TelegramCore runs first;
+ /// this probe then requires, in the actual file: exactly one VP9
+ /// video stream at 512x512, exactly one Opus audio stream, a total
+-/// duration of at most ~3.25 seconds (3s official cap + minimal container rounding tolerance) and the exact Starkgram metadata
+-/// marker written by the in-app creation flow. Anything else (normal
+-/// videos, GIFs, other people's stickers, forged filenames) fails.
++/// duration of at most ~3.25 seconds (3s official cap + minimal
++/// container rounding tolerance). The in-file Starkgram marker is
++/// written by the creation flow but is NOT required here: the WebM
++/// muxer and Telegram's servers may drop custom Matroska tags, which
++/// previously made created stickers validate as muted. The attribute
++/// prefilter (exact Starkgram filename + sticker attribute) plus
++/// VP9 512x512 + a real Opus track + duration stay strict, so normal
++/// videos, GIFs and other people's stickers still fail.
+ public func starkgramIsValidAudioStickerFile(path: String) -> Bool {
+     guard let probe = FFMpegStarkgramProbe.probeFile(atPath: path) else {
+         return false
+@@ -26,7 +31,8 @@ public func starkgramIsValidAudioStickerFile(path: String) -> Bool {
+     guard videoStreams == 1 && audioStreams == 1 else {
+         return false
+     }
+-    guard hasVideoVP9 && hasAudioOpus && hasMarker else {
++    _ = hasMarker
++    guard hasVideoVP9 && hasAudioOpus else {
+         return false
+     }
+     guard duration > 0.0 && duration <= 3.25 else {
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
+index c26da461..af730852 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
+@@ -45,7 +45,7 @@ private enum StarkgramAlbumEntry: ItemListNodeEntry {
+         case let .header(text):
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
+         case let .create(title):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: starkgramWrappingTitle(title, presentationData: presentationData), label: "🎧", sectionId: self.section, style: .blocks, action: {
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: starkgramWrappingTitle(title, presentationData: presentationData), label: "♪", sectionId: self.section, style: .blocks, action: {
+                 action(3)
+             })
+         case let .album(index, title, label):
+@@ -100,7 +100,14 @@ public func starkgramAudioAlbumsController(context: AccountContext) -> ViewContr
+     func albumMenu(album: StarkgramAudioStickerAlbums.Album) {
+         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         let strings = strings()
++        // Vertical layout: with 3+ actions the horizontal alert ran
++        // off both screen edges (Rinomina/Elimina cut, Annulla/Apri
++        // unreachable). Every button now stacks inside the screen.
+         weakController?.present(textAlertController(context: context, title: album.title, text: "", actions: [
++            TextAlertAction(type: .defaultAction, title: strings.t("albums.open"), action: {
++                selectedAlbumId = album.id
++                bump()
++            }),
+             TextAlertAction(type: .genericAction, title: strings.t("albums.rename"), action: {
+                 promptTitle(initial: album.title) { title in
+                     StarkgramAudioStickerAlbums.renameAlbum(accountPeerId: accountPeerId, albumId: album.id, title: title)
+@@ -115,7 +122,7 @@ public func starkgramAudioAlbumsController(context: AccountContext) -> ViewContr
+                 bump()
+             }),
+             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
+-        ]), in: .window(.root))
++        ], actionLayout: .vertical), in: .window(.root))
+     }
+     func stickerMenu(sticker: StarkgramAudioStickerAlbums.Sticker) {
+         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+@@ -138,7 +145,7 @@ public func starkgramAudioAlbumsController(context: AccountContext) -> ViewContr
+             bump()
+         }))
+         actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
+-        weakController?.present(textAlertController(context: context, title: sticker.title, text: "", actions: actions), in: .window(.root))
++        weakController?.present(textAlertController(context: context, title: sticker.title, text: "", actions: actions, actionLayout: .vertical), in: .window(.root))
+     }
+ 
+     let action: (Int) -> Void = { index in
+@@ -194,7 +201,7 @@ public func starkgramAudioAlbumsController(context: AccountContext) -> ViewContr
+             entries.append(.create(strings.t("creator.title")))
+             entries.append(.back("‹ \(strings.t("albums.title"))"))
+             if let albumIndex = albums.firstIndex(where: { $0.id == album.id }) {
+-                entries.append(.album(albumIndex, "✎ \(album.title)", ""))
++                entries.append(.album(albumIndex, album.title, strings.t("albums.rename")))
+             }
+             let stickers = StarkgramAudioStickerAlbums.stickers(accountPeerId: accountPeerId, albumId: album.id)
+             if stickers.isEmpty {
+@@ -202,7 +209,7 @@ public func starkgramAudioAlbumsController(context: AccountContext) -> ViewContr
+             }
+             for (index, sticker) in stickers.enumerated() {
+                 let seconds = Int(sticker.duration.rounded())
+-                entries.append(.sticker(index, "🎧 \(sticker.title)", "\(seconds)s"))
++                entries.append(.sticker(index, "♪ \(sticker.title)", "\(seconds)s"))
+             }
+             entries.append(.footer(strings.t("footer.media")))
+         } else {
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index 12b2c6fd..d2a7de2a 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -46,12 +46,13 @@ private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
+     enum Kind: Equatable {
+         case header(String)
+         case footer(String)
+-        case preview(StarkgramSubpage)
++        case preview(StarkgramSubpage, Int64)
+         case toggle(StarkgramSetting, String, Bool, Bool)
+         case customToggle(String, String, Bool, Bool)
+         case disclosure(String, String, Int)
+         case slider(String, String, Int, Int, Int)
+         case input(String, String, String, String)
++        case notchGrid(Int64)
+     }
+     let id: Int32
+     let sectionId: ItemListSectionId
+@@ -67,8 +68,8 @@ private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
+         case let .footer(text):
+             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+-        case let .preview(page):
+-            return StarkgramPreviewItem(presentationData: presentationData, page: page, sectionId: self.section)
++        case let .preview(page, accountId):
++            return StarkgramPreviewItem(presentationData: presentationData, page: page, accountId: accountId, sectionId: self.section)
+         case let .toggle(setting, title, value, enabled):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleSetting(setting, value) })
+         case let .customToggle(key, title, value, enabled):
+@@ -77,6 +78,8 @@ private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
+             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: starkgramWrappingTitle(title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
+         case let .slider(key, title, value, minValue, maxValue):
+             return StarkgramCustomSliderItem(presentationData: presentationData, title: title, value: value, minValue: minValue, maxValue: maxValue, sectionId: self.section, updated: { value in arguments.slider(key, value) })
++        case let .notchGrid(accountId):
++            return StarkgramNotchGridItem(presentationData: presentationData, accountId: accountId, sectionId: self.section, action: { index in arguments.action(index) })
+         case let .input(key, title, text, placeholder):
+             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.text(key, value) }, action: {})
+         }
+@@ -128,7 +131,7 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+ 
+     switch page {
+     case .deleted:
+-        append(1, .preview(page))
++        append(1, .preview(page, accountId))
+         append(2, .header(strings.t("custom.icon")))
+         let preset = StarkgramSettings.deletedIconPreset(accountId: accountId)
+         for (index, icon) in StarkgramSettings.deletedIconPresets.enumerated() {
+@@ -152,7 +155,7 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+         append(5, .disclosure(strings.t("detail.reset"), "", 100))
+         append(5, .footer(strings.t("custom.deletedFooter")))
+     case .edited:
+-        append(1, .preview(page))
++        append(1, .preview(page, accountId))
+         append(2, .slider("editedOpacity", strings.t("custom.oldOpacity"), StarkgramSettings.editedOpacityPercent(accountId: accountId), 10, 100))
+         let customText = StarkgramSettings.stringValue(accountId: accountId, key: "editedMarkText")
+         append(2, .input("editedMarkText", strings.t("mark.editedTitle"), customText, strings.t("mark.edited")))
+@@ -177,7 +180,7 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+         append(5, .disclosure(strings.t("detail.reset"), "", 12))
+         append(5, .footer(strings.t("custom.menuFooter")))
+     case .font:
+-        append(1, .preview(page))
++        append(1, .preview(page, accountId))
+         // Import first, before any preset/file rows.
+         append(1, .header(strings.t("custom.fontYours")))
+         append(1, .disclosure(strings.t("custom.fontImport"), StarkgramSettings.customFontName(accountId: accountId) ?? "", 30))
+@@ -192,7 +195,7 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+         append(3, .disclosure(strings.t("detail.reset"), "", 102))
+         append(3, .footer(strings.t("custom.fontFooter")))
+     case .glass:
+-        append(1, .preview(page))
++        append(1, .preview(page, accountId))
+         append(2, .header(strings.t("custom.glassStyle")))
+         let style = StarkgramSettings.glassStyle(accountId: accountId)
+         for (index, key) in ["custom.glassStandard", "custom.glassLiquid", "custom.glassTransparent", "custom.glassFrosted"].enumerated() {
+@@ -205,7 +208,7 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+         append(3, .disclosure(strings.t("custom.chooseBackground"), selected.isEmpty ? strings.t("custom.backgroundNone") : selected, 50))
+         append(3, .footer(strings.t("custom.glassFooter")))
+     case .backgrounds:
+-        append(1, .preview(page))
++        append(1, .preview(page, accountId))
+         append(2, .header(strings.t("custom.backgrounds")))
+         let files = StarkgramSettings.backgroundFiles()
+         let selected = StarkgramSettings.selectedBackground(accountId: accountId)
+@@ -220,12 +223,10 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+         append(3, .disclosure(strings.t("detail.reset"), "", 104))
+         append(3, .footer(strings.t("custom.backgroundFooter")))
+     case .notch:
+-        append(1, .preview(page))
++        // Grid picker like the reference: preview pill per variant,
++        // selected card bordered, tap applies live (patch 0053).
++        append(1, .notchGrid(accountId))
+         append(2, .toggle(.notchBadgeEnabled, strings.t("notchBadgeEnabled"), value(.notchBadgeEnabled), true))
+-        let selected = StarkgramSettings.notchBadgeVariant(accountId: accountId)
+-        for (index, variant) in starkgramNotchVariants.enumerated() {
+-            append(2, .disclosure(strings.t("notch.\(variant)"), selected == variant ? "✓" : "", 90 + index))
+-        }
+         append(2, .disclosure(strings.t("detail.reset"), "", 105))
+         append(2, .footer(strings.t("custom.notchFooter")))
+     }
+@@ -306,11 +307,13 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+                     StarkgramSettings.setBool(accountId: accountId, setting: .customFontEnabled, value: true)
+                     applyFont(name: fontName)
+                 } else {
++                    StarkgramSettings.setCustomFontName(accountId: accountId, value: nil)
+                     StarkgramSettings.setBool(accountId: accountId, setting: .customFontEnabled, value: false)
+                     applyFont(name: nil)
+                 }
+             } else if index == 102 {
+                 StarkgramSettings.setFontPreset(accountId: accountId, value: "system")
++                StarkgramSettings.setCustomFontName(accountId: accountId, value: nil)
+                 StarkgramSettings.setBool(accountId: accountId, setting: .customFontEnabled, value: false)
+                 applyFont(name: nil)
+             } else if index == 30 {
+@@ -401,9 +404,9 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+         }
+     })
+ 
+-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get(), StarkgramSettings.uiVersion)
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
+     |> deliverOnMainQueue
+-    |> map { presentationData, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+@@ -530,9 +533,10 @@ private func starkgramPickNotchPhoto(presenter: UIViewController?, completion: @
+ private final class StarkgramPreviewItem: ListViewItem, ItemListItem {
+     let presentationData: ItemListPresentationData
+     let page: StarkgramSubpage
++    let accountId: Int64
+     let sectionId: ItemListSectionId
+-    init(presentationData: ItemListPresentationData, page: StarkgramSubpage, sectionId: ItemListSectionId) {
+-        self.presentationData = presentationData; self.page = page; self.sectionId = sectionId
++    init(presentationData: ItemListPresentationData, page: StarkgramSubpage, accountId: Int64, sectionId: ItemListSectionId) {
++        self.presentationData = presentationData; self.page = page; self.accountId = accountId; self.sectionId = sectionId
+     }
+     func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
+         let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 132.0), insets: UIEdgeInsets())
+@@ -562,9 +566,14 @@ private final class StarkgramPreviewItemNode: ListViewItemNode {
+     private let outgoing = UILabel()
+     private let badge = UILabel()
+     private var pendingItem: StarkgramPreviewItem?
++    private var uiVersionDisposable: Disposable?
+ 
+     init() { super.init(layerBacked: false) }
+ 
++    deinit {
++        self.uiVersionDisposable?.dispose()
++    }
++
+     override func didLoad() {
+         super.didLoad()
+         for label in [incoming, outgoing, badge] {
+@@ -577,14 +586,21 @@ private final class StarkgramPreviewItemNode: ListViewItemNode {
+             self.view.addSubview(label)
+         }
+         if let pendingItem { self.apply(item: pendingItem) }
++        // Live preview: redraw on every Starkgram settings change
++        // (slider drag, text typing, toggles, pickers) without
++        // rebuilding the whole list. This is the fix for previews
++        // that never moved while adjusting.
++        self.uiVersionDisposable = (StarkgramSettings.uiVersion |> deliverOnMainQueue).start(next: { [weak self] _ in
++            guard let self, let pendingItem = self.pendingItem else { return }
++            self.apply(item: pendingItem)
++        })
+     }
+ 
+     func apply(item: StarkgramPreviewItem) {
+         self.pendingItem = item
+         guard self.isNodeLoaded else { return }
+         let strings = StarkgramStrings(languageCode: StarkgramSettings.telegramLanguageCode)
+-        let accountId = StarkgramSettings.globalIntValue(key: "previewAccountId", defaultValue: 0)
+-        _ = accountId
++        let accountId = item.accountId
+         let red = UIColor(red: 0.72, green: 0.10, blue: 0.10, alpha: 1.0)
+         let gold = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0)
+         self.view.backgroundColor = item.presentationData.theme.list.itemBlocksBackgroundColor
+@@ -601,21 +617,21 @@ private final class StarkgramPreviewItemNode: ListViewItemNode {
+         switch item.page {
+         case .deleted:
+             self.incoming.text = strings.t("custom.previewIncoming")
+-            let mark = StarkgramSettings.deletedMarkText(accountPeerId: EnginePeer.Id(0), languageCode: strings.languageCode)
++            let mark = StarkgramSettings.deletedMarkText(accountPeerId: EnginePeer.Id(accountId), languageCode: strings.languageCode)
+             let text = NSMutableAttributedString(string: strings.t("custom.previewDeleted"), attributes: [.strikethroughStyle: NSUnderlineStyle.single.rawValue])
+             text.append(NSAttributedString(string: "  \(mark) 19:20"))
+             self.outgoing.attributedText = text
+-            let opacity = CGFloat(StarkgramSettings.globalIntValue(key: "deletedOpacityPercent", defaultValue: 55)) / 100.0
++            let opacity = CGFloat(StarkgramSettings.deletedOpacityPercent(accountId: accountId)) / 100.0
+             self.outgoing.alpha = opacity
+-            if StarkgramSettings.globalBool(setting: .deletedTintEnabled) || StarkgramSettings.intValue(accountId: 0, key: "deletedTintEnabled", defaultValue: 0) != 0 {
+-                self.outgoing.backgroundColor = starkgramColor(fromHex: StarkgramSettings.globalStringValue(key: "deletedTintHex", defaultValue: "#D92626"))
++            if StarkgramSettings.bool(accountId: accountId, setting: .deletedTintEnabled) {
++                self.outgoing.backgroundColor = starkgramColor(fromHex: StarkgramSettings.deletedTintHex(accountId: accountId))
+             }
+-            let border = StarkgramSettings.globalIntValue(key: "deletedOutlineEnabled", defaultValue: 0) != 0
+-            self.outgoing.layer.borderWidth = border ? CGFloat(StarkgramSettings.globalIntValue(key: "deletedBorderWidth", defaultValue: 15)) / 10.0 : 0.0
++            let border = StarkgramSettings.deletedOutlineEnabled(accountId: accountId)
++            self.outgoing.layer.borderWidth = border ? CGFloat(StarkgramSettings.deletedBorderWidthTenths(accountId: accountId)) / 10.0 : 0.0
+             self.outgoing.layer.borderColor = gold.cgColor
+         case .edited:
+             self.incoming.text = strings.t("custom.previewIncoming")
+-            let fade = CGFloat(StarkgramSettings.globalIntValue(key: "editedOpacityPercent", defaultValue: 65)) / 100.0
++            let fade = CGFloat(StarkgramSettings.editedOpacityPercent(accountId: accountId)) / 100.0
+             let text = NSMutableAttributedString(string: strings.t("custom.previewEdited") + "\n")
+             text.append(NSAttributedString(string: strings.t("custom.previewOld"), attributes: [
+                 .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+@@ -627,8 +643,8 @@ private final class StarkgramPreviewItemNode: ListViewItemNode {
+         case .glass, .backgrounds:
+             self.incoming.text = strings.t("custom.previewIncoming")
+             self.outgoing.text = strings.t("custom.previewEdited")
+-            let style = StarkgramSettings.globalIntValue(key: "glassStyle", defaultValue: 0)
+-            let value = CGFloat(StarkgramSettings.globalIntValue(key: "glassValuePercent", defaultValue: 0)) / 100.0
++            let style = StarkgramSettings.glassStyle(accountId: accountId)
++            let value = CGFloat(StarkgramSettings.glassValuePercent(accountId: accountId)) / 100.0
+             if style == 0 {
+                 self.outgoing.alpha = 1.0 - value * 0.8
+                 self.incoming.alpha = 1.0 - value * 0.5
+@@ -641,7 +657,7 @@ private final class StarkgramPreviewItemNode: ListViewItemNode {
+             self.outgoing.layer.borderWidth = style == 0 ? 0.0 : 1.0
+             self.outgoing.layer.borderColor = gold.withAlphaComponent(0.7).cgColor
+             if item.page == .backgrounds {
+-                let selected = StarkgramSettings.globalStringValue(key: "selectedBackground")
++                let selected = StarkgramSettings.selectedBackground(accountId: accountId)
+                 if !selected.isEmpty, let dir = StarkgramSettings.backgroundsDirectory,
+                    let image = UIImage(contentsOfFile: dir.appendingPathComponent(selected).path) {
+                     self.view.layer.contents = image.cgImage
+@@ -653,23 +669,32 @@ private final class StarkgramPreviewItemNode: ListViewItemNode {
+         case .font:
+             self.incoming.text = strings.t("custom.previewIncoming")
+             self.outgoing.text = "Starkgram AaBbCc 123"
+-            if let name = StarkgramSettings.globalStringValue(key: "customFontName").isEmpty ? nil : StarkgramSettings.globalStringValue(key: "customFontName"),
++            if let name = StarkgramSettings.customFontName(accountId: accountId),
+                let font = UIFont(name: name, size: 16.0) {
+                 self.incoming.font = font
+                 self.outgoing.font = font
+             }
+             self.outgoing.alpha = 1.0
+         case .notch:
+-            self.badge.text = "✈ Starkgram"
++            let variant = StarkgramSettings.notchBadgeVariant(accountId: accountId)
++            let palette = starkgramNotchPalette(variant: variant)
++            self.badge.text = "Starkgram"
+             self.badge.font = UIFont.boldSystemFont(ofSize: 15.0)
+-            self.badge.textColor = gold
+-            self.badge.backgroundColor = UIColor.black
++            self.badge.textColor = palette.foreground
++            self.badge.backgroundColor = palette.background
+             self.badge.layer.borderWidth = 1.5
+-            self.badge.layer.borderColor = red.cgColor
++            self.badge.layer.borderColor = palette.accent.cgColor
+             self.badge.layer.cornerRadius = 16.0
++            if variant == "photo", let url = StarkgramSettings.notchPhotoURL,
++               let image = UIImage(contentsOfFile: url.path) {
++                self.badge.layer.contents = image.cgImage
++                self.badge.layer.contentsGravity = .resizeAspectFill
++            } else {
++                self.badge.layer.contents = nil
++            }
+         case .menu:
+             self.incoming.text = strings.t("custom.menuTitle")
+-            self.outgoing.text = "✈ Starkgram"
++            self.outgoing.text = "Starkgram"
+             self.outgoing.alpha = 1.0
+         }
+         self.setNeedsLayout()
+@@ -726,6 +751,7 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+     private var updated: ((Int) -> Void)?
+     private var pendingItem: StarkgramCustomSliderItem?
+     private var isPercent = true
++    private var sliderPan: UIPanGestureRecognizer?
+ 
+     init() { super.init(layerBacked: false) }
+ 
+@@ -745,6 +771,11 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+         self.view.addSubview(self.titleLabel)
+         self.view.addSubview(self.valueLabel)
+         self.view.addSubview(self.slider)
++        // Dragging the slider right must adjust it, not swipe back.
++        let pan = UIPanGestureRecognizer()
++        pan.cancelsTouchesInView = false
++        self.slider.addGestureRecognizer(pan)
++        self.sliderPan = pan
+         if let pendingItem { self.apply(item: pendingItem) }
+     }
+ 
+@@ -757,6 +788,18 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+         self.titleLabel.textColor = item.presentationData.theme.list.itemPrimaryTextColor
+         self.valueLabel.textColor = item.presentationData.theme.list.itemSecondaryTextColor
+         self.valueLabel.text = self.isPercent ? "\(item.value)%" : String(format: "%.1f", CGFloat(item.value) / 10.0)
++        if let pan = self.sliderPan, let window = self.view.window {
++            _ = window
++            var responder: UIResponder? = self.view
++            while let current = responder {
++                if let viewController = current as? UIViewController,
++                   let pop = viewController.navigationController?.interactivePopGestureRecognizer {
++                    pop.require(toFail: pan)
++                    break
++                }
++                responder = current.next
++            }
++        }
+         self.slider.minimumValue = Float(item.minValue)
+         self.slider.maximumValue = Float(item.maxValue)
+         if abs(self.slider.value - Float(item.value)) > 0.5 {
+@@ -783,3 +826,184 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+         self.slider.frame = CGRect(x: 16.0, y: 54.0, width: width - 32.0, height: 28.0)
+     }
+ }
++
++// MARK: - Notch badge grid picker (patch 0053)
++
++/// Shared notch variant palette (picker cards, preview, live badge
++/// use the same colors so what you pick is what you see).
++public func starkgramNotchPalette(variant: String) -> (background: UIColor, foreground: UIColor, accent: UIColor) {
++    let red = UIColor(red: 0.72, green: 0.08, blue: 0.08, alpha: 1.0)
++    let gold = UIColor(red: 0.92, green: 0.68, blue: 0.18, alpha: 1.0)
++    switch variant {
++    case "mono":
++        return (UIColor.white, UIColor.black, red)
++    case "silver":
++        return (UIColor(white: 0.82, alpha: 1.0), UIColor.black, red)
++    case "carbon":
++        return (UIColor(white: 0.12, alpha: 1.0), UIColor.white, gold)
++    case "sand":
++        return (UIColor(red: 0.87, green: 0.76, blue: 0.58, alpha: 1.0), UIColor(red: 0.35, green: 0.20, blue: 0.08, alpha: 1.0), red)
++    case "pixel":
++        return (UIColor(white: 0.16, alpha: 1.0), UIColor.white, gold)
++    case "sky":
++        return (UIColor(red: 0.45, green: 0.72, blue: 0.95, alpha: 1.0), UIColor.white, gold)
++    case "contour":
++        return (UIColor(white: 0.92, alpha: 1.0), UIColor.black, red)
++    case "rose":
++        return (UIColor(red: 0.96, green: 0.55, blue: 0.68, alpha: 1.0), UIColor.white, red)
++    default:
++        return (UIColor.black, gold, red)
++    }
++}
++
++private final class StarkgramNotchGridItem: ListViewItem, ItemListItem {
++    let presentationData: ItemListPresentationData
++    let accountId: Int64
++    let sectionId: ItemListSectionId
++    let action: (Int) -> Void
++    init(presentationData: ItemListPresentationData, accountId: Int64, sectionId: ItemListSectionId, action: @escaping (Int) -> Void) {
++        self.presentationData = presentationData; self.accountId = accountId; self.sectionId = sectionId; self.action = action
++    }
++    private var height: CGFloat {
++        let rows = (starkgramNotchVariants.count + 1) / 2
++        return CGFloat(rows) * 96.0 + 16.0
++    }
++    func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: self.height), insets: UIEdgeInsets())
++        Queue.mainQueue().async {
++            let node = StarkgramNotchGridItemNode()
++            node.contentSize = layout.contentSize
++            node.insets = layout.insets
++            node.apply(item: self)
++            completion(node, { return (nil, { _ in }) })
++        }
++    }
++    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: self.height), insets: UIEdgeInsets())
++        Queue.mainQueue().async {
++            if let nodeValue = node() as? StarkgramNotchGridItemNode {
++                nodeValue.apply(item: self)
++            }
++            completion(layout, { _ in })
++        }
++    }
++    var selectable: Bool { return false }
++    func selected(listView: ListView) {}
++}
++
++private final class StarkgramNotchGridItemNode: ListViewItemNode {
++    private var cards: [UIButton] = []
++    private var pendingItem: StarkgramNotchGridItem?
++    private var uiVersionDisposable: Disposable?
++
++    init() { super.init(layerBacked: false) }
++
++    deinit {
++        self.uiVersionDisposable?.dispose()
++    }
++
++    override func didLoad() {
++        super.didLoad()
++        for (index, _) in starkgramNotchVariants.enumerated() {
++            let card = UIButton(type: .custom)
++            card.tag = index
++            card.layer.cornerRadius = 18.0
++            card.layer.cornerCurve = .continuous
++            card.addTarget(self, action: #selector(self.cardTapped(_:)), for: .touchUpInside)
++            self.view.addSubview(card)
++            self.cards.append(card)
++        }
++        if let pendingItem { self.apply(item: pendingItem) }
++        self.uiVersionDisposable = (StarkgramSettings.uiVersion |> deliverOnMainQueue).start(next: { [weak self] _ in
++            guard let self, let pendingItem = self.pendingItem else { return }
++            self.apply(item: pendingItem)
++        })
++    }
++
++    @objc private func cardTapped(_ sender: UIButton) {
++        // Applies immediately (variant + badge on; photo opens the
++        // photo picker) and the grid redraws via uiVersion.
++        self.pendingItem?.action(90 + sender.tag)
++    }
++
++    func apply(item: StarkgramNotchGridItem) {
++        self.pendingItem = item
++        guard self.isNodeLoaded else { return }
++        let strings = StarkgramStrings(languageCode: StarkgramSettings.telegramLanguageCode)
++        let selected = StarkgramSettings.notchBadgeVariant(accountId: item.accountId)
++        let accent = item.presentationData.theme.list.itemAccentColor
++        self.view.backgroundColor = item.presentationData.theme.list.itemBlocksBackgroundColor
++        for (index, variant) in starkgramNotchVariants.enumerated() where index < self.cards.count {
++            let card = self.cards[index]
++            let isSelected = selected == variant
++            card.backgroundColor = UIColor.black.withAlphaComponent(0.85)
++            card.layer.borderWidth = isSelected ? 2.5 : 1.0
++            card.layer.borderColor = (isSelected ? accent : UIColor.white.withAlphaComponent(0.14)).cgColor
++            // Rebuild card content: preview pill + name + check.
++            card.subviews.forEach { $0.removeFromSuperview() }
++            let pill = UILabel()
++            pill.textAlignment = .center
++            pill.layer.cornerRadius = 15.0
++            pill.clipsToBounds = true
++            pill.isUserInteractionEnabled = false
++            if variant == "photo" {
++                pill.backgroundColor = UIColor(white: 0.16, alpha: 1.0)
++                let icon = UIImageView(image: UIImage(systemName: "photo.on.rectangle.angled", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17.0, weight: .semibold)))
++                icon.tintColor = .white
++                icon.contentMode = .center
++                icon.isUserInteractionEnabled = false
++                pill.addSubview(icon)
++                icon.frame = CGRect(x: 0.0, y: 0.0, width: 118.0, height: 30.0)
++                if let url = StarkgramSettings.notchPhotoURL, let image = UIImage(contentsOfFile: url.path) {
++                    pill.layer.contents = image.cgImage
++                    pill.layer.contentsGravity = .resizeAspectFill
++                }
++            } else {
++                let palette = starkgramNotchPalette(variant: variant)
++                pill.text = "Starkgram"
++                pill.font = UIFont.boldSystemFont(ofSize: 13.0)
++                pill.textColor = palette.foreground
++                pill.backgroundColor = palette.background
++                pill.layer.borderWidth = 1.0
++                pill.layer.borderColor = palette.accent.cgColor
++            }
++            pill.frame = CGRect(x: 12.0, y: 14.0, width: 118.0, height: 30.0)
++            pill.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
++            card.addSubview(pill)
++            let name = UILabel()
++            name.text = strings.t("notch.\(variant)")
++            name.font = UIFont.systemFont(ofSize: 14.0, weight: isSelected ? .semibold : .regular)
++            name.textColor = .white
++            name.textAlignment = .center
++            name.isUserInteractionEnabled = false
++            name.frame = CGRect(x: 4.0, y: 56.0, width: 134.0, height: 20.0)
++            name.autoresizingMask = [.flexibleWidth]
++            card.addSubview(name)
++            if isSelected {
++                let check = UIImageView(image: UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .semibold)))
++                check.tintColor = accent
++                check.backgroundColor = .white
++                check.layer.cornerRadius = 9.5
++                check.clipsToBounds = true
++                check.isUserInteractionEnabled = false
++                check.frame = CGRect(x: 112.0, y: 6.0, width: 19.0, height: 19.0)
++                check.autoresizingMask = [.flexibleLeftMargin]
++                card.addSubview(check)
++            }
++        }
++        self.setNeedsLayout()
++    }
++
++    override func layout() {
++        super.layout()
++        let width = self.bounds.width
++        let margin: CGFloat = 16.0
++        let spacing: CGFloat = 12.0
++        let cardWidth = (width - margin * 2.0 - spacing) / 2.0
++        for (index, card) in self.cards.enumerated() {
++            let column = index % 2
++            let row = index / 2
++            card.frame = CGRect(x: margin + CGFloat(column) * (cardWidth + spacing), y: 8.0 + CGFloat(row) * 96.0, width: cardWidth, height: 88.0)
++        }
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
+index 61816ac1..a3b78c58 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
+@@ -35,7 +35,7 @@ public func starkgramMessageShotImage(context: AccountContext, message: EngineMe
+                 case .custom:
+                     reactionParts.append("✨ \(reaction.count)")
+                 case .stars:
+-                    reactionParts.append("⭐ \(reaction.count)")
++                    reactionParts.append("★ \(reaction.count)")
+                 }
+             }
+         } else if let attribute = attribute as? ViewCountMessageAttribute {
+@@ -78,7 +78,7 @@ public func starkgramMessageShotImage(context: AccountContext, message: EngineMe
+         .compactMap { $0 }
+         .joined(separator: "\n")
+     var footerParts = [date]
+-    if let views { footerParts.append("👁 \(views)") }
++    if let views { footerParts.append("◉ \(views)") }
+     if let forwards { footerParts.append("↪ \(forwards)") }
+     if !reactionParts.isEmpty { footerParts.append(reactionParts.joined(separator: "  ")) }
+     let footer = footerParts.joined(separator: "   ")
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index e66ea94b..4de017cc 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -270,7 +270,7 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 disclosure("custom.appearanceFont", strings.t(starkgramFontPresets.first(where: { $0.key == StarkgramSettings.fontPreset(accountId: accountId) })?.title ?? "custom.fontSystem"), 47)
+                 disclosure("detail.appearanceTools", strings.t("detail.configure"), 64)
+             case (.media, "subgroup.audioStickers"):
+-                disclosure("creator.title", "🎧", 51)
++                disclosure("creator.title", "♪", 51)
+                 disclosure("action.audioAlbums", "", 18)
+                 disclosure("detail.audio", strings.t("detail.configure"), 67)
+             case (.media, "subgroup.avatars"):
+@@ -996,7 +996,7 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         append(1, .footer(strings.t("footer.media")))
+         toggle(2, .audioStickersEnabled)
+         toggle(2, .audioStickerTapPlay)
+-        disclosure(3, "creator.title", "🎧", 51)
++        disclosure(3, "creator.title", "♪", 51)
+         disclosure(3, "action.audioAlbums", "", 18)
+         resetRow(4)
+     case .data:
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
+index b41dae34..fd8dd8c8 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
+@@ -1,6 +1,7 @@
+ import Foundation
+ import UIKit
+ import Display
++import AsyncDisplayKit
+ import SwiftSignalKit
+ import TelegramCore
+ import TelegramPresentationData
+@@ -28,8 +29,9 @@ private enum StarkgramStreakEntry: ItemListNodeEntry {
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
+         case let .row(index, title, label, canRestore):
+             let restore = arguments as! (Int) -> Void
++            _ = canRestore
+             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: starkgramWrappingTitle(title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: {
+-                if canRestore { restore(index) }
++                restore(index)
+             })
+         case let .footer(text):
+             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+@@ -44,7 +46,17 @@ public func starkgramStreaksController(context: AccountContext) -> ViewControlle
+     weak var weakController: ViewController?
+     let restore: (Int) -> Void = { index in
+         let rows = StarkgramStreaks.rows(accountPeerId: accountPeerId)
+-        guard rows.indices.contains(index), rows[index].canRestore else { return }
++        guard rows.indices.contains(index) else { return }
++        // Tap opens the flame detail sheet (patch 0053); restore
++        // lives inside it when available.
++        if let weakController {
++            let sheet = StarkgramStreakDetailController(context: context, peerId: EnginePeer.Id(rows[index].peerId)) {
++                counter += 1; refresh.set(counter)
++            }
++            weakController.present(sheet, in: .window(.root))
++            return
++        }
++        guard rows[index].canRestore else { return }
+         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+         weakController?.present(textAlertController(context: context, title: nil, text: strings.t("streaks.restoreConfirm"), actions: [
+@@ -77,3 +89,279 @@ public func starkgramStreaksController(context: AccountContext) -> ViewControlle
+     weakController = controller
+     return controller
+ }
++
++/// Flame detail sheet (patch 0053), modeled on the reference photo:
++/// big flame, streak number, level name, explanation, week dots,
++/// progress to the next level, record/together/restores, Capito.
++/// Starkgram red/gold instead of the reference blue.
++public final class StarkgramStreakDetailController: ViewController {
++    private let context: AccountContext
++    private let peerId: EnginePeer.Id
++    private let onChange: () -> Void
++    private var contentView: UIView?
++
++    public init(context: AccountContext, peerId: EnginePeer.Id, onChange: @escaping () -> Void) {
++        self.context = context
++        self.peerId = peerId
++        self.onChange = onChange
++        super.init(navigationBarPresentationData: nil)
++    }
++
++    required init(coder aDecoder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    override public func loadDisplayNode() {
++        self.displayNode = ASDisplayNode()
++        self.displayNode.backgroundColor = UIColor.black.withAlphaComponent(0.45)
++        self.displayNodeDidLoad()
++    }
++
++    override public func viewDidLoad() {
++        super.viewDidLoad()
++        self.rebuild()
++        let tap = UITapGestureRecognizer(target: self, action: #selector(self.backgroundTapped(_:)))
++        self.view.addGestureRecognizer(tap)
++    }
++
++    @objc private func backgroundTapped(_ recognizer: UITapGestureRecognizer) {
++        if let contentView = self.contentView, !contentView.frame.contains(recognizer.location(in: self.view)) {
++            self.dismiss()
++        }
++    }
++
++    @objc private func closeTapped() {
++        self.dismiss()
++    }
++
++    @objc private func restoreTapped() {
++        _ = StarkgramStreaks.restore(accountPeerId: self.context.account.peerId, peerId: self.peerId)
++        self.onChange()
++        self.rebuild()
++    }
++
++    private func rebuild() {
++        self.contentView?.removeFromSuperview()
++        let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        guard let detail = StarkgramStreaks.detail(accountPeerId: self.context.account.peerId, peerId: self.peerId) else {
++            return
++        }
++        let red = UIColor(red: 0.72, green: 0.10, blue: 0.10, alpha: 1.0)
++        let gold = UIColor(red: 0.92, green: 0.68, blue: 0.18, alpha: 1.0)
++        let orange = UIColor(red: 0.96, green: 0.45, blue: 0.10, alpha: 1.0)
++
++        let thresholds = StarkgramStreaks.levelThresholds
++        let levelKeys = ["streaks.level.spark", "streaks.level.flame", "streaks.level.blaze", "streaks.level.inferno", "streaks.level.legend"]
++        var levelIndex = 0
++        for (index, threshold) in thresholds.enumerated() where detail.length >= threshold {
++            levelIndex = index
++        }
++        let nextThreshold = levelIndex + 1 < thresholds.count ? thresholds[levelIndex + 1] : nil
++
++        let sheet = UIView()
++        sheet.backgroundColor = UIColor(white: 0.10, alpha: 1.0)
++        sheet.layer.cornerRadius = 28.0
++        sheet.layer.cornerCurve = .continuous
++        sheet.translatesAutoresizingMaskIntoConstraints = false
++        self.view.addSubview(sheet)
++        self.contentView = sheet
++        NSLayoutConstraint.activate([
++            sheet.leadingAnchor.constraint(equalTo: self.view.leadingAnchor, constant: 10.0),
++            sheet.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: -10.0),
++            sheet.bottomAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.bottomAnchor, constant: -10.0)
++        ])
++
++        let close = UIButton(type: .system)
++        close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14.0, weight: .bold)), for: .normal)
++        close.tintColor = .white
++        close.backgroundColor = UIColor.white.withAlphaComponent(0.14)
++        close.layer.cornerRadius = 17.0
++        close.translatesAutoresizingMaskIntoConstraints = false
++        close.addTarget(self, action: #selector(self.closeTapped), for: .touchUpInside)
++        sheet.addSubview(close)
++
++        let flame = UIImageView(image: UIImage(systemName: "flame.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 72.0, weight: .bold)))
++        flame.tintColor = orange
++        flame.contentMode = .center
++        flame.translatesAutoresizingMaskIntoConstraints = false
++        sheet.addSubview(flame)
++
++        func label(_ text: String, size: CGFloat, weight: UIFont.Weight, color: UIColor) -> UILabel {
++            let label = UILabel()
++            label.text = text
++            label.font = UIFont.systemFont(ofSize: size, weight: weight)
++            label.textColor = color
++            label.textAlignment = .center
++            label.numberOfLines = 0
++            label.translatesAutoresizingMaskIntoConstraints = false
++            sheet.addSubview(label)
++            return label
++        }
++
++        let number = label("\(detail.length)", size: 44.0, weight: .bold, color: .white)
++        let level = label(strings.t(levelKeys[levelIndex]), size: 17.0, weight: .semibold, color: gold)
++        let text = label(String(format: strings.t("streaks.detailText"), detail.length, detail.name), size: 15.0, weight: .regular, color: UIColor.white.withAlphaComponent(0.85))
++
++        // Week dots: flame when mutual that day, hollow otherwise.
++        let weekStack = UIStackView()
++        weekStack.axis = .horizontal
++        weekStack.distribution = .equalSpacing
++        weekStack.translatesAutoresizingMaskIntoConstraints = false
++        sheet.addSubview(weekStack)
++        let calendar = Calendar.current
++        let weekdaySymbols = calendar.veryShortWeekdaySymbols
++        for (offset, mutual) in detail.week.enumerated() {
++            let day = calendar.date(byAdding: .day, value: -(6 - offset), to: calendar.startOfDay(for: Date())) ?? Date()
++            let weekday = calendar.component(.weekday, from: day) - 1
++            let column = UIStackView()
++            column.axis = .vertical
++            column.spacing = 5.0
++            column.alignment = .center
++            let dayLabel = UILabel()
++            dayLabel.text = weekdaySymbols.indices.contains(weekday) ? weekdaySymbols[weekday] : ""
++            dayLabel.font = UIFont.systemFont(ofSize: 12.0)
++            dayLabel.textColor = UIColor.white.withAlphaComponent(0.6)
++            let dot = UIImageView(image: UIImage(systemName: mutual ? "flame.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .semibold)))
++            dot.tintColor = mutual ? orange : UIColor.white.withAlphaComponent(0.35)
++            dot.contentMode = .center
++            column.addArrangedSubview(dayLabel)
++            column.addArrangedSubview(dot)
++            weekStack.addArrangedSubview(column)
++        }
++
++        // Progress to next level with current/next labels.
++        let progressTrack = UIView()
++        progressTrack.backgroundColor = UIColor.white.withAlphaComponent(0.16)
++        progressTrack.layer.cornerRadius = 13.0
++        progressTrack.clipsToBounds = true
++        progressTrack.translatesAutoresizingMaskIntoConstraints = false
++        sheet.addSubview(progressTrack)
++        let progressFill = UIView()
++        progressFill.backgroundColor = red
++        progressFill.translatesAutoresizingMaskIntoConstraints = false
++        progressTrack.addSubview(progressFill)
++        let currentLevelLabel = UILabel()
++        currentLevelLabel.text = strings.t(levelKeys[levelIndex])
++        currentLevelLabel.font = UIFont.systemFont(ofSize: 13.0, weight: .semibold)
++        currentLevelLabel.textColor = .white
++        currentLevelLabel.translatesAutoresizingMaskIntoConstraints = false
++        progressTrack.addSubview(currentLevelLabel)
++        let nextLevelLabel = UILabel()
++        nextLevelLabel.text = nextThreshold.map { _ in strings.t(levelKeys[levelIndex + 1]) } ?? strings.t(levelKeys[levelIndex])
++        nextLevelLabel.font = UIFont.systemFont(ofSize: 13.0)
++        nextLevelLabel.textColor = UIColor.white.withAlphaComponent(0.85)
++        nextLevelLabel.textAlignment = .right
++        nextLevelLabel.translatesAutoresizingMaskIntoConstraints = false
++        progressTrack.addSubview(nextLevelLabel)
++        let progressFraction: CGFloat
++        if let nextThreshold {
++            let base = thresholds[levelIndex]
++            progressFraction = min(1.0, max(0.08, CGFloat(detail.length - base) / CGFloat(max(1, nextThreshold - base))))
++        } else {
++            progressFraction = 1.0
++        }
++
++        // Stats: record / days together / restores.
++        let statsStack = UIStackView()
++        statsStack.axis = .horizontal
++        statsStack.distribution = .fillEqually
++        statsStack.translatesAutoresizingMaskIntoConstraints = false
++        sheet.addSubview(statsStack)
++        for (value, title) in [("\(detail.record)", strings.t("streaks.record")), ("\(detail.totalDays)", strings.t("streaks.together")), ("\(detail.restores)", strings.t("streaks.restores"))] {
++            let column = UIStackView()
++            column.axis = .vertical
++            column.spacing = 2.0
++            column.alignment = .center
++            let valueLabel = UILabel()
++            valueLabel.text = value
++            valueLabel.font = UIFont.systemFont(ofSize: 20.0, weight: .bold)
++            valueLabel.textColor = .white
++            let titleLabel = UILabel()
++            titleLabel.text = title
++            titleLabel.font = UIFont.systemFont(ofSize: 13.0)
++            titleLabel.textColor = UIColor.white.withAlphaComponent(0.6)
++            titleLabel.textAlignment = .center
++            column.addArrangedSubview(valueLabel)
++            column.addArrangedSubview(titleLabel)
++            statsStack.addArrangedSubview(column)
++        }
++
++        let levels = label(thresholds.enumerated().map { index, threshold in "\(strings.t(levelKeys[index])) \(threshold)+" }.joined(separator: "  •  "), size: 13.0, weight: .regular, color: gold)
++
++        var bottomAnchor = levels.bottomAnchor
++        if detail.canRestore {
++            let restore = UIButton(type: .system)
++            restore.setTitle(strings.t("streaks.restore"), for: .normal)
++            restore.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
++            restore.setTitleColor(gold, for: .normal)
++            restore.backgroundColor = UIColor.white.withAlphaComponent(0.12)
++            restore.layer.cornerRadius = 16.0
++            restore.translatesAutoresizingMaskIntoConstraints = false
++            restore.addTarget(self, action: #selector(self.restoreTapped), for: .touchUpInside)
++            sheet.addSubview(restore)
++            NSLayoutConstraint.activate([
++                restore.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 20.0),
++                restore.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -20.0),
++                restore.topAnchor.constraint(equalTo: levels.bottomAnchor, constant: 14.0),
++                restore.heightAnchor.constraint(equalToConstant: 50.0)
++            ])
++            bottomAnchor = restore.bottomAnchor
++        }
++
++        let gotIt = UIButton(type: .system)
++        gotIt.setTitle(strings.t("streaks.gotIt"), for: .normal)
++        gotIt.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
++        gotIt.setTitleColor(.white, for: .normal)
++        gotIt.backgroundColor = red
++        gotIt.layer.cornerRadius = 16.0
++        gotIt.translatesAutoresizingMaskIntoConstraints = false
++        gotIt.addTarget(self, action: #selector(self.closeTapped), for: .touchUpInside)
++        sheet.addSubview(gotIt)
++
++        NSLayoutConstraint.activate([
++            close.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 16.0),
++            close.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 16.0),
++            close.widthAnchor.constraint(equalToConstant: 34.0),
++            close.heightAnchor.constraint(equalToConstant: 34.0),
++            flame.topAnchor.constraint(equalTo: sheet.topAnchor, constant: 22.0),
++            flame.centerXAnchor.constraint(equalTo: sheet.centerXAnchor),
++            flame.heightAnchor.constraint(equalToConstant: 84.0),
++            number.topAnchor.constraint(equalTo: flame.bottomAnchor, constant: 2.0),
++            number.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 20.0),
++            number.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -20.0),
++            level.topAnchor.constraint(equalTo: number.bottomAnchor, constant: 2.0),
++            level.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 20.0),
++            level.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -20.0),
++            text.topAnchor.constraint(equalTo: level.bottomAnchor, constant: 10.0),
++            text.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 28.0),
++            text.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -28.0),
++            weekStack.topAnchor.constraint(equalTo: text.bottomAnchor, constant: 18.0),
++            weekStack.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 28.0),
++            weekStack.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -28.0),
++            progressTrack.topAnchor.constraint(equalTo: weekStack.bottomAnchor, constant: 20.0),
++            progressTrack.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 20.0),
++            progressTrack.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -20.0),
++            progressTrack.heightAnchor.constraint(equalToConstant: 26.0),
++            progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
++            progressFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
++            progressFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
++            progressFill.widthAnchor.constraint(equalTo: progressTrack.widthAnchor, multiplier: progressFraction),
++            currentLevelLabel.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor, constant: 12.0),
++            currentLevelLabel.centerYAnchor.constraint(equalTo: progressTrack.centerYAnchor),
++            nextLevelLabel.trailingAnchor.constraint(equalTo: progressTrack.trailingAnchor, constant: -12.0),
++            nextLevelLabel.centerYAnchor.constraint(equalTo: progressTrack.centerYAnchor),
++            statsStack.topAnchor.constraint(equalTo: progressTrack.bottomAnchor, constant: 18.0),
++            statsStack.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 20.0),
++            statsStack.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -20.0),
++            levels.topAnchor.constraint(equalTo: statsStack.bottomAnchor, constant: 16.0),
++            levels.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 16.0),
++            levels.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -16.0),
++            gotIt.leadingAnchor.constraint(equalTo: sheet.leadingAnchor, constant: 20.0),
++            gotIt.trailingAnchor.constraint(equalTo: sheet.trailingAnchor, constant: -20.0),
++            gotIt.topAnchor.constraint(equalTo: bottomAnchor, constant: 14.0),
++            gotIt.heightAnchor.constraint(equalToConstant: 52.0),
++            gotIt.bottomAnchor.constraint(equalTo: sheet.bottomAnchor, constant: -20.0)
++        ])
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramExtras.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramExtras.swift
+index aac2ab2b..e35694e9 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramExtras.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramExtras.swift
+@@ -167,6 +167,69 @@ public enum StarkgramStreaks {
+         return true
+     }
+ 
++    public struct Detail {
++        public var name: String
++        public var length: Int
++        public var record: Int
++        public var totalDays: Int
++        public var restores: Int
++        public var canRestore: Bool
++        public var needsMessageToday: Bool
++        /// Mutual flags for the last 7 days, oldest first (today last).
++        public var week: [Bool]
++    }
++
++    public static func detail(accountPeerId: PeerId, peerId: PeerId, now: Date = Date()) -> Detail? {
++        lock.lock(); defer { lock.unlock() }
++        let store = load(accountId: accountPeerId.toInt64())
++        guard let entry = store["\(peerId.toInt64())"] else { return nil }
++        let mutual = mutualDays(entry)
++        // Longest run of consecutive mutual days ever recorded.
++        let sorted = mutual.sorted()
++        var record = 0
++        var run = 0
++        var previous: Date?
++        let formatter = DateFormatter()
++        formatter.calendar = Calendar.current
++        formatter.locale = Locale(identifier: "en_US_POSIX")
++        formatter.dateFormat = "yyyy-MM-dd"
++        for day in sorted {
++            if let date = formatter.date(from: day) {
++                if let previous, Calendar.current.date(byAdding: .day, value: 1, to: previous) == date {
++                    run += 1
++                } else {
++                    run = 1
++                }
++                record = max(record, run)
++                previous = date
++            }
++        }
++        let today = dayKey(now)
++        let yesterday = dayKey(Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
++        let dayBefore = dayKey(Calendar.current.date(byAdding: .day, value: -2, to: now) ?? now)
++        var week: [Bool] = []
++        for offset in stride(from: 6, through: 0, by: -1) {
++            let day = Calendar.current.date(byAdding: .day, value: -offset, to: Calendar.current.startOfDay(for: now)) ?? now
++            week.append(mutual.contains(dayKey(day)))
++        }
++        let length = streakLength(entry, now: now)
++        return Detail(
++            name: entry.name,
++            length: length,
++            record: max(record, length),
++            totalDays: mutual.count,
++            restores: entry.restoredDays.count,
++            canRestore: StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .streakRestoreEnabled)
++                && !mutual.contains(yesterday) && mutual.contains(dayBefore)
++                && entry.lastRestoreDay != today,
++            needsMessageToday: length > 0 && !mutual.contains(today),
++            week: week
++        )
++    }
++
++    /// Flame level thresholds (days): spark, flame, blaze, inferno, legend.
++    public static let levelThresholds = [1, 3, 7, 30, 100]
++
+     /// Snapshot for the widget extension, in the shared app group.
+     private static func writeWidgetSnapshot(accountId: Int64, store: [String: PeerStreak]) {
+         guard let bundleId = Bundle.main.bundleIdentifier,
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 80ba0576..5f276196 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -27,6 +27,17 @@ public struct StarkgramStrings {
+         "streaks.restore": "Ripristina",
+         "streaks.restoreConfirm": "Ripristinare la streak finita ieri? Vale fino a mezzanotte.",
+         "streaks.empty": "Nessuna streak attiva.",
++        "streaks.level.spark": "Scintilla",
++        "streaks.level.flame": "Fiamma",
++        "streaks.level.blaze": "Braciere",
++        "streaks.level.inferno": "Inferno",
++        "streaks.level.legend": "Leggenda",
++        "streaks.detailText": "%d giorni di fila con %@. Scrivetevi ogni giorno e la fiamma crescerà.",
++        "streaks.record": "Record",
++        "streaks.together": "Giorni insieme",
++        "streaks.restores": "Ripristini",
++        "streaks.levels": "Tutti i livelli di fiamma",
++        "streaks.gotIt": "Capito",
+         "footer.streaks": "Streak locali: giorni con messaggi in entrambe le direzioni in chat private. Widget Home/Lock Screen dai widget Starkgram.",
+         "countdown.newYear": "Capodanno",
+         "countdown.lunarNewYear": "Capodanno lunare",
+@@ -306,6 +317,7 @@ public struct StarkgramStrings {
+         "albums.title": "Album sticker audio",
+         "albums.new": "Nuovo album",
+         "albums.rename": "Rinomina",
++        "albums.open": "Apri",
+         "albums.delete": "Elimina",
+         "albums.empty": "Nessun album. Creane uno o crea uno sticker audio dall'editor sticker.",
+         "albums.emptyStickers": "Nessuno sticker in questo album.",
+@@ -349,10 +361,10 @@ public struct StarkgramStrings {
+         "creator.micDenied": "Microfono non autorizzato: abilitalo in Impostazioni iOS > Starkgram.",
+         "creator.trimTitle": "Taglia audio (max 3s)",
+         "creator.trimHint": "Inizio %.1fs, durata %.1fs. Sposta il cursore, ascolta l'anteprima e usa l'audio.",
+-        "badge.usingNow": "🎧 Sta usando Starkgram (segnale recente)",
++        "badge.usingNow": "Sta usando Starkgram (segnale recente)",
+         "badge.knownNoSignal": "Utente Starkgram: nessun segnale recente",
+-        "badge.bioMarker": "🎧 Utente Starkgram (marker in bio)",
+-        "badge.own": "🎧 Starkgram",
++        "badge.bioMarker": "Utente Starkgram (marker in bio)",
++        "badge.own": "Starkgram",
+         "action.checkUpdates": "Controlla aggiornamenti Starkgram",
+         "update.currentBuild": "Build %d",
+         "update.checking": "Controllo aggiornamenti in corso…",
+@@ -387,11 +399,13 @@ public struct StarkgramStrings {
+         "subgroup.icons": "Icone app",
+         "subgroup.viewOnce": "Foto/video a tempo",
+         "footer.reusableViewOnce": "Foto e video in arrivo con view-once o timer (chat normali, non chat segrete e non a pagamento) restano visibili e riapribili in Starkgram: il timer locale non parte, il contenuto non viene segnato come consumato e puoi salvarli in Foto/File. Il mittente potrebbe non vedere la visualizzazione. Se il media viene aperto o fatto scadere da un altro client ufficiale, o il server lo rimuove, Starkgram non può recuperarlo. Dopo la visione puoi usare Elimina definitivamente: cancella solo su questo iPhone messaggio, cache e cronologia Starkgram, non dal server né per l’altra persona.",
+-        "menu.burn": "Elimina definitivamente (solo locale)",
+-        "burn.confirmTitle": "Elimina definitivamente?",
+-        "burn.confirmText": "Verranno cancellati solo su questo iPhone: messaggio, file in cache e cronologia Starkgram di questo media. Non viene eliminato dal server né per l’altra persona, e copie già salvate in Foto/File restano.",
+-        "burn.confirmAction": "Elimina definitivamente",
++        "menu.burn": "Distruggi e segna vista",
++        "burn.confirmTitle": "Distruggere e segnare vista?",
++        "burn.confirmText": "Chi l’ha inviata vedrà che l’hai vista, come con le foto a tempo normali. Su questo iPhone verranno distrutti messaggio, file in cache e cronologia Starkgram di questo media, e non potrai riaprirla. Copie già salvate in Foto/File restano.",
++        "burn.confirmAction": "Distruggi e segna vista",
+         "viewOnce.reusableTitle": "Media riutilizzabile (Starkgram)",
++        "viewOnce.expiredTitle": "Foto/video distrutta",
++        "viewOnce.expiredText": "Questa foto/video a tempo è già stata vista o è scaduta e non può più essere aperta.",
+         "subgroup.folders": "Cartelle chat",
+         "footer.unlimitedFolders": "Senza Premium: le cartelle oltre il limite del server (e quelle con più chat del limite) restano solo in Starkgram su questo iPhone, non vengono inviate e non si perdono al sync. Se liberi uno slot sul server, una cartella locale con ID normale viene sincronizzata. Link di condivisione e cartelle condivise oltre il limite restano lato server.",
+         "subgroup.bots": "Bot e webapp",
+@@ -597,6 +611,17 @@ public struct StarkgramStrings {
+         "streaks.restore": "Restore",
+         "streaks.restoreConfirm": "Restore the streak that ended yesterday? Valid until midnight.",
+         "streaks.empty": "No active streaks.",
++        "streaks.level.spark": "Spark",
++        "streaks.level.flame": "Flame",
++        "streaks.level.blaze": "Blaze",
++        "streaks.level.inferno": "Inferno",
++        "streaks.level.legend": "Legend",
++        "streaks.detailText": "%d days in a row with %@. Message each other every day and the flame will grow.",
++        "streaks.record": "Record",
++        "streaks.together": "Days together",
++        "streaks.restores": "Restores",
++        "streaks.levels": "All flame levels",
++        "streaks.gotIt": "Got it",
+         "footer.streaks": "Local streaks: days with messages both ways in private chats. Home/Lock Screen widget from Starkgram widgets.",
+         "countdown.newYear": "New Year",
+         "countdown.lunarNewYear": "Lunar New Year",
+@@ -876,6 +901,7 @@ public struct StarkgramStrings {
+         "albums.title": "Audio sticker albums",
+         "albums.new": "New album",
+         "albums.rename": "Rename",
++        "albums.open": "Open",
+         "albums.delete": "Delete",
+         "albums.empty": "No albums yet. Create one, or create an audio sticker in the sticker editor.",
+         "albums.emptyStickers": "No stickers in this album.",
+@@ -919,10 +945,10 @@ public struct StarkgramStrings {
+         "creator.micDenied": "Microphone not allowed: enable it in iOS Settings > Starkgram.",
+         "creator.trimTitle": "Trim audio (max 3s)",
+         "creator.trimHint": "Start %.1fs, length %.1fs. Move the slider, preview and use the audio.",
+-        "badge.usingNow": "🎧 Using Starkgram (recent signal)",
++        "badge.usingNow": "Using Starkgram (recent signal)",
+         "badge.knownNoSignal": "Starkgram user: no recent signal",
+-        "badge.bioMarker": "🎧 Starkgram user (bio marker)",
+-        "badge.own": "🎧 Starkgram",
++        "badge.bioMarker": "Starkgram user (bio marker)",
++        "badge.own": "Starkgram",
+         "action.checkUpdates": "Check for Starkgram updates",
+         "update.currentBuild": "Build %d",
+         "update.checking": "Checking for updates…",
+@@ -957,11 +983,13 @@ public struct StarkgramStrings {
+         "subgroup.icons": "App icons",
+         "subgroup.viewOnce": "View-once/TTL media",
+         "footer.reusableViewOnce": "Incoming view-once or timed photo/video in regular chats (not secret chats, not paid media) stays visible and reopenable in Starkgram: the local timer never starts, the content is not marked consumed, and you can save it to Photos/Files. The sender may not see it as viewed. If the media is opened or expired from another official client, or removed by the server, Starkgram cannot recover it. After viewing, Delete permanently removes only this iPhone’s message, cache and Starkgram history, not the server copy or the other person’s.",
+-        "menu.burn": "Delete permanently (local only)",
+-        "burn.confirmTitle": "Delete permanently?",
+-        "burn.confirmText": "Only this iPhone’s copy will be deleted: the message, cached files and Starkgram history for this media. It is not deleted from the server or for the other person, and copies already saved to Photos/Files remain.",
+-        "burn.confirmAction": "Delete permanently",
++        "menu.burn": "Destroy and mark viewed",
++        "burn.confirmTitle": "Destroy and mark viewed?",
++        "burn.confirmText": "The sender will see that you viewed it, like normal timed media. On this iPhone the message, cached files and Starkgram history for this media will be destroyed and it cannot be reopened. Copies already saved to Photos/Files remain.",
++        "burn.confirmAction": "Destroy and mark viewed",
+         "viewOnce.reusableTitle": "Reusable media (Starkgram)",
++        "viewOnce.expiredTitle": "Photo/video destroyed",
++        "viewOnce.expiredText": "This timed photo/video was already viewed or has expired and cannot be opened again.",
+         "subgroup.folders": "Chat folders",
+         "footer.unlimitedFolders": "Without Premium: folders beyond the server limit (and folders with more chats than the limit) stay only in Starkgram on this iPhone, are never uploaded and are not lost on sync. Freeing a server slot syncs a local folder with a normal ID. Share links and shared folders beyond the limit stay server-side.",
+         "subgroup.bots": "Bots & web apps",
+@@ -1167,6 +1195,17 @@ public struct StarkgramStrings {
+         "streaks.restore": "Восстановить",
+         "streaks.restoreConfirm": "Восстановить серию, закончившуюся вчера? Действует до полуночи.",
+         "streaks.empty": "Нет активных серий.",
++        "streaks.level.spark": "Искра",
++        "streaks.level.flame": "Пламя",
++        "streaks.level.blaze": "Костёр",
++        "streaks.level.inferno": "Инферно",
++        "streaks.level.legend": "Легенда",
++        "streaks.detailText": "%d дней подряд с %@. Пишите друг другу каждый день, и пламя будет расти.",
++        "streaks.record": "Рекорд",
++        "streaks.together": "Дней вместе",
++        "streaks.restores": "Восстановлений",
++        "streaks.levels": "Все уровни пламени",
++        "streaks.gotIt": "Понятно",
+         "footer.streaks": "Локальные серии: дни с сообщениями в обе стороны в личных чатах. Виджет на главном экране/экране блокировки.",
+         "countdown.newYear": "Новый год",
+         "countdown.lunarNewYear": "Лунный Новый год",
+@@ -1446,6 +1485,7 @@ public struct StarkgramStrings {
+         "albums.title": "Альбомы аудио-стикеров",
+         "albums.new": "Новый альбом",
+         "albums.rename": "Переименовать",
++        "albums.open": "Открыть",
+         "albums.delete": "Удалить",
+         "albums.empty": "Альбомов пока нет. Создайте альбом или аудио-стикер в редакторе стикеров.",
+         "albums.emptyStickers": "В этом альбоме нет стикеров.",
+@@ -1489,10 +1529,10 @@ public struct StarkgramStrings {
+         "creator.micDenied": "Микрофон запрещён: включите его в Настройках iOS > Starkgram.",
+         "creator.trimTitle": "Обрезать аудио (макс. 3 с)",
+         "creator.trimHint": "Начало %.1f с, длина %.1f с. Двигайте ползунок, слушайте превью и используйте аудио.",
+-        "badge.usingNow": "🎧 Использует Starkgram (недавний сигнал)",
++        "badge.usingNow": "Использует Starkgram (недавний сигнал)",
+         "badge.knownNoSignal": "Пользователь Starkgram: нет недавнего сигнала",
+-        "badge.bioMarker": "🎧 Пользователь Starkgram (маркер в био)",
+-        "badge.own": "🎧 Starkgram",
++        "badge.bioMarker": "Пользователь Starkgram (маркер в био)",
++        "badge.own": "Starkgram",
+         "action.checkUpdates": "Проверить обновления Starkgram",
+         "update.currentBuild": "Сборка %d",
+         "update.checking": "Проверка обновлений…",
+@@ -1527,11 +1567,13 @@ public struct StarkgramStrings {
+         "subgroup.icons": "Иконки приложения",
+         "subgroup.viewOnce": "Медиа view-once/TTL",
+         "footer.reusableViewOnce": "Входящие фото и видео с view-once или таймером в обычных чатах (не секретные чаты и не платное медиа) остаются видимыми и открываются повторно в Starkgram: локальный таймер не запускается, содержимое не помечается просмотренным, можно сохранить в Фото/Файлы. Отправитель может не увидеть просмотр. Если медиа открыто или истекло в другом официальном клиенте либо удалено сервером, Starkgram не сможет его восстановить. После просмотра Удалить навсегда стирает только на этом iPhone сообщение, кэш и историю Starkgram, а не копию на сервере или у собеседника.",
+-        "menu.burn": "Удалить навсегда (только локально)",
+-        "burn.confirmTitle": "Удалить навсегда?",
+-        "burn.confirmText": "Будет удалена только копия на этом iPhone: сообщение, файлы в кэше и история Starkgram этого медиа. Оно не удаляется с сервера и у собеседника, а копии, уже сохранённые в Фото/Файлы, останутся.",
+-        "burn.confirmAction": "Удалить навсегда",
++        "menu.burn": "Уничтожить и отметить просмотренным",
++        "burn.confirmTitle": "Уничтожить и отметить просмотренным?",
++        "burn.confirmText": "Отправитель увидит, что вы посмотрели, как с обычными медиа с таймером. На этом iPhone сообщение, кэш и история Starkgram этого медиа будут уничтожены, открыть снова нельзя. Копии, уже сохранённые в Фото/Файлы, останутся.",
++        "burn.confirmAction": "Уничтожить и отметить просмотренным",
+         "viewOnce.reusableTitle": "Многоразовое медиа (Starkgram)",
++        "viewOnce.expiredTitle": "Фото/видео уничтожено",
++        "viewOnce.expiredText": "Это фото/видео с таймером уже просмотрено или истекло и больше не открывается.",
+         "subgroup.folders": "Папки чатов",
+         "footer.unlimitedFolders": "Без Premium: папки сверх лимита сервера (и папки с числом чатов сверх лимита) остаются только в Starkgram на этом iPhone, не отправляются и не теряются при синхронизации. Если освободить слот на сервере, локальная папка с обычным ID синхронизируется. Ссылки и общие папки сверх лимита остаются на стороне сервера.",
+         "subgroup.bots": "Боты и веб-приложения",
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
+index ddcf7f32..3476739c 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
+@@ -305,11 +305,12 @@ func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: M
+     }
+ }
+ 
+-/// Patch 0046 Burn: delete a viewed reusable timed photo/video on this
+-/// device only. No delete operation is queued for the server and nothing
+-/// is claimed about the other side: the local message, its cached media
+-/// resources and Starkgram's saved history/records for it are removed.
+-/// Copies the user already saved to Photos/Files are not touched.
++/// Patch 0046 Burn, extended in 0053: destroy a viewed reusable
++/// timed photo/video on this device and mark it viewed for the
++/// sender (consume operation queued before the local deletion).
++/// No delete-for-everyone is queued: the local message, its cached
++/// media resources and Starkgram's saved history/records for it are
++/// removed. Copies the user already saved to Photos/Files remain.
+ func _internal_starkgramBurnMessageLocally(postbox: Postbox, accountPeerId: PeerId, messageId: MessageId) -> Signal<Bool, NoError> {
+     return postbox.transaction { transaction -> Bool in
+         guard let message = transaction.getMessage(messageId),
+@@ -346,6 +347,15 @@ func _internal_starkgramBurnMessageLocally(postbox: Postbox, accountPeerId: Peer
+         for media in message.effectiveMedia {
+             collect(media)
+         }
++        // Patch 0053: destroying must also tell the sender it was
++        // viewed. Queue the normal Telegram consume operation first
++        // (messages.readMessageContents via the sync operation log,
++        // so it survives the local deletion and sends when online);
++        // reusable mode had suppressed it on open, which is why the
++        // sender never saw the view. Local copy is then destroyed.
++        if message.flags.contains(.Incoming), messageId.peerId.namespace != Namespaces.Peer.SecretChat {
++            addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [messageId])
++        }
+         _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [messageId], deleteMedia: true)
+         if !resourceIds.isEmpty {
+             // _internal_deleteMessages only purges cached resources for
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
+index 4451101f..cf817125 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift
+@@ -2745,7 +2745,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
+                                 let path = data.storagePath
+                                 let complete = data.complete
+                                 Queue.concurrentDefaultQueue().async {
+-                                    let valid = complete && starkgramIsValidAudioStickerFile(path: path)
++                                    let valid = !complete || starkgramIsValidAudioStickerFile(path: path)
+                                     Queue.mainQueue().async {
+                                         if valid {
+                                             if let animationNode = self.animationNode as? AnimatedStickerNode {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+index 39fcc448..4e95b658 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+@@ -3712,6 +3712,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         // Starkgram format toolbar row above the text field.
+         if self.starkToolbarEnabled {
+             self.starkToolbarView.isHidden = false
++            // Same colors as the composer field below it.
++            self.starkToolbarView.updateTheme(textColor: interfaceState.theme.chat.inputPanel.primaryTextColor, accentColor: interfaceState.theme.chat.inputPanel.panelControlAccentColor)
++            self.starkToolbarView.refreshProgress()
+             let starkToolbarFrame = CGRect(x: 0.0, y: contentHeight, width: textInputWidth, height: self.starkToolbarHeight)
+             transition.updateFrame(view: self.starkToolbarView, frame: starkToolbarFrame)
+             contentHeight += self.starkToolbarHeight
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift
+index 11b90600..bf91aeae 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramAudioAlbumPicker.swift
+@@ -232,7 +232,7 @@ public final class StarkgramAudioAlbumPickerController: ViewController, UITableV
+         cell.accessoryType = .none
+         cell.backgroundColor = nil
+         if indexPath.row == 0 {
+-            content.text = "🎧 \(self.strings.t("creator.title"))"
++            content.text = "♪ \(self.strings.t("creator.title"))"
+             content.textProperties.font = UIFont.systemFont(ofSize: 17.0, weight: .bold)
+             content.textProperties.color = Self.gold
+             content.secondaryText = self.strings.t("creator.pickerHint")
+@@ -247,7 +247,7 @@ public final class StarkgramAudioAlbumPickerController: ViewController, UITableV
+                 content.secondaryText = nil
+             } else {
+                 let sticker = self.stickers[indexPath.row - 2]
+-                content.text = "🎧 \(sticker.title)"
++                content.text = "♪ \(sticker.title)"
+                 let seconds = Int(sticker.duration.rounded())
+                 content.secondaryText = "\(seconds)s"
+             }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+index a6c87582..acf4f315 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+@@ -3,12 +3,15 @@ import UIKit
+ import TelegramCore
+ 
+ /// Starkgram format toolbar (patch 0027, redone in patch 0042):
+-/// a red/gold row above the composer with every Telegram text style
++/// a row above the composer sharing the composer's own glass/colors
++/// (patch 0053: no separate red bar), with every Telegram text style
+ /// in the order B I U S spoiler code quote monospace, applied to the
+ /// whole written message, plus repeat-send count (1...999), a stop
+ /// button while a repeat sequence runs, the audio-sticker album
+-/// picker entry (🎧, pinned right) and a close button (✕, pinned
+-/// right) that hides the toolbar for this chat panel.
++/// picker entry (SF Symbol, pinned right) and a close button
++/// (pinned right) that hides the toolbar for this chat panel.
++/// Horizontal drags on the bar scroll the bar: the navigation
++/// swipe-back gesture must wait for this bar's pan to fail.
+ public enum StarkgramFormatAction: Hashable {
+     case bold
+     case italic
+@@ -31,8 +34,8 @@ public final class StarkgramFormatToolbarView: UIView {
+     /// Confirmation for high repeat counts, presented by the panel.
+     public var confirmRepeatCount: ((Int, @escaping (Bool) -> Void) -> Void)?
+ 
+-    private let gradientLayer = CAGradientLayer()
+     private let scrollView = UIScrollView()
++    private let horizontalPan = UIPanGestureRecognizer()
+     private let stackView = UIStackView()
+     private let countButton = UIButton(type: .custom)
+     private let stopButton = UIButton(type: .custom)
+@@ -42,12 +45,12 @@ public final class StarkgramFormatToolbarView: UIView {
+     private var activeActions: Set<StarkgramFormatAction> = []
+     private var progressTimer: Timer?
+ 
+-    // Starkgram red/gold palette (same family as the settings menu).
+-    private static let deepRed = UIColor(red: 0.16, green: 0.02, blue: 0.04, alpha: 1.0)
+-    private static let red = UIColor(red: 0.45, green: 0.05, blue: 0.09, alpha: 1.0)
+-    private static let gold = UIColor(red: 0.85, green: 0.64, blue: 0.25, alpha: 1.0)
+-    private static let cream = UIColor(red: 1.0, green: 0.95, blue: 0.85, alpha: 1.0)
+-    private static let chipBackground = UIColor.white.withAlphaComponent(0.10)
++    // Colors follow the composer (set via updateTheme from the panel
++    // theme); defaults match a dark composer until the first layout.
++    private var textColor = UIColor.white
++    private var accentColor = UIColor(red: 0.85, green: 0.64, blue: 0.25, alpha: 1.0)
++    private var chipBackground = UIColor.white.withAlphaComponent(0.10)
++    private var chipBorder = UIColor.white.withAlphaComponent(0.18)
+ 
+     public private(set) var repeatCount: Int = 1 {
+         didSet {
+@@ -61,41 +64,46 @@ public final class StarkgramFormatToolbarView: UIView {
+         super.init(frame: frame)
+         let strings = StarkgramStrings(languageCode: StarkgramSettings.telegramLanguageCode)
+ 
++        // Same surface as the text field: the toolbar sits inside the
++        // composer's glass container, so it stays transparent and
++        // only the chips are drawn, in composer colors.
+         self.backgroundColor = .clear
+-        self.gradientLayer.colors = [Self.deepRed.cgColor, Self.red.cgColor, Self.deepRed.cgColor]
+-        self.gradientLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
+-        self.gradientLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+-        self.gradientLayer.cornerRadius = 14.0
+-        self.gradientLayer.borderWidth = 1.0
+-        self.gradientLayer.borderColor = Self.gold.withAlphaComponent(0.55).cgColor
+-        self.layer.addSublayer(self.gradientLayer)
++        self.horizontalPan.delegate = self
++        self.horizontalPan.cancelsTouchesInView = false
++        self.addGestureRecognizer(self.horizontalPan)
+ 
+         self.scrollView.showsHorizontalScrollIndicator = false
+-        self.scrollView.alwaysBounceHorizontal = false
++        self.scrollView.alwaysBounceHorizontal = true
++        self.scrollView.delaysContentTouches = false
++        self.scrollView.canCancelContentTouches = true
+         self.addSubview(self.scrollView)
+         self.stackView.axis = .horizontal
+         self.stackView.spacing = 5.0
+         self.stackView.alignment = .center
+         self.scrollView.addSubview(self.stackView)
+ 
+-        let styles: [(String, StarkgramFormatAction, UIFont, String)] = [
+-            ("B", .bold, UIFont.boldSystemFont(ofSize: 16.0), "toolbar.bold"),
+-            ("I", .italic, UIFont.italicSystemFont(ofSize: 16.0), "toolbar.italic"),
+-            ("U", .underline, UIFont.systemFont(ofSize: 16.0), "toolbar.underline"),
+-            ("S", .strikethrough, UIFont.systemFont(ofSize: 16.0), "toolbar.strikethrough"),
+-            ("◍", .spoiler, UIFont.systemFont(ofSize: 16.0), "toolbar.spoiler"),
+-            ("{ }", .codeBlock, UIFont.monospacedSystemFont(ofSize: 13.0, weight: .semibold), "toolbar.code"),
+-            ("❝", .quote, UIFont.systemFont(ofSize: 17.0), "toolbar.quote"),
+-            ("</>", .monospace, UIFont.monospacedSystemFont(ofSize: 12.0, weight: .semibold), "toolbar.monospace")
++        let styles: [(String, StarkgramFormatAction, UIFont, String, String?)] = [
++            ("B", .bold, UIFont.boldSystemFont(ofSize: 16.0), "toolbar.bold", nil),
++            ("I", .italic, UIFont.italicSystemFont(ofSize: 16.0), "toolbar.italic", nil),
++            ("U", .underline, UIFont.systemFont(ofSize: 16.0), "toolbar.underline", nil),
++            ("S", .strikethrough, UIFont.systemFont(ofSize: 16.0), "toolbar.strikethrough", nil),
++            ("", .spoiler, UIFont.systemFont(ofSize: 16.0), "toolbar.spoiler", "eye.slash"),
++            ("", .codeBlock, UIFont.monospacedSystemFont(ofSize: 13.0, weight: .semibold), "toolbar.code", "chevron.left.forwardslash.chevron.right"),
++            ("", .quote, UIFont.systemFont(ofSize: 17.0), "toolbar.quote", "text.quote"),
++            ("", .monospace, UIFont.monospacedSystemFont(ofSize: 12.0, weight: .semibold), "toolbar.monospace", "textformat.abc")
+         ]
+-        for (title, action, font, labelKey) in styles {
++        for (title, action, font, labelKey, symbol) in styles {
+             let button = self.makeChip(title: title, font: font)
++            if let symbol {
++                button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.0, weight: .semibold)), for: .normal)
++                button.tintColor = self.textColor
++            }
+             button.accessibilityLabel = strings.t(labelKey)
+             if action == .underline {
+-                button.setAttributedTitle(NSAttributedString(string: title, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue, .font: font, .foregroundColor: Self.cream]), for: .normal)
++                button.setAttributedTitle(NSAttributedString(string: title, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue, .font: font, .foregroundColor: self.textColor]), for: .normal)
+             }
+             if action == .strikethrough {
+-                button.setAttributedTitle(NSAttributedString(string: title, attributes: [.strikethroughStyle: NSUnderlineStyle.single.rawValue, .font: font, .foregroundColor: Self.cream]), for: .normal)
++                button.setAttributedTitle(NSAttributedString(string: title, attributes: [.strikethroughStyle: NSUnderlineStyle.single.rawValue, .font: font, .foregroundColor: self.textColor]), for: .normal)
+             }
+             button.addAction(UIAction { [weak self] _ in
+                 guard let self else {
+@@ -134,7 +142,7 @@ public final class StarkgramFormatToolbarView: UIView {
+         self.countButton.widthAnchor.constraint(equalToConstant: 52.0).isActive = true
+         self.countButton.heightAnchor.constraint(equalToConstant: 32.0).isActive = true
+         self.countButton.titleLabel?.font = UIFont.monospacedDigitSystemFont(ofSize: 14.0, weight: .bold)
+-        self.countButton.setTitleColor(Self.gold, for: .normal)
++        self.countButton.setTitleColor(self.accentColor, for: .normal)
+         self.countButton.addAction(UIAction { [weak self] _ in
+             self?.cycleCountPreset()
+         }, for: .touchUpInside)
+@@ -150,9 +158,8 @@ public final class StarkgramFormatToolbarView: UIView {
+         self.styleChip(self.stopButton)
+         self.stopButton.widthAnchor.constraint(equalToConstant: 38.0).isActive = true
+         self.stopButton.heightAnchor.constraint(equalToConstant: 32.0).isActive = true
+-        self.stopButton.setTitle("■", for: .normal)
+-        self.stopButton.titleLabel?.font = UIFont.systemFont(ofSize: 13.0, weight: .bold)
+-        self.stopButton.setTitleColor(UIColor(red: 1.0, green: 0.45, blue: 0.40, alpha: 1.0), for: .normal)
++        self.stopButton.setImage(UIImage(systemName: "stop.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .bold)), for: .normal)
++        self.stopButton.tintColor = UIColor(red: 1.0, green: 0.45, blue: 0.40, alpha: 1.0)
+         self.stopButton.accessibilityLabel = strings.t("toolbar.stop")
+         self.stopButton.isHidden = true
+         self.stopButton.addAction(UIAction { [weak self] _ in
+@@ -162,8 +169,8 @@ public final class StarkgramFormatToolbarView: UIView {
+ 
+         // Pinned right, outside the scroll view: always reachable.
+         self.styleChip(self.albumsButton)
+-        self.albumsButton.setTitle("🎧", for: .normal)
+-        self.albumsButton.titleLabel?.font = UIFont.systemFont(ofSize: 16.0)
++        self.albumsButton.setImage(UIImage(systemName: "music.note.list", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16.0, weight: .semibold)), for: .normal)
++        self.albumsButton.tintColor = self.textColor
+         self.albumsButton.accessibilityLabel = strings.t("toolbar.albums")
+         self.albumsButton.addAction(UIAction { [weak self] _ in
+             self?.albumsRequested?()
+@@ -171,9 +178,8 @@ public final class StarkgramFormatToolbarView: UIView {
+         self.addSubview(self.albumsButton)
+ 
+         self.styleChip(self.closeButton)
+-        self.closeButton.setTitle("✕", for: .normal)
+-        self.closeButton.titleLabel?.font = UIFont.systemFont(ofSize: 14.0, weight: .bold)
+-        self.closeButton.setTitleColor(Self.gold, for: .normal)
++        self.closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .bold)), for: .normal)
++        self.closeButton.tintColor = self.textColor
+         self.closeButton.accessibilityLabel = strings.t("toolbar.close")
+         self.closeButton.addAction(UIAction { [weak self] _ in
+             self?.closeRequested?()
+@@ -182,7 +188,55 @@ public final class StarkgramFormatToolbarView: UIView {
+ 
+         self.refreshChipStates(animated: false)
+         self.updateCountTitle()
+-        self.startProgressTimer()
++    }
++
++    /// Composer colors from the panel theme: same text/accent colors
++    /// as the field the user writes in, chips as a faint tint of it.
++    public func updateTheme(textColor: UIColor, accentColor: UIColor) {
++        guard textColor != self.textColor || accentColor != self.accentColor else {
++            return
++        }
++        self.textColor = textColor
++        self.accentColor = accentColor
++        self.chipBackground = textColor.withAlphaComponent(0.08)
++        self.chipBorder = textColor.withAlphaComponent(0.16)
++        for button in self.allChips {
++            button.backgroundColor = self.chipBackground
++            button.layer.borderColor = self.chipBorder.cgColor
++            button.setTitleColor(textColor, for: .normal)
++            button.tintColor = textColor
++        }
++        self.countButton.setTitleColor(accentColor, for: .normal)
++        self.stopButton.tintColor = UIColor(red: 1.0, green: 0.45, blue: 0.40, alpha: 1.0)
++        self.refreshChipStates(animated: false)
++    }
++
++    private var allChips: [UIButton] {
++        return Array(self.formatButtons.values) + [self.countButton, self.stopButton, self.albumsButton, self.closeButton]
++            + self.stackView.arrangedSubviews.compactMap { $0 as? UIButton }
++    }
++
++    public override func didMoveToWindow() {
++        super.didMoveToWindow()
++        if self.window == nil {
++            self.progressTimer?.invalidate()
++            self.progressTimer = nil
++            return
++        }
++        // Swipe-back must not steal a horizontal drag that starts on
++        // this bar (chips included): it waits for the bar's own pan
++        // and the scroll view's pan to fail first.
++        var responder: UIResponder? = self
++        while let current = responder {
++            if let viewController = current as? UIViewController,
++               let pop = viewController.navigationController?.interactivePopGestureRecognizer {
++                pop.require(toFail: self.horizontalPan)
++                pop.require(toFail: self.scrollView.panGestureRecognizer)
++                break
++            }
++            responder = current.next
++        }
++        self.refreshProgress()
+     }
+ 
+     public required init?(coder: NSCoder) {
+@@ -194,11 +248,12 @@ public final class StarkgramFormatToolbarView: UIView {
+     }
+ 
+     private func styleChip(_ button: UIButton) {
+-        button.backgroundColor = Self.chipBackground
++        button.backgroundColor = self.chipBackground
+         button.layer.cornerRadius = 9.0
+         button.layer.borderWidth = 1.0
+-        button.layer.borderColor = Self.gold.withAlphaComponent(0.35).cgColor
+-        button.setTitleColor(Self.cream, for: .normal)
++        button.layer.borderColor = self.chipBorder.cgColor
++        button.setTitleColor(self.textColor, for: .normal)
++        button.tintColor = self.textColor
+         button.titleLabel?.adjustsFontSizeToFitWidth = true
+         button.titleLabel?.minimumScaleFactor = 0.8
+     }
+@@ -215,7 +270,7 @@ public final class StarkgramFormatToolbarView: UIView {
+ 
+     private func makeDivider() -> UIView {
+         let divider = UIView()
+-        divider.backgroundColor = Self.gold.withAlphaComponent(0.4)
++        divider.backgroundColor = self.chipBorder
+         divider.widthAnchor.constraint(equalToConstant: 1.0).isActive = true
+         divider.heightAnchor.constraint(equalToConstant: 20.0).isActive = true
+         return divider
+@@ -225,12 +280,13 @@ public final class StarkgramFormatToolbarView: UIView {
+         let apply = {
+             for (action, button) in self.formatButtons {
+                 let isActive = self.activeActions.contains(action)
+-                button.backgroundColor = isActive ? Self.gold : Self.chipBackground
+-                button.layer.borderColor = (isActive ? Self.gold : Self.gold.withAlphaComponent(0.35)).cgColor
+-                button.setTitleColor(isActive ? Self.deepRed : Self.cream, for: .normal)
++                button.backgroundColor = isActive ? self.accentColor : self.chipBackground
++                button.layer.borderColor = (isActive ? self.accentColor : self.chipBorder).cgColor
++                button.setTitleColor(isActive ? UIColor.white : self.textColor, for: .normal)
++                button.tintColor = isActive ? UIColor.white : self.textColor
+                 if let attributed = button.attributedTitle(for: .normal), attributed.length > 0 {
+                     let mutable = NSMutableAttributedString(attributedString: attributed)
+-                    mutable.addAttribute(.foregroundColor, value: isActive ? Self.deepRed : Self.cream, range: NSRange(location: 0, length: mutable.length))
++                    mutable.addAttribute(.foregroundColor, value: isActive ? UIColor.white : self.textColor, range: NSRange(location: 0, length: mutable.length))
+                     button.setAttributedTitle(mutable, for: .normal)
+                 }
+             }
+@@ -246,7 +302,6 @@ public final class StarkgramFormatToolbarView: UIView {
+         super.layoutSubviews()
+         let inset: CGFloat = 6.0
+         let barFrame = self.bounds.insetBy(dx: inset, dy: 3.0)
+-        self.gradientLayer.frame = barFrame
+ 
+         let chipHeight = min(32.0, barFrame.height - 6.0)
+         let chipY = barFrame.minY + (barFrame.height - chipHeight) / 2.0
+@@ -283,9 +338,20 @@ public final class StarkgramFormatToolbarView: UIView {
+         }
+     }
+ 
+-    private func startProgressTimer() {
+-        self.progressTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+-            self?.updateCountTitle()
++    /// Called by the panel on layout: the progress timer exists only
++    /// while a repeat sequence is actually running (no idle polling,
++    /// no wakeups heating the device in every open chat).
++    public func refreshProgress() {
++        self.updateCountTitle()
++        let progress = StarkgramSettings.repeatSendProgress
++        let active = progress.total > 1 && progress.sent < progress.total && self.window != nil && !self.isHidden
++        if active && self.progressTimer == nil {
++            self.progressTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
++                self?.refreshProgress()
++            }
++        } else if !active {
++            self.progressTimer?.invalidate()
++            self.progressTimer = nil
+         }
+     }
+ 
+@@ -323,3 +389,20 @@ public final class StarkgramFormatToolbarView: UIView {
+         self.refreshChipStates(animated: false)
+     }
+ }
++
++
++extension StarkgramFormatToolbarView: UIGestureRecognizerDelegate {
++    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
++        guard gestureRecognizer === self.horizontalPan else {
++            return true
++        }
++        let velocity = self.horizontalPan.velocity(in: self)
++        return abs(velocity.x) > abs(velocity.y)
++    }
++
++    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
++        // The bar pan only guards against swipe-back; scrolling and
++        // chip touches keep working alongside it.
++        return otherGestureRecognizer === self.scrollView.panGestureRecognizer
++    }
++}
+diff --git a/submodules/TelegramUI/Components/MediaEditor/Sources/MediaEditorVideoExport.swift b/submodules/TelegramUI/Components/MediaEditor/Sources/MediaEditorVideoExport.swift
+index 9830dd57..3d288600 100644
+--- a/submodules/TelegramUI/Components/MediaEditor/Sources/MediaEditorVideoExport.swift
++++ b/submodules/TelegramUI/Components/MediaEditor/Sources/MediaEditorVideoExport.swift
+@@ -669,11 +669,11 @@ public final class MediaEditorVideoExport {
+                         try? compositionTrack.insertTimeRange(CMTimeRange(start: .zero, duration: asset.duration), of: videoAssetTrack, at: .zero)
+                     }
+                 }
+-                if let audioAssetTrack = preferredAudioTrack(in: asset), !self.configuration.values.videoIsMuted, !self.isBounceEnabled {
++                if let audioAssetTrack = preferredAudioTrack(in: asset), (!self.configuration.values.videoIsMuted || self.configuration.isStarkgramAudioSticker), !self.isBounceEnabled {
+                     if let compositionTrack = composition?.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                         try? compositionTrack.insertTimeRange(CMTimeRange(start: .zero, duration: asset.duration), of: audioAssetTrack, at: .zero)
+                         
+-                        if let volume = self.configuration.values.videoVolume, volume != 1.0 {
++                        if let volume = self.configuration.values.videoVolume, volume != 1.0, !self.configuration.isStarkgramAudioSticker {
+                             let trackParameters = AVMutableAudioMixInputParameters(track: compositionTrack)
+                             trackParameters.trackID = compositionTrack.trackID
+                             trackParameters.setVolume(Float(volume), at: .zero)
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+index 714449d3..d0e8fa6a 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+@@ -975,43 +975,27 @@ func infoItems(
+         }
+     }
+     
+-    if let peer = data.peer, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showPeerIdInProfile) {
+-        let peerId: EnginePeer.Id = peer.id
+-        let botApiId = StarkgramSettings.botApiId(peerId: peerId)
+-        items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3099, label: "ID (Bot API)", text: "\(botApiId)", additionalText: nil, textColor: .primary, action: { _, _ in
+-            UIPasteboard.general.string = "\(botApiId)"
+-        }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
+-            interaction.requestLayout(animated)
+-        }))
+-        let telegramApiId = StarkgramSettings.telegramApiId(peerId: peerId)
+-        items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3101, label: "ID (Telegram API)", text: "\(telegramApiId)", additionalText: nil, textColor: .primary, action: { _, _ in
+-            UIPasteboard.general.string = "\(telegramApiId)"
+-        }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
+-            interaction.requestLayout(animated)
+-        }))
+-    }
+-
+-    // Starkgram streak in profile (patch 0041).
+-    if let peer = data.peer, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .streakShowInProfile) {
+-        let streak = StarkgramStreaks.length(accountPeerId: context.account.peerId, peerId: peer.id)
+-        if streak > 0 {
+-            let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3098, label: strings.t("custom.streaks"), text: "🔥 \(streak)", textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
+-                interaction.requestLayout(animated)
+-            }))
+-        }
+-    }
+-
+-    // Starkgram profile badge (patch 0027). Telegram does not reveal
+-    // which client another user is on and Starkgram has no server, so
+-    // the active badge requires a recent verified Starkgram signal
+-    // (audio sticker received). Known Starkgram users without a recent
+-    // signal get an honest "no recent signal" text; unknown users
+-    // get nothing. The bio marker is opt-in and user-added.
++    // Starkgram profile pill row (patch 0053): one combined
++    // serie + ID + app-badge row like the reference profiles,
++    // instead of four separate rows. The badge stays honest:
++    // own account, recent verified signal, known-no-recent-signal
++    // or opt-in bio marker only; never a false "not using".
++    // Tap copies the Bot API ID.
+     if let peer = data.peer {
+         let peerId: EnginePeer.Id = peer.id
+         let accountPeerId = context.account.peerId
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        var parts: [String] = []
++        if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .streakShowInProfile) {
++            let streak = StarkgramStreaks.length(accountPeerId: accountPeerId, peerId: peerId)
++            if streak > 0 {
++                parts.append("🔥 \(streak)")
++            }
++        }
++        let botApiId = StarkgramSettings.botApiId(peerId: peerId)
++        if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .showPeerIdInProfile) {
++            parts.append("ID \(botApiId)")
++        }
+         var badgeText: String?
+         if peerId == accountPeerId || StarkgramSettings.isOwnAccount(peerId: peerId) {
+             if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeEnabled) {
+@@ -1032,7 +1016,20 @@ func infoItems(
+             }
+         }
+         if let badgeText {
+-            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3100, label: "Starkgram", text: badgeText, textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
++            parts.append(badgeText)
++        }
++        if !parts.isEmpty {
++            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3098, label: "Starkgram", text: parts.joined(separator: "  ·  "), additionalText: nil, textColor: .primary, action: { _, _ in
++                UIPasteboard.general.string = "\(botApiId)"
++            }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
++                interaction.requestLayout(animated)
++            }))
++        }
++        if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .showPeerIdInProfile) {
++            let telegramApiId = StarkgramSettings.telegramApiId(peerId: peerId)
++            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3101, label: "ID (Telegram API)", text: "\(telegramApiId)", additionalText: nil, textColor: .primary, action: { _, _ in
++                UIPasteboard.general.string = "\(telegramApiId)"
++            }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
+                 interaction.requestLayout(animated)
+             }))
+         }
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+index 24d5f586..3139f0dd 100644
+--- a/submodules/TelegramUI/Sources/StarkgramManagers.swift
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -44,13 +44,22 @@ public final class StarkgramOnlineTracker {
+ 
+ public final class StarkgramNotchBadgeManager {
+     public static let shared = StarkgramNotchBadgeManager()
+-    private var timer: Foundation.Timer?
+     private var badgeView: StarkgramNotchBadgeView?
+     private weak var installedWindow: UIWindow?
++    private var uiVersionDisposable: Disposable?
++    private var sceneObserver: NSObjectProtocol?
++    private var lastVariant: String?
++    private var lastFrame: CGRect = .zero
+ 
+     public func refresh() {
+-        if self.timer == nil {
+-            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
++        // Event-driven (patch 0053): the old 2s timer redrew the
++        // badge and reloaded the photo from disk forever, even with
++        // the badge off. Now: settings changes + scene activation.
++        if self.uiVersionDisposable == nil {
++            self.uiVersionDisposable = (StarkgramSettings.uiVersion |> deliverOnMainQueue).start(next: { [weak self] _ in
++                self?.update()
++            })
++            self.sceneObserver = NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
+                 self?.update()
+             }
+         }
+@@ -62,6 +71,7 @@ public final class StarkgramNotchBadgeManager {
+         guard enabled else {
+             self.badgeView?.removeFromSuperview()
+             self.badgeView = nil
++            self.lastVariant = nil
+             return
+         }
+         guard let window = UIApplication.shared.connectedScenes
+@@ -92,9 +102,17 @@ public final class StarkgramNotchBadgeManager {
+         window.bringSubviewToFront(badge)
+         let width: CGFloat = 150.0
+         let height: CGFloat = 30.0
+-        badge.frame = CGRect(x: (window.bounds.width - width) / 2.0, y: 0.0, width: width, height: height)
+-        badge.variant = StarkgramSettings.globalStringValue(key: "notchBadgeVariant", defaultValue: "default")
+-        badge.setNeedsDisplay()
++        let frame = CGRect(x: (window.bounds.width - width) / 2.0, y: 0.0, width: width, height: height)
++        let variant = StarkgramSettings.globalStringValue(key: "notchBadgeVariant", defaultValue: "default")
++        // Redraw only when something actually changed.
++        if frame != self.lastFrame || variant != self.lastVariant {
++            badge.frame = frame
++            badge.variant = variant
++            badge.invalidatePhotoCache()
++            badge.setNeedsDisplay()
++            self.lastFrame = frame
++            self.lastVariant = variant
++        }
+     }
+ }
+ 
+@@ -103,6 +121,13 @@ public final class StarkgramNotchBadgeManager {
+ /// no third-party wording or assets.
+ public final class StarkgramNotchBadgeView: UIView {
+     public var variant: String = "default"
++    private var cachedPhoto: UIImage?
++    private var photoLoaded = false
++
++    public func invalidatePhotoCache() {
++        self.cachedPhoto = nil
++        self.photoLoaded = false
++    }
+ 
+     public override init(frame: CGRect) {
+         super.init(frame: frame)
+@@ -117,23 +142,25 @@ public final class StarkgramNotchBadgeView: UIView {
+     private func palette() -> (background: UIColor, foreground: UIColor, accent: UIColor) {
+         let red = UIColor(red: 0.72, green: 0.08, blue: 0.08, alpha: 1.0)
+         let gold = UIColor(red: 0.92, green: 0.68, blue: 0.18, alpha: 1.0)
++        // Same palette as the grid picker cards (patch 0053): what
++        // the user picks is exactly what sits in the notch.
+         switch self.variant {
+         case "mono":
+-            return (.black, .white, .white)
++            return (.white, .black, red)
+         case "silver":
+-            return (UIColor(white: 0.75, alpha: 1.0), .black, red)
++            return (UIColor(white: 0.82, alpha: 1.0), .black, red)
+         case "carbon":
+-            return (UIColor(white: 0.12, alpha: 1.0), gold, red)
++            return (UIColor(white: 0.12, alpha: 1.0), .white, gold)
+         case "sand":
+-            return (UIColor(red: 0.87, green: 0.76, blue: 0.58, alpha: 1.0), red, gold)
++            return (UIColor(red: 0.87, green: 0.76, blue: 0.58, alpha: 1.0), UIColor(red: 0.35, green: 0.20, blue: 0.08, alpha: 1.0), red)
+         case "pixel":
+-            return (.black, gold, red)
++            return (UIColor(white: 0.16, alpha: 1.0), .white, gold)
+         case "sky":
+-            return (UIColor(red: 0.35, green: 0.55, blue: 0.85, alpha: 1.0), .white, gold)
++            return (UIColor(red: 0.45, green: 0.72, blue: 0.95, alpha: 1.0), .white, gold)
+         case "contour":
+-            return (.black, gold, gold)
++            return (UIColor(white: 0.92, alpha: 1.0), .black, red)
+         case "rose":
+-            return (UIColor(red: 0.85, green: 0.45, blue: 0.55, alpha: 1.0), .white, gold)
++            return (UIColor(red: 0.96, green: 0.55, blue: 0.68, alpha: 1.0), .white, red)
+         default:
+             return (.black, gold, red)
+         }
+@@ -145,11 +172,21 @@ public final class StarkgramNotchBadgeView: UIView {
+         let path = UIBezierPath(roundedRect: rect, byRoundingCorners: [.bottomLeft, .bottomRight], cornerRadii: CGSize(width: 16.0, height: 16.0))
+         context.saveGState()
+         path.addClip()
+-        if self.variant == "photo", let url = StarkgramSettings.notchPhotoURL,
+-           let image = UIImage(contentsOfFile: url.path) {
+-            image.draw(in: rect)
+-            UIColor.black.withAlphaComponent(0.35).setFill()
+-            context.fill(rect)
++        if self.variant == "photo" {
++            if !self.photoLoaded {
++                self.photoLoaded = true
++                if let url = StarkgramSettings.notchPhotoURL {
++                    self.cachedPhoto = UIImage(contentsOfFile: url.path)
++                }
++            }
++            if let image = self.cachedPhoto {
++                image.draw(in: rect)
++                UIColor.black.withAlphaComponent(0.35).setFill()
++                context.fill(rect)
++            } else {
++                palette.background.setFill()
++                context.fill(rect)
++            }
+         } else {
+             palette.background.setFill()
+             context.fill(rect)
+@@ -211,6 +248,7 @@ public final class StarkgramNotchBadgeView: UIView {
+ 
+ public enum StarkgramChatBackground {
+     private static let imageViewTag = 0x53544152 // "STAR"
++    private static var cachedImage: (name: String, image: UIImage?)?
+ 
+     /// Applies the selected local background (or the chat-list
+     /// background color) over the wallpaper node, under the messages.
+@@ -235,9 +273,21 @@ public enum StarkgramChatBackground {
+             backgroundView.addSubview(imageView)
+         }
+         imageView.frame = backgroundView.bounds
+-        if !selected.isEmpty, let dir = StarkgramSettings.backgroundsDirectory,
+-           let image = UIImage(contentsOfFile: dir.appendingPathComponent(selected).path) {
+-            imageView.image = image
++        // Cached decode (patch 0053): apply() runs on presentation
++        // updates and used to re-read/decode the full image each time.
++        var backgroundImage: UIImage?
++        if !selected.isEmpty {
++            if let cached = self.cachedImage, cached.name == selected {
++                backgroundImage = cached.image
++            } else if let dir = StarkgramSettings.backgroundsDirectory {
++                backgroundImage = UIImage(contentsOfFile: dir.appendingPathComponent(selected).path)
++                self.cachedImage = (selected, backgroundImage)
++            }
++        }
++        if let backgroundImage {
++            if imageView.image !== backgroundImage {
++                imageView.image = backgroundImage
++            }
+             imageView.backgroundColor = .clear
+         } else {
+             imageView.image = nil
+@@ -255,12 +305,23 @@ public final class StarkgramSelfDestructManager {
+ 
+     public func refresh(context: AccountContext) {
+         self.context = context
+-        if self.timer == nil {
+-            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+-                self?.processDue()
+-            }
+-        }
+         self.processDue()
++        self.scheduleNext()
++    }
++
++    /// One timer at the next due record (patch 0053) instead of a
++    /// 5s poll decoding the records forever; no records = no timer.
++    private func scheduleNext() {
++        self.timer?.invalidate()
++        self.timer = nil
++        guard let context = self.context else { return }
++        let records = StarkgramSettings.selfDestructRecords(accountPeerId: context.account.peerId)
++        guard let next = records.map({ $0.fireAt }).min() else { return }
++        let delay = max(1.0, next - Date().timeIntervalSince1970)
++        self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
++            self?.processDue()
++            self?.scheduleNext()
++        }
+     }
+ 
+     private func processDue() {

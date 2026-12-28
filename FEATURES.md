@@ -431,3 +431,18 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       Foto/File intatte. Fix collaterale: globalBool rispetta il
       default dei toggle mai specchiati (0042). Da compilare e
       provare su iPhone.
+
+- [~] Patch 0053 — fix batch 2026-12-28 (da compilare/provare):
+      Distruggi e segna vista per foto/video a tempo (consume al
+      mittente + distruzione locale), placeholder distrutta invece
+      di schermo nero; barra font/spam trasparente nel composer con
+      icone SF apposite e scroll orizzontale che vince su swipe-back;
+      sticker audio: export mai mutato, probe senza marker obbligatorio
+      (tag WebM può cadere), tap riproduce anche se da scaricare;
+      picker badge notch a griglia 2 colonne con anteprima live;
+      menu album sticker audio verticale tutto in schermo con Apri;
+      anteprime personalizzazione live per-account e impostazioni
+      applicate; meno polling/timer (badge notch, toolbar, sfondo,
+      autodistruzione, neve); scheda serie fiamma con livelli/record;
+      riga profilo unica serie+ID+badge Starkgram; via emoji generiche
+      tipo cuffie come icone (marker bio riconosciuto, non mostrato).

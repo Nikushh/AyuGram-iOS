@@ -1,0 +1,80 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index c1fb0e16..a0d64b26 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -8,7 +8,6 @@ import ItemListUI
+ import AccountContext
+ import TelegramUIPreferences
+ import AlertUI
+-import Postbox
+ import AsyncDisplayKit
+ 
+ /// Patch 0041 customization subpages: deleted/edited configuration with
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+index 7feca917..bf66baf0 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+@@ -353,6 +353,31 @@ public extension TelegramEngine {
+             return _internal_clearCallHistory(account: self.account, forEveryone: forEveryone)
+         }
+ 
++        /// Starkgram self-destruct: resolve locally recorded own messages
++        /// (by globallyUniqueId, falling back to timestamp) to current
++        /// cloud message ids. Postbox access stays inside TelegramEngine.
++        public func starkgramSelfDestructMessageIds(records: [(peerId: Int64, globallyUniqueId: Int64, timestamp: Int32)]) -> Signal<[MessageId], NoError> {
++            let accountPeerId = self.account.peerId
++            return self.account.postbox.transaction { transaction -> [MessageId] in
++                var ids: [MessageId] = []
++                for peerIdValue in Set(records.map { $0.peerId }) {
++                    let peerId = PeerId(peerIdValue)
++                    let peerRecords = records.filter { $0.peerId == peerIdValue }
++                    let messages = transaction.getMessagesWithThreadId(peerId: peerId, namespace: Namespaces.Message.Cloud, threadId: 0, from: MessageIndex.upperBound(peerId: peerId, namespace: Namespaces.Message.Cloud), includeFrom: false, to: MessageIndex.lowerBound(peerId: peerId, namespace: Namespaces.Message.Cloud), limit: 300)
++                    for message in messages where message.author?.id == accountPeerId {
++                        let matches = peerRecords.contains { record in
++                            (record.globallyUniqueId != 0 && message.globallyUniqueId == record.globallyUniqueId)
++                                || (record.globallyUniqueId == 0 && message.timestamp == record.timestamp)
++                        }
++                        if matches {
++                            ids.append(message.id)
++                        }
++                    }
++                }
++                return ids
++            }
++        }
++
+         public func deleteMessagesInteractively(messageIds: [MessageId], type: InteractiveMessagesDeletionType, deleteAllInGroup: Bool = false) -> Signal<Void, NoError> {
+             self.account.stateManager.messagesRemovedContext.addIsMessagesDeletedInteractively(ids: messageIds.map { id -> DeletedMessageId in
+                 if id.namespace == Namespaces.Message.Cloud && (id.peerId.namespace == Namespaces.Peer.CloudUser || id.peerId.namespace == Namespaces.Peer.CloudGroup) {
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+index 5f503132..6abeb199 100644
+--- a/submodules/TelegramUI/Sources/StarkgramManagers.swift
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -270,25 +270,8 @@ public final class StarkgramSelfDestructManager {
+         let due = StarkgramSettings.selfDestructRecords(accountPeerId: accountPeerId).filter { $0.fireAt <= now }
+         guard !due.isEmpty else { return }
+         StarkgramSettings.removeSelfDestructRecords(accountPeerId: accountPeerId, fireAtOrBefore: now)
+-        let peerIds = Array(Set(due.map { $0.peerId }))
+-        let _ = (context.account.postbox.transaction { transaction -> [MessageId] in
+-            var ids: [MessageId] = []
+-            for peerIdValue in peerIds {
+-                let peerId = PeerId(peerIdValue)
+-                let records = due.filter { $0.peerId == peerIdValue }
+-                let messages = transaction.getMessagesWithThreadId(peerId: peerId, namespace: Namespaces.Message.Cloud, threadId: 0, from: MessageIndex.upperBound(peerId: peerId, namespace: Namespaces.Message.Cloud), includeFrom: false, to: MessageIndex.lowerBound(peerId: peerId, namespace: Namespaces.Message.Cloud), limit: 300)
+-                for message in messages where message.author?.id == accountPeerId {
+-                    let matches = records.contains { record in
+-                        (record.globallyUniqueId != 0 && message.globallyUniqueId == record.globallyUniqueId)
+-                            || (record.globallyUniqueId == 0 && message.timestamp == record.timestamp)
+-                    }
+-                    if matches {
+-                        ids.append(message.id)
+-                    }
+-                }
+-            }
+-            return ids
+-        } |> deliverOnMainQueue).startStandalone(next: { ids in
++        let records = due.map { (peerId: $0.peerId, globallyUniqueId: $0.globallyUniqueId, timestamp: $0.timestamp) }
++        let _ = (context.engine.messages.starkgramSelfDestructMessageIds(records: records) |> deliverOnMainQueue).startStandalone(next: { ids in
+             if !ids.isEmpty {
+                 let _ = context.engine.messages.deleteMessagesInteractively(messageIds: ids, type: .forEveryone).startStandalone()
+             }

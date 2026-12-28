@@ -1,0 +1,15 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+index fe33f11b..e441d80d 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+@@ -840,7 +840,9 @@ extension ChatControllerImpl {
+         // (wallpaper/auto-delete/discussion/stats/leave) are filtered
+         // in the profile … menu itself by the same toggles.
+         add("profile.gift") { [weak self] in
+-            self?.interfaceInteraction?.sendGift(peerId)
++            guard let self else { return }
++            let controller = context.sharedContext.makeGiftOptionsController(context: context, peerId: peerId, premiumOptions: [], hasBirthday: false, completion: nil)
++            self.present(controller, in: .window(.root))
+         }
+         add("profile.block") {
+             let _ = context.engine.privacy.requestUpdatePeerIsBlocked(peerId: peerId, isBlocked: true).startStandalone()

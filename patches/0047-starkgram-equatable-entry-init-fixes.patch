@@ -1,0 +1,54 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -42,8 +42,8 @@
+     }
+ }
+ 
+-private struct StarkgramSubpageEntry: ItemListNodeEntry {
+-    enum Kind {
++private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
++    enum Kind: Equatable {
+         case header(String)
+         case footer(String)
+         case preview(StarkgramSubpage)
+@@ -563,7 +563,7 @@ private final class StarkgramPreviewItemNode: ListViewItemNode {
+     private let badge = UILabel()
+     private var pendingItem: StarkgramPreviewItem?
+ 
+-    override init() { super.init(layerBacked: false) }
++    init() { super.init(layerBacked: false) }
+ 
+     override func didLoad() {
+         super.didLoad()
+@@ -727,7 +727,7 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+     private var pendingItem: StarkgramCustomSliderItem?
+     private var isPercent = true
+ 
+-    override init() { super.init(layerBacked: false) }
++    init() { super.init(layerBacked: false) }
+ 
+     override func didLoad() {
+         super.didLoad()
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -103,8 +103,8 @@
+     }
+ }
+ 
+-private struct StarkgramEntry: ItemListNodeEntry {
+-    enum Kind {
++private struct StarkgramEntry: ItemListNodeEntry, Equatable {
++    enum Kind: Equatable {
+         case search(String, String)
+         case header(String)
+         case toggle(StarkgramSetting, String, Bool, Bool)
+@@ -763,6 +763,6 @@ private final class StarkgramOpacitySliderItemNode: ListViewItemNode {
+     private var updated: ((Int) -> Void)?
+     private var pendingItem: StarkgramOpacitySliderItem?
+ 
+-    override init() {
++    init() {
+         super.init(layerBacked: false)
+     }

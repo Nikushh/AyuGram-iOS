@@ -1,0 +1,11 @@
+diff --git a/submodules/GalleryUI/Sources/StarkgramBurn.swift b/submodules/GalleryUI/Sources/StarkgramBurn.swift
+index 3f4e731..186e768 100644
+--- a/submodules/GalleryUI/Sources/StarkgramBurn.swift
++++ b/submodules/GalleryUI/Sources/StarkgramBurn.swift
+@@ -1,5 +1,6 @@
+ import Foundation
+ import Display
++import Postbox
+ import TelegramCore
+ import AccountContext
+ import TelegramPresentationData

@@ -1,74 +1,24 @@
 diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
-index 7dcf0dc0..8fd89f54 100644
+index 3bcf7b24..714449d3 100644
 --- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
 +++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
-@@ -975,6 +975,69 @@ func infoItems(
-         }
-     }
-     
-+    if let peer = data.peer, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showPeerIdInProfile) {
-+        let peerId: EnginePeer.Id = peer.id
-+        let botApiId = StarkgramSettings.botApiId(peerId: peerId)
+@@ -978,11 +978,15 @@ func infoItems(
+     if let peer = data.peer, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .showPeerIdInProfile) {
+         let peerId: EnginePeer.Id = peer.id
+         let botApiId = StarkgramSettings.botApiId(peerId: peerId)
+-        items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3099, label: "ID (Bot API)", text: "\(botApiId)", additionalText: "Telegram API: \(StarkgramSettings.telegramApiId(peerId: peerId))", textColor: .primary, action: { _, _ in
 +        items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3099, label: "ID (Bot API)", text: "\(botApiId)", additionalText: nil, textColor: .primary, action: { _, _ in
-+            UIPasteboard.general.string = "\(botApiId)"
+             UIPasteboard.general.string = "\(botApiId)"
+-        }, longTapAction: { _ in
+-            UIPasteboard.general.string = "\(StarkgramSettings.telegramApiId(peerId: peerId))"
+-        }, contextAction: nil, requestLayout: { animated in
 +        }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
 +            interaction.requestLayout(animated)
 +        }))
 +        let telegramApiId = StarkgramSettings.telegramApiId(peerId: peerId)
-+        items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3100, label: "ID (Telegram API)", text: "\(telegramApiId)", additionalText: nil, textColor: .primary, action: { _, _ in
++        items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3101, label: "ID (Telegram API)", text: "\(telegramApiId)", additionalText: nil, textColor: .primary, action: { _, _ in
 +            UIPasteboard.general.string = "\(telegramApiId)"
 +        }, longTapAction: nil, contextAction: nil, requestLayout: { animated in
-+            interaction.requestLayout(animated)
-+        }))
-+    }
-+
-+    // Starkgram streak in profile (patch 0041).
-+    if let peer = data.peer, StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .streakShowInProfile) {
-+        let streak = StarkgramStreaks.length(accountPeerId: context.account.peerId, peerId: peer.id)
-+        if streak > 0 {
-+            let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
-+            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3098, label: strings.t("custom.streaks"), text: "🔥 \(streak)", textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
-+                interaction.requestLayout(animated)
-+            }))
-+        }
-+    }
-+
-+    // Starkgram profile badge (patch 0027). Telegram does not reveal
-+    // which client another user is on and Starkgram has no server, so
-+    // the active badge requires a recent verified Starkgram signal
-+    // (audio sticker received). Known Starkgram users without a recent
-+    // signal get an honest "no recent signal" text; unknown users
-+    // get nothing. The bio marker is opt-in and user-added.
-+    if let peer = data.peer {
-+        let peerId: EnginePeer.Id = peer.id
-+        let accountPeerId = context.account.peerId
-+        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
-+        var badgeText: String?
-+        if peerId == accountPeerId || StarkgramSettings.isOwnAccount(peerId: peerId) {
-+            if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeEnabled) {
-+                badgeText = strings.t("badge.own")
-+            }
-+        } else if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .profileBadgeOthersEnabled) {
-+            switch StarkgramBadgeRegistry.state(accountPeerId: accountPeerId, peerId: peerId) {
-+            case .recentSignal:
-+                badgeText = strings.t("badge.usingNow")
-+            case .knownNoRecentSignal:
-+                badgeText = strings.t("badge.knownNoSignal")
-+            case .unknown:
-+                if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .badgeBioMarkerEnabled),
-+                   let cachedData = data.cachedData as? CachedUserData,
-+                   let about = cachedData.about, (about.contains(StarkgramAudioSticker.bioMarker) || about.contains(StarkgramAudioSticker.legacyBioMarker)) {
-+                    badgeText = strings.t("badge.bioMarker")
-+                }
-+            }
-+        }
-+        if let badgeText {
-+            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: 3100, label: "Starkgram", text: badgeText, textColor: .primary, action: nil, longTapAction: nil, contextAction: nil, requestLayout: { animated in
-+                interaction.requestLayout(animated)
-+            }))
-+        }
-+    }
-+
-     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
-     for section in InfoSection.allCases {
-         if let sectionItems = items[section], !sectionItems.isEmpty {
+             interaction.requestLayout(animated)
+         }))
+     }

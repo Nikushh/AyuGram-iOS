@@ -405,3 +405,29 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       sotto il titolo a capo (niente sovrapposizione/troncamento),
       slider/preview con etichette a capo e tracce rosso/oro.
       Da compilare e provare su iPhone.
+
+- [~] Patch 0046 — foto/video view-once/TTL riutilizzabili + Burn:
+      toggle in Sblocchi → Foto/video a tempo (default ON, stringhe
+      it/en/ru, accenti rosso/oro). Solo media in arrivo in chat
+      normali: chat segrete e media a pagamento restano bloccati come
+      nativo, voce/musica esclusi, protezione copia rispettata.
+      All'apertura il timer locale non parte, il contenuto non viene
+      segnato consumato e nessuna operazione di consumo viene inviata;
+      il timer di visione viene rimosso localmente (il timer di
+      autodistruzione della chat resta), quindi il media si riapre e
+      si salva in Foto/File dal viewer (share/salva sbloccati, niente
+      countdown) e segue l'auto-salvataggio in galleria se attivo.
+      Consumo remoto o timer già partito: scadenza locale impedita e
+      timer rimosso. Limiti onesti: il mittente potrebbe non vedere
+      la visualizzazione; se un altro client ufficiale apre/fa
+      scadere il media o il server lo rimuove/sostituisce con
+      contenuto scaduto, Starkgram non può recuperarlo. Dopo la
+      visione, pulsante rosso "Elimina definitivamente (solo locale)"
+      nel viewer, nel menu del viewer e nel menu contestuale chat,
+      con conferma esplicita: cancella solo su questo iPhone
+      messaggio, risorse media in cache (incl. anteprime/alternative)
+      e cronologia/record Starkgram del media; nessuna eliminazione
+      dal server o per l'altra persona, copie già salvate in
+      Foto/File intatte. Fix collaterale: globalBool rispetta il
+      default dei toggle mai specchiati (0042). Da compilare e
+      provare su iPhone.

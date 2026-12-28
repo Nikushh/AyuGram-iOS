@@ -1,0 +1,232 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Starkgram <starkgram@local>
+Date: Mon, 28 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Starkgram: fix AccountContext/TelegramUI/SettingsUI compile errors (EnginePeer.Id, Foundation.Timer, UIButtonConfiguration)
+
+---
+diff --git a/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift b/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
+--- a/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
++++ b/submodules/AccountContext/Sources/StarkgramAudioStickerCreator.swift
+@@ -40,7 +40,7 @@
+ 
+ private var starkgramActiveCreator: StarkgramAudioStickerCreator?
+ 
+-public func starkgramPresentAudioStickerCreator(context: AccountContext, presenter: ViewController, albumId: String?, peerId: PeerId?, completion: @escaping (Bool) -> Void) {
++public func starkgramPresentAudioStickerCreator(context: AccountContext, presenter: ViewController, albumId: String?, peerId: EnginePeer.Id?, completion: @escaping (Bool) -> Void) {
+     guard starkgramActiveCreator == nil else {
+         completion(false)
+         return
+@@ -58,7 +58,7 @@
+ private final class StarkgramAudioStickerCreator: NSObject, PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIDocumentPickerDelegate {
+     private let context: AccountContext
+     private weak var presenter: ViewController?
+-    private let peerId: PeerId?
++    private let peerId: EnginePeer.Id?
+     private let completion: (Bool) -> Void
+     private let strings: StarkgramStrings
+     private var temporaryFiles: [URL] = []
+@@ -66,7 +66,7 @@
+     private var recorderController: StarkgramAudioRecorderController?
+     private var trimController: StarkgramAudioTrimController?
+ 
+-    init(context: AccountContext, presenter: ViewController, peerId: PeerId?, completion: @escaping (Bool) -> Void) {
++    init(context: AccountContext, presenter: ViewController, peerId: EnginePeer.Id?, completion: @escaping (Bool) -> Void) {
+         self.context = context
+         self.presenter = presenter
+         self.peerId = peerId
+@@ -452,8 +452,7 @@
+             AVNumberOfChannelsKey: 2,
+             AVLinearPCMBitDepthKey: 16,
+             AVLinearPCMIsFloatKey: false,
+-            AVLinearPCMIsBigEndianKey: false,
+-            AVLinearPCMIsNonInterleavedKey: false
++            AVLinearPCMIsBigEndianKey: false
+         ])
+         readerOutput.alwaysCopiesSampleData = false
+         guard reader.canAdd(readerOutput) else {
+@@ -587,7 +586,7 @@
+     private let completion: (URL?) -> Void
+     private var recorder: AVAudioRecorder?
+     private var player: AVAudioPlayer?
+-    private var timer: Timer?
++    private var timer: Foundation.Timer?
+     private var finished = false
+     private let titleLabel = UILabel()
+     private let statusLabel = UILabel()
+@@ -644,17 +643,23 @@
+     }
+ 
+     private func configure(_ button: UIButton, title: String, action: Selector) {
+-        button.setTitle(title, for: .normal)
++        var configuration = UIButton.Configuration.plain()
++        configuration.title = title
++        configuration.titleLineBreakMode = .byWordWrapping
++        configuration.contentInsets = NSDirectionalEdgeInsets(top: 14.0, leading: 16.0, bottom: 14.0, trailing: 16.0)
++        configuration.baseForegroundColor = StarkgramCreatorColors.cream
++        configuration.background.backgroundColor = StarkgramCreatorColors.red
++        configuration.background.cornerRadius = 14.0
++        configuration.background.strokeWidth = 1.5
++        configuration.background.strokeColor = StarkgramCreatorColors.gold
++        button.configuration = configuration
+         button.titleLabel?.numberOfLines = 0
+-        button.titleLabel?.lineBreakMode = .byWordWrapping
+         button.titleLabel?.textAlignment = .center
+-        button.setTitleColor(StarkgramCreatorColors.cream, for: .normal)
+-        button.setTitleColor(StarkgramCreatorColors.cream.withAlphaComponent(0.4), for: .disabled)
+-        button.backgroundColor = StarkgramCreatorColors.red
+-        button.layer.cornerRadius = 14.0
+-        button.layer.borderWidth = 1.5
+-        button.layer.borderColor = StarkgramCreatorColors.gold.cgColor
+-        button.contentEdgeInsets = UIEdgeInsets(top: 14.0, left: 16.0, bottom: 14.0, right: 16.0)
++        button.configurationUpdateHandler = { button in
++            var updated = button.configuration
++            updated?.baseForegroundColor = button.isEnabled ? StarkgramCreatorColors.cream : StarkgramCreatorColors.cream.withAlphaComponent(0.4)
++            button.configuration = updated
++        }
+         button.addTarget(self, action: action, for: .touchUpInside)
+     }
+ 
+@@ -663,7 +668,14 @@
+             self.stopRecording()
+             return
+         }
+-        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
++        let requestPermission: (@escaping (Bool) -> Void) -> Void = { completion in
++            if #available(iOS 17.0, *) {
++                AVAudioApplication.requestRecordPermission(completionHandler: completion)
++            } else {
++                AVAudioSession.sharedInstance().requestRecordPermission(completion)
++            }
++        }
++        requestPermission { [weak self] granted in
+             DispatchQueue.main.async {
+                 guard let self else {
+                     return
+@@ -703,7 +715,7 @@
+             self.useButton.isEnabled = false
+             self.statusLabel.text = String(format: self.strings.t("creator.recording"), 0.0)
+             self.timer?.invalidate()
+-            self.timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
++            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+                 guard let self, let recorder = self.recorder else {
+                     return
+                 }
+@@ -782,7 +794,7 @@
+     private let duration: Double
+     private let completion: (Double?) -> Void
+     private var player: AVAudioPlayer?
+-    private var stopTimer: Timer?
++    private var stopTimer: Foundation.Timer?
+     private var finished = false
+     private let titleLabel = UILabel()
+     private let statusLabel = UILabel()
+@@ -842,16 +854,18 @@
+     }
+ 
+     private func configure(_ button: UIButton, title: String, action: Selector) {
+-        button.setTitle(title, for: .normal)
++        var configuration = UIButton.Configuration.plain()
++        configuration.title = title
++        configuration.titleLineBreakMode = .byWordWrapping
++        configuration.contentInsets = NSDirectionalEdgeInsets(top: 14.0, leading: 16.0, bottom: 14.0, trailing: 16.0)
++        configuration.baseForegroundColor = StarkgramCreatorColors.cream
++        configuration.background.backgroundColor = StarkgramCreatorColors.red
++        configuration.background.cornerRadius = 14.0
++        configuration.background.strokeWidth = 1.5
++        configuration.background.strokeColor = StarkgramCreatorColors.gold
++        button.configuration = configuration
+         button.titleLabel?.numberOfLines = 0
+-        button.titleLabel?.lineBreakMode = .byWordWrapping
+         button.titleLabel?.textAlignment = .center
+-        button.setTitleColor(StarkgramCreatorColors.cream, for: .normal)
+-        button.backgroundColor = StarkgramCreatorColors.red
+-        button.layer.cornerRadius = 14.0
+-        button.layer.borderWidth = 1.5
+-        button.layer.borderColor = StarkgramCreatorColors.gold.cgColor
+-        button.contentEdgeInsets = UIEdgeInsets(top: 14.0, left: 16.0, bottom: 14.0, right: 16.0)
+         button.addTarget(self, action: action, for: .touchUpInside)
+     }
+ 
+@@ -878,7 +892,7 @@
+             self.player = player
+             player.play()
+             self.stopTimer?.invalidate()
+-            self.stopTimer = Timer.scheduledTimer(withTimeInterval: StarkgramAudioSticker.maxDuration, repeats: false) { [weak self] _ in
++            self.stopTimer = Foundation.Timer.scheduledTimer(withTimeInterval: StarkgramAudioSticker.maxDuration, repeats: false) { [weak self] _ in
+                 self?.player?.stop()
+             }
+         } catch {
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -601,7 +601,7 @@
+         switch item.page {
+         case .deleted:
+             self.incoming.text = strings.t("custom.previewIncoming")
+-            let mark = StarkgramSettings.deletedMarkText(accountPeerId: PeerId(0), languageCode: strings.languageCode)
++            let mark = StarkgramSettings.deletedMarkText(accountPeerId: EnginePeer.Id(0), languageCode: strings.languageCode)
+             let text = NSMutableAttributedString(string: strings.t("custom.previewDeleted"), attributes: [.strikethroughStyle: NSUnderlineStyle.single.rawValue])
+             text.append(NSAttributedString(string: "  \(mark) 19:20"))
+             self.outgoing.attributedText = text
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+--- a/submodules/TelegramUI/Sources/StarkgramManagers.swift
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -12,7 +12,7 @@
+ public final class StarkgramOnlineTracker {
+     public static let shared = StarkgramOnlineTracker()
+     private var disposables: [Int64: Disposable] = [:]
+-    private var accountPeerId: PeerId?
++    private var accountPeerId: EnginePeer.Id?
+ 
+     public func refresh(context: AccountContext) {
+         let accountPeerId = context.account.peerId
+@@ -23,7 +23,7 @@
+             self.disposables.removeValue(forKey: peerIdValue)
+         }
+         for peerIdValue in tracked where self.disposables[peerIdValue] == nil {
+-            let peerId = PeerId(peerIdValue)
++            let peerId = EnginePeer.Id(peerIdValue)
+             self.disposables[peerIdValue] = (context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Presence(id: peerId))
+             |> deliverOnMainQueue).start(next: { presence in
+                 guard let presence else { return }
+@@ -44,13 +44,13 @@
+ 
+ public final class StarkgramNotchBadgeManager {
+     public static let shared = StarkgramNotchBadgeManager()
+-    private var timer: Timer?
++    private var timer: Foundation.Timer?
+     private var badgeView: StarkgramNotchBadgeView?
+     private weak var installedWindow: UIWindow?
+ 
+     public func refresh() {
+         if self.timer == nil {
+-            self.timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
++            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+                 self?.update()
+             }
+         }
+@@ -214,7 +214,7 @@
+ 
+     /// Applies the selected local background (or the chat-list
+     /// background color) over the wallpaper node, under the messages.
+-    public static func apply(to backgroundView: UIView, accountPeerId: PeerId, chatListColor: UIColor) {
++    public static func apply(to backgroundView: UIView, accountPeerId: EnginePeer.Id, chatListColor: UIColor) {
+         let existing = backgroundView.viewWithTag(imageViewTag) as? UIImageView
+         let selected = StarkgramSettings.selectedBackground(accountId: accountPeerId.toInt64())
+         let useChatList = StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .chatListBackgroundInChats)
+@@ -250,13 +250,13 @@
+ 
+ public final class StarkgramSelfDestructManager {
+     public static let shared = StarkgramSelfDestructManager()
+-    private var timer: Timer?
++    private var timer: Foundation.Timer?
+     private weak var context: AccountContext?
+ 
+     public func refresh(context: AccountContext) {
+         self.context = context
+         if self.timer == nil {
+-            self.timer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
++            self.timer = Foundation.Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+                 self?.processDue()
+             }
+         }

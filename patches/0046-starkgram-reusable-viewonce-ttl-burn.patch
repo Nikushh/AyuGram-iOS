@@ -23,21 +23,7 @@ diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b
 @@ -411,1 +414,1 @@
 -        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled, .sendWithEnter, .showStarkMenuButton, .streakShowInChatList, .streakShowInChatHeader, .streakShowInProfile, .chatListBackgroundInChats, .notchBadgeEnabled, .deletedTintEnabled, .animatedAvatarsEnabled, .unlimitedChatFolders].contains(setting) {
 +        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled, .sendWithEnter, .showStarkMenuButton, .streakShowInChatList, .streakShowInChatHeader, .streakShowInProfile, .chatListBackgroundInChats, .notchBadgeEnabled, .deletedTintEnabled, .animatedAvatarsEnabled, .unlimitedChatFolders, .reusableViewOnceMedia].contains(setting) {
-@@ -583,6 +586,12 @@
-     public static func globalBool(setting: StarkgramSetting) -> Bool {
-         if setting == .localPremium || setting == .hideOthersPremium {
-             return false
-         }
--        return defaults.bool(forKey: "starkgram.global.\(setting.rawValue)")
-+        // Patch 0046: a never-mirrored global must still honour the
-+        // setting default (0042 default-ON toggles read as OFF here).
-+        let key = "starkgram.global.\(setting.rawValue)"
-+        if defaults.object(forKey: key) == nil {
-+            return setting.defaultValue
-+        }
-+        return defaults.bool(forKey: key)
-     }
-@@ -782,4 +791,41 @@
+@@ -783,4 +786,41 @@
      public static func clearHiddenMessages(accountPeerId: PeerId) {
          defaults.removeObject(forKey: "starkgram.\(accountPeerId.toInt64()).hiddenMessageIds")
          bumpUIVersion()
@@ -128,7 +114,7 @@ diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController
 diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift b/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
 --- a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
 +++ b/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
-@@ -223,5 +223,60 @@
+@@ -223,5 +223,59 @@
      var isSelfExpiring: Bool {
          return self.minAutoremoveOrClearTimeout != nil
      }
@@ -190,7 +176,6 @@ diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeout
 +        }
 +    }
 +}
-+
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
@@ -249,10 +234,7 @@ diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessage
          let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
          let countdownBeginTime = consumeDate ?? timestamp
          
-diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
---- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
-+++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
-@@ -268,3 +268,58 @@
+@@ -268,3 +268,57 @@
      }
  }
  
@@ -310,7 +292,6 @@ diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessage
 +        return true
 +    }
 +}
-+
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift

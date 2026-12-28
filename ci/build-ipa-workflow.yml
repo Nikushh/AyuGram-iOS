@@ -15,7 +15,7 @@ on:
           - check
           - build
       build_number:
-        description: "Build number (also used for the release tag starkgram-build-<build_number>-by-nikush)"
+        description: "Minimum build number; if that Release already exists the next free number is used automatically, so every build gets its own dedicated Release (tag starkgram-build-<n>-by-nikush)"
         required: false
         default: "1"
 
@@ -49,6 +49,42 @@ jobs:
         with:
           persist-credentials: false
 
+      # Every successful build must get its OWN dedicated Release so
+      # watchers/fans get a new-release notification: never reuse a
+      # build number whose Release already exists (that used to
+      # clobber/replace the old IPA in place, silently). Resolve the
+      # effective number BEFORE compiling so the app's internal build
+      # number, the IPA asset name and the Release tag all match.
+      # Build runs are serialized by the concurrency group above, so
+      # a queued run resolves after the previous one has published.
+      - name: Resolve unique build number
+        id: resolve-build-number
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          case "$REQUESTED_BUILD_NUMBER" in
+            ''|*[!0-9]*|0*)
+              echo "::error::build_number must be a positive integer without leading zeros, got: $REQUESTED_BUILD_NUMBER" >&2
+              exit 1
+              ;;
+          esac
+          MAX_EXISTING=0
+          while IFS= read -r TAG; do
+            if [[ "$TAG" =~ ^starkgram-build-([0-9]+)-by-nikush$ ]]; then
+              N="${BASH_REMATCH[1]}"
+              if [ "$N" -gt "$MAX_EXISTING" ]; then MAX_EXISTING="$N"; fi
+            fi
+          done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          EFFECTIVE_BUILD_NUMBER="$REQUESTED_BUILD_NUMBER"
+          if [ "$EFFECTIVE_BUILD_NUMBER" -le "$MAX_EXISTING" ]; then
+            EFFECTIVE_BUILD_NUMBER=$((MAX_EXISTING + 1))
+          fi
+          echo "Requested build_number=$REQUESTED_BUILD_NUMBER, highest existing Release build=$MAX_EXISTING, using EFFECTIVE_BUILD_NUMBER=$EFFECTIVE_BUILD_NUMBER"
+          echo "EFFECTIVE_BUILD_NUMBER=$EFFECTIVE_BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "effective_build_number=$EFFECTIVE_BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+
       - name: Fetch pinned upstream and apply Starkgram patches
         run: bash scripts/fetch-upstream.sh
 
@@ -75,7 +111,7 @@ jobs:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           APP_BUNDLE_ID: ${{ vars.APP_BUNDLE_ID }}
-          BUILD_NUMBER: ${{ inputs.build_number }}
+          BUILD_NUMBER: ${{ env.EFFECTIVE_BUILD_NUMBER }}
         run: bash ci/build-ipa.sh
 
       # Save even when the build failed: a failed run must not throw away
@@ -98,11 +134,11 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: Starkgram-unsigned-${{ inputs.build_number }}
+          name: Starkgram-unsigned-${{ env.EFFECTIVE_BUILD_NUMBER }}
           path: |
             build-output/Starkgram-unsigned.ipa
-            build-output/starkgram-build-${{ inputs.build_number }}-by-nikush.ipa
-            build-output/starkgram-build-${{ inputs.build_number }}-by-nikush.ipa.sha256
+            build-output/starkgram-build-${{ env.EFFECTIVE_BUILD_NUMBER }}-by-nikush.ipa
+            build-output/starkgram-build-${{ env.EFFECTIVE_BUILD_NUMBER }}-by-nikush.ipa.sha256
           retention-days: 3
           if-no-files-found: error
           overwrite: true
@@ -110,7 +146,7 @@ jobs:
       - name: Publish IPA to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_NUMBER: ${{ inputs.build_number }}
+          BUILD_NUMBER: ${{ env.EFFECTIVE_BUILD_NUMBER }}
         run: |
           set -euo pipefail
           IPA="build-output/Starkgram-unsigned.ipa"
@@ -119,6 +155,14 @@ jobs:
           # outputs are read-only: copying over an existing read-only asset
           # fails with Permission denied (run #18). Remove first, then copy
           # fresh and keep everything user-writable.
+          # Dedicated Release per build, always: if this tag was
+          # created after the resolve step, move to the next free
+          # build number instead of replacing an existing Release.
+          while gh release view "starkgram-build-${BUILD_NUMBER}-by-nikush" >/dev/null 2>&1; do
+            echo "Release starkgram-build-${BUILD_NUMBER}-by-nikush already exists; using next build number instead of replacing it."
+            BUILD_NUMBER=$((BUILD_NUMBER + 1))
+          done
+          ASSET="starkgram-build-${BUILD_NUMBER}-by-nikush.ipa"
           ls -l build-output || true
           chmod u+w build-output
           rm -f "build-output/$ASSET" "build-output/$ASSET.sha256"
@@ -138,12 +182,9 @@ jobs:
           The IPA is unsigned: re-sign it with your own certificate/bundle ID
           before installing.
           EOF
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" --clobber
-            gh release edit "$TAG" --title "starkgram-build-${BUILD_NUMBER}-by-nikush" --notes-file "$NOTES"
-          else
-            gh release create "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" \
-              --target "$GITHUB_SHA" \
-              --title "starkgram-build-${BUILD_NUMBER}-by-nikush" \
-              --notes-file "$NOTES"
-          fi
+          # Always create a new Release (never upload --clobber into
+          # an existing one): a new Release is what notifies watchers.
+          gh release create "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "starkgram-build-${BUILD_NUMBER}-by-nikush" \
+            --notes-file "$NOTES"

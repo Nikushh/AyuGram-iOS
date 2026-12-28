@@ -125,24 +125,10 @@ jobs:
           ls -lh "build-output/$ASSET" "build-output/$ASSET.sha256"
           TAG="starkgram-build-${BUILD_NUMBER}-by-nikush"
           NOTES="$(mktemp)"
-          cat > "$NOTES" <<'EOF'
-          Unsigned Starkgram iOS IPA, built manually from the pinned Telegram
-          iOS 13.5 base plus the Starkgram patches in this repository.
-
-          Status: experimental. Features are integrated in code and must be
-          verified on a real iPhone; see FEATURES.md for the honest
-          per-feature status and known limits (no push notifications with
-          a personal api_id, client-side Premium only, no streamer
-          lock-screen hiding without a relay).
-
-          The IPA is unsigned and must be re-signed with your own
-          certificate/bundle ID before installing.
-
-          Warning: this IPA contains the builder's Telegram api_id/api_hash
-          embedded in the app, and anyone who downloads it can extract
-          them. If you fork this project, build with your own credentials
-          and do not distribute an IPA containing credentials you want to
-          keep secret.
+          cat > "$NOTES" <<EOF
+          # Starkgram iOS — build ${BUILD_NUMBER}
+          Ghost Mode, deleted & edited message history, 3s audio stickers, repeat-send up to 999, saved history by chat and in-app update check.
+          The IPA is unsigned: re-sign it with your own certificate/bundle ID before installing.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" --clobber

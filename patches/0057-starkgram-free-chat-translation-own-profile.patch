@@ -1,0 +1,819 @@
+diff --git a/submodules/TranslateUI/Sources/Translate.swift b/submodules/TranslateUI/Sources/Translate.swift
+--- a/submodules/TranslateUI/Sources/Translate.swift
++++ b/submodules/TranslateUI/Sources/Translate.swift
+@@ -173,20 +173,12 @@
+ }
+ 
+ public func canTranslateChats(context: AccountContext) -> Bool {
+-    let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+-    var chatTranslationAvailable = true
+-    switch translationConfiguration.auto {
+-    case .system:
+-        if #available(iOS 18.0, macCatalyst 26.0, *) {   // TranslationSession's availability
+-        } else {
+-            chatTranslationAvailable = false
+-        }
+-    case .alternative, .disabled:
+-        chatTranslationAvailable = false
+-    default:
+-        break
+-    }
+-    return chatTranslationAvailable
++    // Starkgram (patch 0057): whole-chat translation is free for everyone.
++    // The server-side availability flag and the Premium gate no longer hide
++    // the feature locally; the actual translation still goes through
++    // Telegram's own API (or Apple's on-device service when chosen), and a
++    // server refusal is surfaced to the user instead of faked.
++    return true
+ }
+ 
+ public func canTranslateText(context: AccountContext, text: String, showTranslate: Bool, showTranslateIfTopical: Bool = false, ignoredLanguages: [String]?) -> (canTranslate: Bool, language: String?) {
+diff --git a/submodules/TranslateUI/Sources/ChatTranslation.swift b/submodules/TranslateUI/Sources/ChatTranslation.swift
+--- a/submodules/TranslateUI/Sources/ChatTranslation.swift
++++ b/submodules/TranslateUI/Sources/ChatTranslation.swift
+@@ -4,6 +4,13 @@
+ import TelegramCore
+ import AccountContext
+ import TelegramUIPreferences
++
++/// Starkgram (patch 0057): posted when Telegram's translation API refuses a
++/// whole-chat translation (for example without Premium on the server side),
++/// so the chat's translation bar can say so clearly instead of silently
++/// leaving the original text. userInfo: "peerId" (Int64), "namespace" (Int32).
++public let starkgramChatTranslationFailedNotification = Notification.Name("StarkgramChatTranslationFailed")
++private var starkgramLastTranslationFailureNotice: Date?
+ 
+ public struct ChatTranslationState: Codable, Equatable {
+     enum CodingKeys: String, CodingKey {
+@@ -227,7 +234,56 @@
+                 return updateChatTranslationState(engine: engine, peerId: peerId, threadId: threadId, state: updated)
+             }
+         } else {
+-            return .never()
++            // Starkgram (patch 0057): no detected state yet (few/short
++            // messages, recognition not run, global toggle off). Upstream
++            // silently did nothing here, which is why the translate button
++            // sometimes never appeared even with the feature on. Create a
++            // placeholder state and apply the caller's change to it; the
++            // language recognition below fills fromLang in later while
++            // preserving isEnabled/toLang.
++            let sharesPeerChoice = chatTranslationSharesPeerChoice(peer: peer)
++            let peerChoice = sharesPeerChoice ? peerChoiceEntry?.get(ChatTranslationPeerChoice.self) : nil
++            let placeholder = ChatTranslationState(
++                baseLang: "",
++                fromLang: "",
++                timestamp: nil,
++                toLang: peerChoice?.toLang,
++                isEnabled: peerChoice?.isEnabled ?? false
++            )
++            let updated = f(placeholder)
++            if sharesPeerChoice, let updated {
++                return updateChatTranslationPeerChoice(engine: engine, peerId: peerId, choice: ChatTranslationPeerChoice(updated))
++                |> then(updateChatTranslationState(engine: engine, peerId: peerId, threadId: threadId, state: updated))
++            } else {
++                return updateChatTranslationState(engine: engine, peerId: peerId, threadId: threadId, state: updated)
++            }
++        }
++    }
++}
++
++/// Starkgram (patch 0057): the per-chat toggle behind the chat menu's
++/// "Traduzione automatica" row. Deterministic: it works with no detected
++/// state, with the global toggle off and after the bar was hidden, because
++/// an explicit per-chat choice wins over all three. Returns the new state.
++public func starkgramToggleChatTranslation(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?) -> Signal<Bool, NoError> {
++    return chatTranslationState(context: context, peerId: peerId, threadId: threadId)
++    |> take(1)
++    |> mapToSignal { current -> Signal<Bool, NoError> in
++        let enabled = !(current?.isEnabled ?? false)
++        let starkTarget = StarkgramSettings.translationTargetLanguage(accountId: context.account.peerId.toInt64())
++        let update = updateChatTranslationStateInteractively(engine: context.engine, peerId: peerId, threadId: threadId, { state in
++            let base = state ?? ChatTranslationState(baseLang: "", fromLang: "", timestamp: nil, toLang: nil, isEnabled: false)
++            return base.withToLang(starkTarget.isEmpty ? base.toLang : starkTarget).withIsEnabled(enabled)
++        })
++        if enabled {
++            // Unhide the bar too: hiding it once must not make the feature
++            // look broken forever.
++            return update
++            |> then(context.engine.messages.togglePeerMessagesTranslationHidden(peerId: peerId, hidden: false))
++            |> then(Signal<Bool, NoError>.single(enabled))
++        } else {
++            return update
++            |> then(Signal<Bool, NoError>.single(enabled))
+         }
+     }
+ }
+@@ -308,8 +364,28 @@
+                 break
+             }
+         }
+-        return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
++        // Starkgram (patch 0057): an unknown source language is nil, not
++        // "": the server detects it, and the on-device service is only
++        // used with a real source language.
++        let effectiveFromLang = (fromLang?.isEmpty == true) ? nil : fromLang
++        return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: effectiveFromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
+         |> `catch` { _ -> Signal<Never, NoError> in
++            // Starkgram (patch 0057): never fake a translation. If the
++            // server refuses (Premium/limits), tell the bar once in a
++            // while instead of swallowing the error like upstream.
++            if !messageIdsToTranslate.isEmpty {
++                let now = Date()
++                if starkgramLastTranslationFailureNotice == nil || now.timeIntervalSince(starkgramLastTranslationFailureNotice!) > 30.0 {
++                    starkgramLastTranslationFailureNotice = now
++                    let failedPeerId = messageIdsToTranslate[0].peerId
++                    DispatchQueue.main.async {
++                        NotificationCenter.default.post(name: starkgramChatTranslationFailedNotification, object: nil, userInfo: [
++                            "peerId": NSNumber(value: failedPeerId.id._internalGetInt64Value()),
++                            "namespace": NSNumber(value: failedPeerId.namespace._internalGetInt32Value())
++                        ])
++                    }
++                }
++            }
+             return .complete()
+         }
+     } |> switchToLatest
+@@ -322,12 +398,20 @@
+     }
+     
+     return chatTranslationLocationState(context: context, peerId: peerId, threadId: threadId)
+-    |> mapToSignal { state -> Signal<ChatTranslationState?, NoError> in
+-        guard let state else {
+-            return .single(nil)
+-        }
++    |> mapToSignal { locationState -> Signal<ChatTranslationState?, NoError> in
+         return combineLatest(sharesPeerChoice, cachedChatTranslationPeerChoice(engine: context.engine, peerId: peerId))
+         |> map { sharesPeerChoice, peerChoice -> ChatTranslationState? in
++            // Starkgram (patch 0057): an explicit per-chat choice shows the
++            // bar even when the location has no detected state yet (global
++            // toggle off, ignored language, recognition pending).
++            let state: ChatTranslationState
++            if let locationState {
++                state = locationState
++            } else if sharesPeerChoice, let peerChoice, peerChoice.isEnabled {
++                state = ChatTranslationState(baseLang: "", fromLang: "", timestamp: nil, toLang: peerChoice.toLang, isEnabled: true)
++            } else {
++                return nil
++            }
+             // Starkgram (patch 0041): chosen target wins over cached toLang.
+             let starkTarget = StarkgramSettings.translationTargetLanguage(accountId: context.account.peerId.toInt64())
+             if !starkTarget.isEmpty {
+@@ -388,9 +472,10 @@
+             context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.AutoTranslateEnabled(id: peerId))
+         )
+         |> mapToSignal { settings, autoTranslateEnabled in
+-            if !settings.translateChats && !autoTranslateEnabled {
+-                return .single(nil)
+-            }
++            // Starkgram (patch 0057): the global toggle only controls the
++            // automatic bar. An explicit per-chat enable (cached state)
++            // still shows and translates with the global toggle off.
++            let globalEnabled = settings.translateChats || autoTranslateEnabled
+             
+             var dontTranslateLanguages = Set<String>()
+             if let ignoredLanguages = settings.ignoredLanguages {
+@@ -404,19 +489,35 @@
+             
+             return cachedChatTranslationState(engine: context.engine, peerId: peerId, threadId: threadId)
+             |> mapToSignal { cached in
++                if !globalEnabled {
++                    return .single(cached?.isEnabled == true ? cached : nil)
++                }
+                 let currentTime = Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)
+                 if let cached, let timestamp = cached.timestamp, cached.baseLang == baseLang && currentTime - timestamp < 60 * 60 {
+-                    if !dontTranslateLanguages.contains(cached.fromLang) {
++                    // An explicit enable wins over "do not translate".
++                    if cached.isEnabled || !dontTranslateLanguages.contains(cached.fromLang) {
+                         return .single(cached)
+                     } else {
+                         return .single(nil)
+                     }
+                 } else {
+-                    return .single(nil)
++                    // Keep showing the previous state while re-recognizing:
++                    // emitting nil first made the bar vanish and sometimes
++                    // never come back.
++                    let previous: ChatTranslationState?
++                    if let cached, cached.isEnabled || !dontTranslateLanguages.contains(cached.fromLang) {
++                        previous = cached
++                    } else {
++                        previous = nil
++                    }
++                    return .single(previous)
+                     |> then(
+                         context.account.viewTracker.aroundMessageHistoryViewForLocation(.peer(peerId: peerId, threadId: threadId), index: .upperBound, anchorIndex: .upperBound, count: 32, fixedCombinedReadStates: nil)
+                         |> filter { messageHistoryView -> Bool in
+-                            return messageHistoryView.0.entries.count > 1
++                            // Starkgram (patch 0057): one message is enough
++                            // to offer translation; upstream required more
++                            // than one, so short chats never got the bar.
++                            return messageHistoryView.0.entries.count >= 1
+                         }
+                         |> take(1)
+                         |> map { messageHistoryView, _, _ -> ChatTranslationState? in
+@@ -428,7 +529,7 @@
+                             var fromLangs: [String: Int] = [:]
+                             var count = 0
+                             for message in messages {
+-                                if message.effectivelyIncoming(context.account.peerId), message.text.count >= 10 {
++                                if message.effectivelyIncoming(context.account.peerId), message.text.count >= 3 {
+                                     if let summaryAttribute = message.attributes.first(where: { $0 is SummarizationMessageAttribute }) as? SummarizationMessageAttribute, !summaryAttribute.fromLang.isEmpty {
+                                         let fromLang = normalizeTranslationLanguage(summaryAttribute.fromLang)
+                                         if supportedTranslationLanguages.contains(fromLang) {
+@@ -460,7 +561,7 @@
+                                             }
+                                         }
+                                         
+-                                        if message.text.count < 10 {
++                                        if message.text.count < 3 {
+                                             continue
+                                         }
+                                         
+@@ -517,7 +618,9 @@
+                                 isEnabled: isEnabled
+                             )
+                             let _ = updateChatTranslationState(engine: context.engine, peerId: peerId, threadId: threadId, state: state).start()
+-                            if !dontTranslateLanguages.contains(fromLang) {
++                            // An explicit enable wins over "do not
++                            // translate" and over an undetected language.
++                            if state.isEnabled || !dontTranslateLanguages.contains(fromLang) {
+                                 return state
+                             } else {
+                                 return nil
+diff --git a/submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift b/submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift
+--- a/submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift
++++ b/submodules/SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift
+@@ -489,6 +489,9 @@
+         default:
+             break
+         }
++        // Starkgram (patch 0057): whole-chat translation is free; the
++        // toggle is always shown and never locked behind Premium.
++        chatTranslationAvailable = true
+         
+         let previousState = Atomic<LocalizationListState?>(value: nil)
+         let previousEntriesHolder = Atomic<([LanguageListEntry], PresentationTheme, PresentationStrings)?>(value: nil)
+@@ -506,7 +509,7 @@
+                 return
+             }
+             
+-            let isPremium = peer?.isPremium ?? false
++            let _ = peer?.isPremium ?? false // Starkgram (patch 0057): Premium no longer gates translation
+                         
+             var entries: [LanguageListEntry] = []
+             var activeLanguageCode: String?
+@@ -520,7 +523,7 @@
+             var ignoredLanguages: [String] = []
+             if let translationSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.translationSettings]?.get(TranslationSettings.self) {
+                 showTranslate = translationSettings.showTranslate
+-                translateChats = isPremium ? translationSettings.translateChats : false
++                translateChats = translationSettings.translateChats
+                 if let languages = translationSettings.ignoredLanguages {
+                     ignoredLanguages = languages
+                 } else {
+@@ -541,7 +544,7 @@
+                     }
+                 }
+             } else {
+-                translateChats = isPremium
++                translateChats = true
+                 if let activeLanguage = activeLanguageCode, supportedTranslationLanguages.contains(activeLanguage) {
+                     ignoredLanguages = [activeLanguage]
+                 }
+@@ -562,7 +565,7 @@
+                         entries.append(.translate(text: presentationData.strings.Localization_ShowTranslate, value: showTranslate))
+                     }
+                     if chatTranslationAvailable {
+-                        entries.append(.translateEntire(text: presentationData.strings.Localization_TranslateEntireChat, value: translateChats, locked: !isPremium))
++                        entries.append(.translateEntire(text: presentationData.strings.Localization_TranslateEntireChat, value: translateChats, locked: false))
+                     }
+                     
+                     var value = ""
+diff --git a/submodules/TelegramUI/Sources/ChatControllerContentData.swift b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+--- a/submodules/TelegramUI/Sources/ChatControllerContentData.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+@@ -2231,23 +2231,28 @@
+                         hasAutoTranslate,
+                         ApplicationSpecificNotice.translationSuggestion(accountManager: context.sharedContext.accountManager)
+                     ) |> mapToSignal { isPremium, isHidden, hasAutoTranslate, counterAndTimestamp -> Signal<ChatPresentationTranslationState?, NoError> in
+-                        var maybeSuggestPremium = false
+-                        if counterAndTimestamp.0 >= 3 {
+-                            maybeSuggestPremium = true
+-                        }
+-                        if (isPremium || maybeSuggestPremium || hasAutoTranslate) && !isHidden {
+-                            return chatTranslationState(context: context, peerId: peerId, threadId: chatLocation.threadId)
+-                            |> map { translationState -> ChatPresentationTranslationState? in
+-                                if let translationState, !translationState.fromLang.isEmpty && (translationState.fromLang != baseLanguageCode || translationState.isEnabled) {
+-                                    return ChatPresentationTranslationState(isEnabled: translationState.isEnabled, fromLang: translationState.fromLang, toLang: translationState.toLang ?? baseLanguageCode)
+-                                } else {
+-                                    return nil
+-                                }
+-                            }
+-                            |> distinctUntilChanged
+-                        } else {
+-                            return .single(nil)
+-                        }
++                        // Starkgram (patch 0057): free for everyone. The
++                        // bar no longer depends on Premium, on a suggestion
++                        // counter or on channel auto-translate; those gates
++                        // are why the button sometimes never appeared. A
++                        // hidden bar stays hidden only while translation is
++                        // off: explicitly enabling it brings the bar back.
++                        _ = (isPremium, hasAutoTranslate, counterAndTimestamp)
++                        return chatTranslationState(context: context, peerId: peerId, threadId: chatLocation.threadId)
++                        |> map { translationState -> ChatPresentationTranslationState? in
++                            guard let translationState else {
++                                return nil
++                            }
++                            if isHidden && !translationState.isEnabled {
++                                return nil
++                            }
++                            if translationState.isEnabled || (!translationState.fromLang.isEmpty && translationState.fromLang != baseLanguageCode) {
++                                return ChatPresentationTranslationState(isEnabled: translationState.isEnabled, fromLang: translationState.fromLang, toLang: translationState.toLang ?? baseLanguageCode)
++                            } else {
++                                return nil
++                            }
++                        }
++                        |> distinctUntilChanged
+                     }
+                     |> deliverOnMainQueue).startStrict(next: { [weak self] chatTranslationState in
+                         guard let strongSelf = self else {
+diff --git a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+--- a/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
++++ b/submodules/TelegramUI/Sources/ChatHistoryListNode.swift
+@@ -2453,7 +2453,6 @@
+                 }
+                 
+                 var audioTranscriptionProvidedByBoost = false
+-                var autoTranslate = false
+                 var isCopyProtectionEnabled: Bool = data.initialData?.peer?.isCopyProtectionEnabled ?? false
+                 for entry in view.additionalData {
+                     if case let .peer(_, maybePeer) = entry, let peer = maybePeer {
+@@ -2461,7 +2460,6 @@
+                             isCopyProtectionEnabled = peer.isCopyProtectionEnabled
+                         }
+                         if let channel = peer as? TelegramChannel {
+-                            autoTranslate = channel.flags.contains(.autoTranslateEnabled)
+                             if let boostLevel = channel.approximateBoostLevel, boostLevel >= premiumConfiguration.minGroupAudioTranscriptionLevel {
+                                 audioTranscriptionProvidedByBoost = true
+                             }
+@@ -2480,7 +2478,7 @@
+                 )
+                 
+                 var translateToLanguage: (fromLang: String, toLang: String)?
+-                if let translationState, (isPremium || autoTranslate)  && translationState.isEnabled {
++                if let translationState, translationState.isEnabled { // Starkgram (patch 0057): free, no Premium/auto-translate gate
+                     var languageCode = translationState.toLang ?? chatPresentationData.strings.baseLanguageCode
+                     let rawSuffix = "-raw"
+                     if languageCode.hasSuffix(rawSuffix) {
+diff --git a/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift b/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
+--- a/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
++++ b/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
+@@ -37,6 +37,7 @@
+     private let closeButton: HighlightableButtonNode
+     
+     private var theme: PresentationTheme?
++    private var translationFailureObserver: NSObjectProtocol?
+     
+     private var currentInfo: TranslateHeaderPanelComponent.Info?
+     
+@@ -84,6 +85,34 @@
+         
+         self.closeButton.addTarget(self, action: #selector(self.closePressed), forControlEvents: [.touchUpInside])
+         self.addSubnode(self.closeButton)
++
++        // Starkgram (patch 0057): if Telegram's server refuses the
++        // translation, say so clearly instead of silently keeping the
++        // original text behind a "Show original" bar.
++        self.translationFailureObserver = NotificationCenter.default.addObserver(forName: starkgramChatTranslationFailedNotification, object: nil, queue: .main) { [weak self] notification in
++            guard let self, let info = self.currentInfo, info.isActive, let peer = info.peer else {
++                return
++            }
++            let failedPeerId = (notification.userInfo?["peerId"] as? NSNumber)?.int64Value
++            let failedNamespace = (notification.userInfo?["namespace"] as? NSNumber)?.int32Value
++            guard failedPeerId == peer.id.id._internalGetInt64Value(), failedNamespace == peer.id.namespace._internalGetInt32Value() else {
++                return
++            }
++            guard let controller = self.controller(), controller.presentedViewController == nil else {
++                return
++            }
++            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
++            let strings = StarkgramStrings(languageCode: presentationData.strings.baseLanguageCode)
++            let alert = UIAlertController(title: "Starkgram", message: strings.t("chatmenu.translateFailed"), preferredStyle: .alert)
++            alert.addAction(UIAlertAction(title: presentationData.strings.Common_OK, style: .default, handler: nil))
++            controller.present(alert, animated: true, completion: nil)
++        }
++    }
++
++    deinit {
++        if let translationFailureObserver = self.translationFailureObserver {
++            NotificationCenter.default.removeObserver(translationFailureObserver)
++        }
+     }
+     
+     func animateOut() {
+@@ -179,13 +208,10 @@
+         let closeButtonSize = self.closeButton.measure(CGSize(width: 100.0, height: 100.0))
+         self.closeButton.frame = CGRect(origin: CGPoint(x: width - contentRightInset - closeButtonSize.width, y: floorToScreenPixels((panelHeight - closeButtonSize.height) / 2.0)), size: closeButtonSize)
+         
+-        if info.isPremium {
+-            self.moreButton.isHidden = false
+-            self.closeButton.isHidden = true
+-        } else {
+-            self.moreButton.isHidden = true
+-            self.closeButton.isHidden = false
+-        }
++        // Starkgram (patch 0057): free for everyone, so the full bar
++        // (language choice, do-not-translate, hide) is always shown.
++        self.moreButton.isHidden = false
++        self.closeButton.isHidden = true
+         
+         let buttonPadding: CGFloat = 10.0
+         let buttonSpacing: CGFloat = 10.0
+@@ -208,51 +234,14 @@
+     }
+     
+     @objc private func closePressed() {
+-        guard let info = self.currentInfo else {
+-            return
+-        }
+-        let isPremium = info.isPremium
+-        
+-        var translationAvailable = isPremium
+-        if case let .channel(channel) = info.peer, channel.flags.contains(.autoTranslateEnabled) {
+-            translationAvailable = true
+-        }
+-        
+-        if translationAvailable {
+-            self.close()
+-        } else if !isPremium {
+-            let _ = ApplicationSpecificNotice.incrementTranslationSuggestion(accountManager: self.context.sharedContext.accountManager, count: -100, timestamp: Int32(Date().timeIntervalSince1970) + 60 * 60 * 24 * 7).startStandalone()
+-        }
+-    }
+-    
++        // Starkgram (patch 0057): free for everyone, no Premium upsell.
++        self.close()
++    }
++
+     @objc private func buttonPressed() {
+-        guard let info = self.currentInfo else {
+-            return
+-        }
+-        
+-        let isPremium = info.isPremium
+-        
+-        var translationAvailable = isPremium
+-        if case let .channel(channel) = info.peer, channel.flags.contains(.autoTranslateEnabled) {
+-            translationAvailable = true
+-        }
+-        
+-        if translationAvailable {
+-            self.toggle()
+-        } else if !info.isActive {
+-            if !isPremium {
+-                let context = self.context
+-                var replaceImpl: ((ViewController) -> Void)?
+-                let controller = PremiumDemoScreen(context: context, subject: .translation, action: {
+-                    let controller = PremiumIntroScreen(context: context, source: .translation)
+-                    replaceImpl?(controller)
+-                })
+-                replaceImpl = { [weak controller] c in
+-                    controller?.replace(with: c)
+-                }
+-                self.controller()?.push(controller)
+-            }
+-        }
++        // Starkgram (patch 0057): free for everyone, no Premium upsell.
++        // Original/translated toggling is the upstream state flip.
++        self.toggle()
+     }
+     
+     @objc private func morePressed(node: ContextReferenceContentNode, gesture: ContextGesture?) {
+diff --git a/submodules/TelegramUI/Sources/SharedAccountContext.swift b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+--- a/submodules/TelegramUI/Sources/SharedAccountContext.swift
++++ b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+@@ -5616,6 +5616,14 @@
+     let appConfigurationValue: (String) -> Any? = { key in
+         return context.getAppConfigValue(key)
+     }
++    // Starkgram (patch 0057): the account's own profile always opens on
++    // Profile v2 (expandable cover photo collapsing to the round avatar,
++    // back / post-story / Edit bar, info card, Posts and story albums),
++    // without needing the debug flag. Other profiles keep the upstream
++    // routing. The server killswitch still applies.
++    if peer.id == context.account.peerId, !ProfileV2Killswitch.isActive(appConfigurationValue: appConfigurationValue) {
++        return .v2
++    }
+     if ProfileV2Killswitch.opensProfileV2(debugFlag: context.sharedContext.immediateExperimentalUISettings.profileV2, botHasProfileWidget: false, appConfigurationValue: appConfigurationValue) {
+         return .v2
+     }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileHeaderLayout.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileHeaderLayout.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileHeaderLayout.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileModel/Sources/ProfileHeaderLayout.swift
+@@ -22,6 +22,9 @@
+     public var statusBadgeSize: CGSize = .zero
+     /// The Balance pill under the status; zero for none.
+     public var balancePillSize: CGSize = .zero
++    /// Starkgram (patch 0057): the own-profile ID pill under the status, in
++    /// the same row as the music island and the Balance pill; zero for none.
++    public var starkgramIdPillSize: CGSize = .zero
+     /// The buttons' band under the status, buttons or not (today's `+79` for every page but Settings and My Profile).
+     public var reservesButtonsBand: Bool = true
+     /// The music island's measured width (slice 8b, F §2.7); 0 for none.
+@@ -60,6 +63,8 @@
+     public let statusBadgeFrame: CGRect?
+     /// The Balance pill, centred under the status; nil without it.
+     public let balancePillFrame: CGRect?
++    /// Starkgram (patch 0057): the own-profile ID pill; nil without it.
++    public let starkgramIdPillFrame: CGRect?
+     /// The music island, centred under the status; nil without it.
+     public let musicIslandFrame: CGRect?
+     /// The leading cards' frames, in `leadingCardHeights`' order.
+@@ -166,20 +171,29 @@
+     // a pair; the island gives way to the pill on a narrow band. The row pushes everything below it down 40 (F §2.7).
+     var musicIslandFrame: CGRect?
+     var balancePillFrame: CGRect?
++    var starkgramIdPillFrame: CGRect?
+     var rowInset: CGFloat = 0.0
+     let hasIsland = input.musicIslandWidth > 0.0
+     let hasBalance = input.balancePillSize.width > 0.0
+-    if hasIsland || hasBalance {
++    let hasStarkgramId = input.starkgramIdPillSize.width > 0.0
++    if hasIsland || hasBalance || hasStarkgramId {
+         let available = max(0.0, bandWidth - 2.0 * M.cardHorizontalInset)
+         let rowY = statusCenterY + ProfileMusicIslandMetrics.belowStatus
+         let rowHeight = ProfileMusicIslandMetrics.height
+-        let balanceWidth = hasBalance ? min(input.balancePillSize.width, available) : 0.0
+-        let gap = hasIsland && hasBalance ? M.musicRowGap : 0.0
+-        let islandWidth = hasIsland ? min(input.musicIslandWidth, max(0.0, available - balanceWidth - gap)) : 0.0
+-        var x = cx - (islandWidth + gap + balanceWidth) / 2.0
++        // The ID pill keeps its size, then Balance; the island gives way.
++        let starkgramIdWidth = hasStarkgramId ? min(input.starkgramIdPillSize.width, available) : 0.0
++        let balanceWidth = hasBalance ? min(input.balancePillSize.width, max(0.0, available - starkgramIdWidth)) : 0.0
++        let itemCount = (hasIsland ? 1 : 0) + (hasBalance ? 1 : 0) + (hasStarkgramId ? 1 : 0)
++        let gaps = CGFloat(max(0, itemCount - 1)) * M.musicRowGap
++        let islandWidth = hasIsland ? min(input.musicIslandWidth, max(0.0, available - starkgramIdWidth - balanceWidth - gaps)) : 0.0
++        var x = cx - (islandWidth + balanceWidth + starkgramIdWidth + gaps) / 2.0
+         if hasIsland {
+             musicIslandFrame = CGRect(x: x, y: rowY, width: islandWidth, height: rowHeight)
+-            x += islandWidth + gap
++            x += islandWidth + M.musicRowGap
++        }
++        if hasStarkgramId {
++            starkgramIdPillFrame = CGRect(x: x, y: rowY, width: starkgramIdWidth, height: rowHeight)
++            x += starkgramIdWidth + M.musicRowGap
+         }
+         if hasBalance {
+             balancePillFrame = CGRect(x: x, y: rowY, width: balanceWidth, height: rowHeight)
+@@ -249,6 +263,7 @@
+         buttonColumnWidth: buttonColumnWidth,
+         statusBadgeFrame: statusBadgeFrame,
+         balancePillFrame: balancePillFrame,
++        starkgramIdPillFrame: starkgramIdFrame,
+         musicIslandFrame: musicIslandFrame,
+         leadingCardFrames: leadingCardFrames,
+         cardFrame: cardFrame,
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
+@@ -1297,6 +1297,19 @@
+ 
+     /// Balance, as today's `HStack` (`PeerInfoHeaderNode.swift:2645-2672`): "Balance:", the wallet icon (14 pt), the
+     /// amount (12 pt, its fraction at 9) and an arrow, each centred on the row, 4 pt apart.
++    /// Starkgram (patch 0057): the own-profile ID pill: the Starkgram
++    /// paper-plane in gold, a divider and "#<id>", like the reference
++    /// profile but with Starkgram branding and colours.
++    static func starkgramIdContent(id: Int64, color: UIColor) -> ProfileHeaderPillView.Content {
++        var items: [ProfileHeaderPillView.Content.Item] = []
++        if let icon = UIImage(systemName: "paperplane.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold)) {
++            items.append(.tintedImage(icon, color: UIColor(red: 0.96, green: 0.74, blue: 0.25, alpha: 1.0), overlay: nil))
++        }
++        items.append(.text(NSAttributedString(string: "|", attributes: [.font: Font.regular(12.0), .foregroundColor: color.withAlphaComponent(0.45)])))
++        items.append(.text(NSAttributedString(string: "#\(id)", attributes: [.font: Font.semibold(13.0), .foregroundColor: color])))
++        return ProfileHeaderPillView.Content(items: items, spacing: 7.0)
++    }
++
+     static func balanceContent(title: String, amount: String, decimalSeparator: String, color: UIColor, iconColor: UIColor) -> ProfileHeaderPillView.Content {
+         var items: [ProfileHeaderPillView.Content.Item] = [.text(NSAttributedString(string: title, attributes: [.font: Font.regular(12.0), .foregroundColor: color]))]
+         if let icon = profileWalletBalanceIconImages {
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore.swift
+@@ -178,6 +178,8 @@
+     var musicIslandView: ProfileMusicIslandView?
+     /// The wallet's balance in the music island's row, the page's (`updateBalancePill`).
+     var balancePillView: ProfileHeaderPillView?
++    /// Starkgram (patch 0057): the own-profile ID pill (`updateStarkgramIdPill`).
++    var starkgramIdPillView: ProfileHeaderPillView?
+     /// The island fading out after its music left (0.2 s), until it is removed or comes back.
+     var departingMusicIslandView: ProfileMusicIslandView?
+     var musicIslandFadeGeneration = 0
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
+@@ -105,6 +105,14 @@
+             statusBadgeTitle = title
+             input.statusBadgeSize = ProfileHeaderPillView.measure(ProfileHeaderView.statusBadgeText(title, color: .white), style: ProfileHeaderPillView.statusBadgeStyle)
+         }
++        // Starkgram (patch 0057): My Profile shows the ID pill under the
++        // status (tap copies the ID). Other profiles are unchanged.
++        var starkgramId: Int64?
++        if snapshot.isMyProfile {
++            let id = StarkgramSettings.botApiId(peerId: self.peerId ?? context.account.peerId)
++            starkgramId = id
++            input.starkgramIdPillSize = ProfileHeaderPillView.measure(ProfileHeaderView.starkgramIdContent(id: id, color: .white), style: ProfileHeaderPillView.balanceStyle)
++        }
+         var balanceAmount: String?
+         let balanceTitle = strings.Wallet_Send_Balance("").string.trimmingCharacters(in: .whitespacesAndNewlines)
+         if profileShowsWalletBalance(balanceNano: snapshot.walletBalanceNano), let balance = snapshot.walletBalanceNano {
+@@ -155,6 +163,9 @@
+         var pills = ProfileHeaderView.Pills()
+         if let statusBadgeTitle {
+             pills.statusBadge = (ProfileHeaderView.statusBadgeText(statusBadgeTitle, color: colors.pillText), statusBadgeTitle)
++        }
++        let starkgramIdPill = starkgramId.map { id in
++            (id: id, content: ProfileHeaderView.starkgramIdContent(id: id, color: colors.pillText), accessibilityLabel: StarkgramStrings(languageCode: strings.baseLanguageCode).t("profile.copyId"))
+         }
+         // The balance pill is the page's, in the music island's row (`updateBalancePill`).
+         let balance = balanceAmount.map { amount in
+@@ -218,6 +229,7 @@
+ 
+         self.updateMusicIsland(frame: layout.musicIslandFrame, content: musicContent, gradient: gradient, ink: ink, theme: theme, strings: strings, transition: transition)
+         self.updateBalancePill(frame: layout.balancePillFrame, balance: balance, gradient: gradient, isDark: theme.overallDarkAppearance, transition: transition)
++        self.updateStarkgramIdPill(frame: layout.starkgramIdPillFrame, pill: starkgramIdPill, isDark: theme.overallDarkAppearance, transition: transition)
+         return ProfilePageHeaderResult(layout: layout, colors: colors, ink: ink, restGeometry: restGeometry, collapsedScroll: collapsedScroll, hiddenScroll: hiddenScroll)
+     }
+ 
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Music.swift
+@@ -249,6 +249,40 @@
+         }
+         let tint = gradient.map { UIColor($0.color(atY: frame.midY)).withAlphaComponent(0.55) }
+         view.update(content: balance.content, style: ProfileHeaderPillView.balanceStyle, background: .glass(tint: tint, isDark: isDark), accessibilityLabel: balance.accessibilityLabel, transition: pillTransition)
++        pillTransition.setFrame(view: view, frame: frame)
++    }
++
++    /// Starkgram (patch 0057): the own-profile ID pill, on red-tinted glass
++    /// with the gold paper-plane; tapping copies the ID.
++    func updateStarkgramIdPill(frame: CGRect?, pill: (id: Int64, content: ProfileHeaderPillView.Content, accessibilityLabel: String)?, isDark: Bool, transition: ComponentTransition) {
++        guard let frame, let pill else {
++            if let view = self.starkgramIdPillView {
++                self.starkgramIdPillView = nil
++                view.removeFromSuperview()
++            }
++            return
++        }
++        let view: ProfileHeaderPillView
++        var pillTransition = transition
++        if let current = self.starkgramIdPillView {
++            view = current
++        } else {
++            view = ProfileHeaderPillView(frame: frame)
++            if let island = self.musicIslandView, island.superview === self.pageContentView {
++                self.pageContentView.insertSubview(view, aboveSubview: island)
++            } else {
++                self.insertIntoPageContent(view)
++            }
++            self.starkgramIdPillView = view
++            pillTransition = .immediate
++        }
++        let id = pill.id
++        view.action = {
++            UIPasteboard.general.string = "\(id)"
++            let generator = UIImpactFeedbackGenerator(style: .light)
++            generator.impactOccurred()
++        }
++        view.update(content: pill.content, style: ProfileHeaderPillView.balanceStyle, background: .glass(tint: UIColor(red: 0.72, green: 0.10, blue: 0.12, alpha: 0.38), isDark: isDark), accessibilityLabel: pill.accessibilityLabel, transition: pillTransition)
+         pillTransition.setFrame(view: view, frame: frame)
+     }
+ 
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+@@ -1898,6 +1898,14 @@
+             }
+             set {
+                 self.core.balancePillView = newValue
++            }
++        }
++        private var starkgramIdPillView: ProfileHeaderPillView? {
++            get {
++                return self.core.starkgramIdPillView
++            }
++            set {
++                self.core.starkgramIdPillView = newValue
+             }
+         }
+         private var departingMusicIslandView: ProfileMusicIslandView? {
+@@ -3214,6 +3222,11 @@
+             } else {
+                 self.balancePillView?.isHidden = false
+             }
++            if isEditing, let starkgramIdPill = self.starkgramIdPillView {
++                starkgramIdPill.isHidden = !self.isFadingOut(starkgramIdPill)
++            } else {
++                self.starkgramIdPillView?.isHidden = false
++            }
+             self.personalChannelCardView?.isHidden = isEditing
+         }
+ 
+@@ -3684,6 +3697,9 @@
+             if let balancePill = self.balancePillView {
+                 views.append(balancePill)
+             }
++            if let starkgramIdPill = self.starkgramIdPillView {
++                views.append(starkgramIdPill)
++            }
+             if let paneContainer = self.paneContainer {
+                 views.append(paneContainer.view)
+                 views.append(paneContainer.headerContainer)
+@@ -4915,6 +4931,9 @@
+             }
+             if let balancePill = self.balancePillView, !balancePill.isHidden {
+                 pageViews.append(balancePill)
++            }
++            if let starkgramIdPill = self.starkgramIdPillView, !starkgramIdPill.isHidden {
++                pageViews.append(starkgramIdPill)
+             }
+             var listViews: [UIView] = []
+             var ridingViews: [UIView] = Array(self.leadingCardViews.values)
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+@@ -917,15 +917,19 @@
+         }
+         // Fetch the real mute state first so the row reads Silenzia or
+         // Riattiva correctly, like Leadgram, instead of a combined label.
+-        let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: peerId))
+-        |> deliverOnMainQueue).startStandalone(next: { [weak self] notificationSettings in
++        // Starkgram (patch 0057): also fetch the real translation state so
++        // the row shows whether whole-chat translation is on.
++        let _ = (combineLatest(
++            context.engine.data.get(TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: peerId)),
++            chatTranslationState(context: context, peerId: peerId, threadId: self.chatLocation.threadId) |> take(1)
++        ) |> deliverOnMainQueue).startStandalone(next: { [weak self] notificationSettings, translationState in
+             guard let self else { return }
+             var isMuted = false
+             if case let .muted(until) = notificationSettings.muteState, until >= Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970) {
+                 isMuted = true
+             }
+-            self.presentStarkgramMenuDropdown(peerId: peerId, isMuted: isMuted, strings: strings, visible: visible)
++            self.presentStarkgramMenuDropdown(peerId: peerId, isMuted: isMuted, isTranslationOn: translationState?.isEnabled ?? false, strings: strings, visible: visible)
+         })
+     }
+ 
+-    private func presentStarkgramMenuDropdown(peerId: PeerId, isMuted: Bool, strings: StarkgramStrings, visible: (String) -> Bool) {
++    private func presentStarkgramMenuDropdown(peerId: PeerId, isMuted: Bool, isTranslationOn: Bool, strings: StarkgramStrings, visible: (String) -> Bool) {
+@@ -965,11 +970,15 @@
+         add("profile.gift", icon: "gift") { [weak self] in
+             self?.interfaceInteraction?.sendGift(peerId)
+         }
+-        add("stark.autoTranslate", icon: "globe") { [weak self] in
++        // Starkgram (patch 0057): free whole-chat translation, always
++        // visible here with its real on/off state. The toggle creates the
++        // state when none was detected and unhides the bar, so it cannot
++        // silently do nothing like the old guard-let-state version.
++        add("stark.autoTranslate", icon: "globe", isOn: isTranslationOn) { [weak self] in
+             guard let self else { return }
+             let threadId = self.chatLocation.threadId
+-            let _ = updateChatTranslationStateInteractively(engine: context.engine, peerId: peerId, threadId: threadId, { state in
+-                guard let state else { return nil }
+-                return state.withIsEnabled(!state.isEnabled)
+-            }).startStandalone()
++            let _ = (starkgramToggleChatTranslation(context: context, peerId: peerId, threadId: threadId)
++            |> deliverOnMainQueue).startStandalone(next: { enabled in
++                showMessage(strings.t(enabled ? "chatmenu.translateOn" : "chatmenu.translateOff"))
++            })
+         }
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -1200,3 +1200,7 @@
+         "chatmenu.archived": "Chat archiviata",
+         "chatmenu.markedRead": "Segnata come letta solo qui",
++        "chatmenu.translateOn": "Traduzione intera chat attiva (gratuita)",
++        "chatmenu.translateOff": "Traduzione intera chat disattivata",
++        "chatmenu.translateFailed": "Telegram ha rifiutato la traduzione di questa chat (limite o Premium richiesto dal server). I messaggi restano in originale; riprova più tardi.",
++        "profile.copyId": "Copia ID Starkgram",
+         "duration.seconds": "%d s",
+@@ -2400,5 +2400,9 @@
+         "chatmenu.archived": "Chat archived",
+         "chatmenu.markedRead": "Marked read only here",
++        "chatmenu.translateOn": "Whole-chat translation on (free)",
++        "chatmenu.translateOff": "Whole-chat translation off",
++        "chatmenu.translateFailed": "Telegram refused to translate this chat (server limit or Premium required). Messages stay in the original language; try again later.",
++        "profile.copyId": "Copy Starkgram ID",
+         "duration.seconds": "%d s",
+         "duration.minutes": "%d min",
+         "duration.hours": "%d h",
+@@ -3600,5 +3600,9 @@
+         "chatmenu.archived": "Chat archived",
+         "chatmenu.markedRead": "Marked read only here",
++        "chatmenu.translateOn": "Перевод всего чата включён (бесплатно)",
++        "chatmenu.translateOff": "Перевод всего чата выключен",
++        "chatmenu.translateFailed": "Telegram отклонил перевод этого чата (лимит сервера или нужен Premium). Сообщения остались на исходном языке; попробуйте позже.",
++        "profile.copyId": "Копировать ID Starkgram",
+         "duration.seconds": "%d s",
+         "duration.minutes": "%d min",
+         "duration.hours": "%d h",

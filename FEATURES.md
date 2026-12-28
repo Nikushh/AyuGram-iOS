@@ -67,6 +67,27 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 ## Traduttore
 - [~] Traduzione singolo messaggio e intera chat (toggle Starkgram sulle impostazioni traduzione Telegram/Apple, patch 0002)
 - [~] Provider: Telegram e nativo Apple; Google/Yandex/Microsoft esclusi (servizi terzi nuovi)
+- [~] Patch 0057 — traduzione intera chat gratuita per tutti (da
+      compilare/provare): via gate Premium locale in impostazioni Lingua,
+      barra in chat, pannello e rendering messaggi; voce menu chat con
+      stato reale on/off e feedback, toggle per-chat che crea lo stato se
+      manca, riapre la barra nascosta e vince su toggle globale spento e
+      lingua ignorata; barra deterministica (niente contatore suggerimenti,
+      riconoscimento anche con 1 messaggio breve, niente sparizione in
+      ri-riconoscimento); originale/tradotto e scelta lingua dal pannello;
+      lingua target da impostazioni Starkgram/Lingua. LIMITE SERVER: la
+      traduzione usa l'API Telegram (o Apple sul dispositivo se scelto);
+      se il server rifiuta senza Premium/limiti, Starkgram mostra un
+      avviso chiaro e lascia l'originale, non finge la traduzione.
+- [~] Patch 0057 — profilo proprio stile riferimento (da
+      compilare/provare): My Profile apre sempre su Profile v2 upstream
+      (cover foto espandibile che collassa ad avatar circolare, indietro,
+      + storia, Modifica, nome/in linea, card cellulare/username con
+      QR/bio, tab Post, Tutte le storie + Aggiungi album, stato vuoto
+      post reali upstream), con pill ID Starkgram rosso/oro
+      (paper-plane oro + #ID, tocco copia ID) sotto lo stato. Altri
+      profili: routing upstream invariato. Killswitch server Profile v2
+      ancora rispettato.
 
 ## Streamer mode
 - [~] Nascondi dati sensibili: anteprima app recenti coperta e anteprime notifiche in-app off (patch 0004; push/lockscreen e schermata condivisa: LIMITE iOS senza relay, niente toggle finto)

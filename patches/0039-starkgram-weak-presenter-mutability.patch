@@ -1,0 +1,13 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -296,7 +296,8 @@ private func starkgramCheckForUpdates(context: AccountContext, presenter: ViewController?, completion: @escaping () -> Void) {
+     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+     let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+     let state = StarkgramUpdateCheckState()
+-    weak var weakPresenter = presenter
++    weak var weakPresenter: ViewController?
++    weakPresenter = presenter
+     weak var weakCheckingAlert: ViewController?
+     func finish(title: String?, text: String, actions: [TextAlertAction]) {
+         guard !state.finished else {

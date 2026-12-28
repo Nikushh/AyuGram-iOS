@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Patch and secret checks
@@ -45,7 +45,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
@@ -64,7 +64,7 @@ jobs:
 
       - name: Restore Bazel cache
         id: bazel-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ~/telegram-bazel-cache
           key: bazel-${{ hashFiles('upstream.json', 'patches/*.patch') }}
@@ -81,10 +81,14 @@ jobs:
       # Save even when the build failed: a failed run must not throw away
       # the Bazel disk cache and force the next run to recompile from zero.
       # A cache-save failure must not block publishing a built IPA.
+      - name: Ensure Bazel cache directory exists
+        if: always() && steps.bazel-cache.outputs.cache-hit != 'true'
+        run: mkdir -p ~/telegram-bazel-cache
+
       - name: Save Bazel cache
         if: always() && steps.bazel-cache.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ~/telegram-bazel-cache
           key: bazel-${{ hashFiles('upstream.json', 'patches/*.patch') }}
@@ -92,7 +96,7 @@ jobs:
       # Backup only: never block the Release publish below.
       - name: Upload IPA artifact
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Starkgram-unsigned-${{ inputs.build_number }}
           path: |
@@ -127,8 +131,12 @@ jobs:
           NOTES="$(mktemp)"
           cat > "$NOTES" <<EOF
           # Starkgram iOS — build ${BUILD_NUMBER}
-          Ghost Mode, deleted & edited message history, 3s audio stickers, repeat-send up to 999, saved history by chat and in-app update check.
-          The IPA is unsigned: re-sign it with your own certificate/bundle ID before installing.
+
+          Ghost Mode, deleted & edited message history, 3s audio stickers,
+          repeat-send up to 999, saved history by chat and in-app update check.
+
+          The IPA is unsigned: re-sign it with your own certificate/bundle ID
+          before installing.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "build-output/$ASSET" "build-output/$ASSET.sha256" --clobber

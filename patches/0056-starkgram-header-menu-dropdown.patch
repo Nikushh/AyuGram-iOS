@@ -1,0 +1,346 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+index fe33f11b..65d40fd1 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+@@ -742,7 +742,168 @@ extension ChatControllerImpl {
+     }
+ }
+ 
+-// MARK: - Starkgram menu (patch 0041)
++// MARK: - Starkgram menu (patch 0041, Leadgram-style dropdown 0056)
++
++private struct StarkgramChatMenuItem {
++    let icon: String
++    let title: String
++    let isOn: Bool
++    let isDestructive: Bool
++    let isSeparatorBefore: Bool
++    let action: () -> Void
++}
++
++/// Leadgram-style dropdown: dark glass card anchored top-right under the
++/// chat header, outline icon + left-aligned label rows, internal scroll
++/// when many Starkgram actions are enabled, tap outside to close.
++private final class StarkgramChatMenuOverlayView: UIView {
++    private let cardView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
++    private let scrollView = UIScrollView()
++    private let stackView = UIStackView()
++    private var items: [StarkgramChatMenuItem] = []
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.backgroundColor = UIColor.black.withAlphaComponent(0.18)
++        let tap = UITapGestureRecognizer(target: self, action: #selector(self.backgroundTapped(_:)))
++        tap.delegate = self
++        self.addGestureRecognizer(tap)
++
++        self.cardView.layer.cornerRadius = 26.0
++        self.cardView.layer.cornerCurve = .continuous
++        self.cardView.clipsToBounds = true
++        self.cardView.layer.borderWidth = 0.5
++        self.cardView.layer.borderColor = UIColor.white.withAlphaComponent(0.14).cgColor
++        self.cardView.layer.shadowColor = UIColor.black.cgColor
++        self.cardView.layer.shadowOpacity = 0.45
++        self.cardView.layer.shadowRadius = 24.0
++        self.cardView.layer.shadowOffset = CGSize(width: 0.0, height: 10.0)
++        self.addSubview(self.cardView)
++
++        self.scrollView.showsVerticalScrollIndicator = false
++        self.scrollView.alwaysBounceVertical = false
++        self.cardView.contentView.addSubview(self.scrollView)
++        self.stackView.axis = .vertical
++        self.stackView.spacing = 0.0
++        self.scrollView.addSubview(self.stackView)
++    }
++
++    required init?(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    @objc private func backgroundTapped(_ gesture: UITapGestureRecognizer) {
++        if !self.cardView.frame.contains(gesture.location(in: self)) {
++            self.dismiss(animated: true, completion: nil)
++        }
++    }
++
++    func present(items: [StarkgramChatMenuItem], in hostView: UIView) {
++        self.items = items
++        for subview in self.stackView.arrangedSubviews {
++            self.stackView.removeArrangedSubview(subview)
++            subview.removeFromSuperview()
++        }
++        for (index, item) in items.enumerated() {
++            if item.isSeparatorBefore && index > 0 {
++                let separator = UIView()
++                separator.backgroundColor = UIColor.white.withAlphaComponent(0.14)
++                separator.translatesAutoresizingMaskIntoConstraints = false
++                separator.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
++                let wrapper = UIView()
++                wrapper.addSubview(separator)
++                separator.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 20.0).isActive = true
++                separator.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -20.0).isActive = true
++                separator.centerYAnchor.constraint(equalTo: wrapper.centerYAnchor).isActive = true
++                wrapper.heightAnchor.constraint(equalToConstant: 13.0).isActive = true
++                self.stackView.addArrangedSubview(wrapper)
++            }
++            let button = UIButton(type: .custom)
++            button.tag = index
++            button.contentHorizontalAlignment = .left
++            var configuration = UIButton.Configuration.plain()
++            configuration.image = UIImage(systemName: item.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .regular))
++            configuration.imagePadding = 16.0
++            configuration.contentInsets = NSDirectionalEdgeInsets(top: 8.0, leading: 20.0, bottom: 8.0, trailing: 16.0)
++            let color = item.isDestructive ? UIColor.systemRed : UIColor.white
++            configuration.baseForegroundColor = item.isOn ? UIColor(red: 0.96, green: 0.74, blue: 0.25, alpha: 1.0) : color
++            var title = AttributedString(item.title)
++            title.font = .systemFont(ofSize: 17.0)
++            title.foregroundColor = color
++            configuration.attributedTitle = title
++            if item.isOn {
++                configuration.imagePlacement = .leading
++            }
++            button.configuration = configuration
++            button.titleLabel?.numberOfLines = 2
++            button.titleLabel?.lineBreakMode = .byWordWrapping
++            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 52.0).isActive = true
++            button.addTarget(self, action: #selector(self.itemTapped(_:)), for: .touchUpInside)
++            self.stackView.addArrangedSubview(button)
++        }
++
++        self.frame = hostView.bounds
++        self.autoresizingMask = [.flexibleWidth, .flexibleHeight]
++        hostView.addSubview(self)
++        self.setNeedsLayout()
++        self.layoutIfNeeded()
++
++        self.alpha = 0.0
++        self.cardView.transform = CGAffineTransform(scaleX: 0.92, y: 0.92).translatedBy(x: 18.0, y: -14.0)
++        UIView.animate(withDuration: 0.22, delay: 0.0, options: [.curveEaseOut]) {
++            self.alpha = 1.0
++            self.cardView.transform = .identity
++        }
++    }
++
++    @objc private func itemTapped(_ button: UIButton) {
++        guard self.items.indices.contains(button.tag) else { return }
++        let action = self.items[button.tag].action
++        self.dismiss(animated: true) {
++            action()
++        }
++    }
++
++    func dismiss(animated: Bool, completion: (() -> Void)?) {
++        guard self.superview != nil else {
++            completion?()
++            return
++        }
++        if animated {
++            UIView.animate(withDuration: 0.16, delay: 0.0, options: [.curveEaseIn], animations: {
++                self.alpha = 0.0
++                self.cardView.transform = CGAffineTransform(scaleX: 0.94, y: 0.94).translatedBy(x: 14.0, y: -10.0)
++            }, completion: { _ in
++                self.removeFromSuperview()
++                completion?()
++            })
++        } else {
++            self.removeFromSuperview()
++            completion?()
++        }
++    }
++
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        let width = min(330.0, self.bounds.width - 24.0)
++        let rowHeight: CGFloat = 52.0
++        let separatorCount = self.items.dropFirst().filter { $0.isSeparatorBefore }.count
++        let contentHeight = CGFloat(self.items.count) * rowHeight + CGFloat(separatorCount) * 13.0 + 16.0
++        let top = self.safeAreaInsets.top + 54.0
++        let maxHeight = max(160.0, self.bounds.height - top - self.safeAreaInsets.bottom - 24.0)
++        let height = min(contentHeight, maxHeight)
++        self.cardView.frame = CGRect(x: self.bounds.width - width - 12.0, y: top, width: width, height: height)
++        self.scrollView.frame = self.cardView.bounds
++        self.stackView.frame = CGRect(x: 0.0, y: 8.0, width: width, height: contentHeight - 16.0)
++        self.scrollView.contentSize = CGSize(width: width, height: contentHeight)
++    }
++}
++
++extension StarkgramChatMenuOverlayView: UIGestureRecognizerDelegate {
++    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
++        return !(touch.view is UIButton)
++    }
++}
+ 
+ extension ChatControllerImpl {
+     func presentStarkgramMenu() {
+@@ -754,29 +915,59 @@ extension ChatControllerImpl {
+         func visible(_ key: String) -> Bool {
+             return StarkgramSettings.menuActionVisible(accountId: accountId, key: key)
+         }
++        // Fetch the real mute state first so the row reads Silenzia or
++        // Riattiva correctly, like Leadgram, instead of a combined label.
++        let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.NotificationSettings(id: peerId))
++        |> deliverOnMainQueue).startStandalone(next: { [weak self] notificationSettings in
++            guard let self else { return }
++            var isMuted = false
++            if case let .muted(until) = notificationSettings.muteState, until >= Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970) {
++                isMuted = true
++            }
++            self.presentStarkgramMenuDropdown(peerId: peerId, isMuted: isMuted, strings: strings, visible: visible)
++        })
++    }
++
++    private func presentStarkgramMenuDropdown(peerId: PeerId, isMuted: Bool, strings: StarkgramStrings, visible: (String) -> Bool) {
++        let context = self.context
++        let accountPeerId = context.account.peerId
++        let accountId = accountPeerId.toInt64()
+         func showMessage(_ text: String) {
+             self.present(textAlertController(context: context, title: "Starkgram", text: text, actions: [
+                 TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
+             ]), in: .window(.root))
+         }
+-        var actions: [TextAlertAction] = []
+-        func add(_ key: String, _ action: @escaping () -> Void) {
++        var items: [StarkgramChatMenuItem] = []
++        func add(_ key: String, icon: String, isOn: Bool = false, isDestructive: Bool = false, separatorBefore: Bool = false, title: String? = nil, _ action: @escaping () -> Void) {
+             if visible(key) {
+-                actions.append(TextAlertAction(type: .defaultAction, title: strings.t("menu.\(key)"), action: action))
++                items.append(StarkgramChatMenuItem(icon: icon, title: title ?? strings.t("menu.\(key)"), isOn: isOn, isDestructive: isDestructive, isSeparatorBefore: separatorBefore, action: action))
+             }
+         }
+-        // Starkgram actions
+-        add("stark.markReadGhost") {
+-            StarkgramSettings.setLocalOnlyRead(accountPeerId: accountPeerId, peerIds: [peerId])
+-            let _ = context.engine.messages.togglePeersUnreadMarkInteractively(peerIds: [peerId], setToValue: false).startStandalone()
+-            showMessage(strings.t("chatmenu.markedRead"))
++
++        // Leadgram order first.
++        add("stark.hideChat", icon: "eye.slash") {
++            let _ = context.engine.peers.updatePeersGroupIdInteractively(peerIds: [peerId], groupId: .archive).startStandalone()
++            showMessage(strings.t("chatmenu.archived"))
+         }
+-        add("stark.ghostChat") {
+-            let enabled = !StarkgramSettings.isGhostChat(accountPeerId: accountPeerId, peerId: peerId)
+-            StarkgramSettings.setGhostChat(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
+-            showMessage(strings.t(enabled ? "chatmenu.ghostOn" : "chatmenu.ghostOff"))
++        add("stark.copyChatId", icon: "doc.on.doc") {
++            let botApiId = StarkgramSettings.botApiId(peerId: peerId)
++            UIPasteboard.general.string = "\(botApiId)"
++            showMessage(String(format: strings.t("chatmenu.copiedId"), "\(botApiId)"))
++        }
++        add("tg.search", icon: "magnifyingglass") { [weak self] in
++            self?.beginMessageSearch("")
+         }
+-        add("stark.autoTranslate") { [weak self] in
++        add("tg.mute", icon: isMuted ? "bell" : "bell.slash", title: isMuted ? self.presentationData.strings.ChatList_Context_Unmute : self.presentationData.strings.ChatList_Context_Mute) { [weak self] in
++            guard let self else { return }
++            let _ = context.engine.peers.togglePeerMuted(peerId: peerId, threadId: self.chatLocation.threadId).startStandalone()
++        }
++        add("tg.profile", icon: "info.circle") { [weak self] in
++            self?.navigationButtonAction(.openChatInfo(expandAvatar: false, section: nil))
++        }
++        add("profile.gift", icon: "gift") { [weak self] in
++            self?.interfaceInteraction?.sendGift(peerId)
++        }
++        add("stark.autoTranslate", icon: "globe") { [weak self] in
+             guard let self else { return }
+             let threadId = self.chatLocation.threadId
+             let _ = updateChatTranslationStateInteractively(engine: context.engine, peerId: peerId, threadId: threadId, { state in
+@@ -784,14 +975,20 @@ extension ChatControllerImpl {
+                 return state.withIsEnabled(!state.isEnabled)
+             }).startStandalone()
+         }
+-        add("stark.hideChat") {
+-            let _ = context.engine.peers.updatePeersGroupIdInteractively(peerIds: [peerId], groupId: .archive).startStandalone()
+-            showMessage(strings.t("chatmenu.archived"))
++
++        // Starkgram extras Leadgram does not show when not enabled there:
++        // every enabled function stays, after a separator.
++        add("stark.ghostChat", icon: "moon.zzz", isOn: StarkgramSettings.isGhostChat(accountPeerId: accountPeerId, peerId: peerId), separatorBefore: true) {
++            let enabled = !StarkgramSettings.isGhostChat(accountPeerId: accountPeerId, peerId: peerId)
++            StarkgramSettings.setGhostChat(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
++            showMessage(strings.t(enabled ? "chatmenu.ghostOn" : "chatmenu.ghostOff"))
+         }
+-        add("stark.block") {
+-            let _ = context.engine.privacy.requestUpdatePeerIsBlocked(peerId: peerId, isBlocked: true).startStandalone()
++        add("stark.markReadGhost", icon: "checkmark.circle") {
++            StarkgramSettings.setLocalOnlyRead(accountPeerId: accountPeerId, peerIds: [peerId])
++            let _ = context.engine.messages.togglePeersUnreadMarkInteractively(peerIds: [peerId], setToValue: false).startStandalone()
++            showMessage(strings.t("chatmenu.markedRead"))
+         }
+-        add("stark.trackOnline") {
++        add("stark.trackOnline", icon: "dot.radiowaves.left.and.right", isOn: StarkgramSettings.isTrackedOnline(accountPeerId: accountPeerId, peerId: peerId)) {
+             let enabled = !StarkgramSettings.isTrackedOnline(accountPeerId: accountPeerId, peerId: peerId)
+             StarkgramSettings.setTrackedOnline(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
+             StarkgramOnlineTracker.shared.refresh(context: context)
+@@ -804,12 +1001,7 @@ extension ChatControllerImpl {
+                 showMessage(strings.t(enabled ? "chatmenu.trackOn" : "chatmenu.trackOff") + (enabled ? "\n" + strings.t("chatmenu.neverOnline") : ""))
+             }
+         }
+-        add("stark.copyChatId") {
+-            let botApiId = StarkgramSettings.botApiId(peerId: peerId)
+-            UIPasteboard.general.string = "\(botApiId)"
+-            showMessage(String(format: strings.t("chatmenu.copiedId"), "\(botApiId)"))
+-        }
+-        add("stark.selfDestruct") {
++        add("stark.selfDestruct", icon: "timer", isOn: StarkgramSettings.isSelfDestructChat(accountPeerId: accountPeerId, peerId: peerId)) {
+             let enabled = !StarkgramSettings.isSelfDestructChat(accountPeerId: accountPeerId, peerId: peerId)
+             StarkgramSettings.setSelfDestructChat(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)
+             if enabled {
+@@ -819,37 +1011,33 @@ extension ChatControllerImpl {
+                 showMessage(strings.t("chatmenu.selfDestructOff"))
+             }
+         }
+-        // Telegram actions
+-        add("tg.search") { [weak self] in
+-            self?.beginMessageSearch("")
+-        }
+-        add("tg.mute") { [weak self] in
+-            guard let self else { return }
+-            let _ = context.engine.peers.togglePeerMuted(peerId: peerId, threadId: self.chatLocation.threadId).startStandalone()
+-        }
+-        add("tg.select") { [weak self] in
++        add("tg.select", icon: "checkmark.square") { [weak self] in
+             self?.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withUpdatedSelectedMessages([]) } })
+         }
+-        add("tg.clear") { [weak self] in
++        add("tg.clear", icon: "trash") { [weak self] in
+             self?.navigationButtonAction(.clearHistory)
+         }
+-        add("tg.profile") { [weak self] in
+-            self?.navigationButtonAction(.openChatInfo(expandAvatar: false, section: nil))
++        // One block row even if both customization toggles are on.
++        if visible("stark.block") || visible("profile.block") {
++            items.append(StarkgramChatMenuItem(icon: "hand.raised", title: strings.t("menu.profile.block"), isOn: false, isDestructive: true, isSeparatorBefore: false, action: {
++                let _ = context.engine.privacy.requestUpdatePeerIsBlocked(peerId: peerId, isBlocked: true).startStandalone()
++            }))
+         }
+-        // Profile actions executable directly from chat; the rest
+-        // (wallpaper/auto-delete/discussion/stats/leave) are filtered
+-        // in the profile … menu itself by the same toggles.
+-        add("profile.gift") { [weak self] in
+-            self?.interfaceInteraction?.sendGift(peerId)
+-        }
+-        add("profile.block") {
+-            let _ = context.engine.privacy.requestUpdatePeerIsBlocked(peerId: peerId, isBlocked: true).startStandalone()
+-        }
+-        add("profile.report") { [weak self] in
++        add("profile.report", icon: "exclamationmark.bubble", isDestructive: true) { [weak self] in
+             self?.reportPeer()
+         }
+-        actions.append(TextAlertAction(type: .genericAction, title: self.presentationData.strings.Common_Cancel, action: {}))
++
++        // Personalizza menu always last, after a separator, opening the
++        // existing menu customization page.
++        items.append(StarkgramChatMenuItem(icon: "slider.horizontal.3", title: strings.t("custom.customizeMenu"), isOn: false, isDestructive: false, isSeparatorBefore: true, action: { [weak self] in
++            self?.push(starkgramSubpageController(context: context, page: .menu))
++        }))
++
+         self.chatDisplayNode.dismissInput()
+-        self.present(textAlertController(context: context, title: strings.t("chatmenu.title"), text: "", actions: actions), in: .window(.root))
++        for subview in self.view.subviews where subview is StarkgramChatMenuOverlayView {
++            subview.removeFromSuperview()
++        }
++        let overlay = StarkgramChatMenuOverlayView(frame: self.view.bounds)
++        overlay.present(items: items, in: self.view)
+     }
+ }

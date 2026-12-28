@@ -106,6 +106,7 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
 - [~] Webview bot: tutto schermo, più larga senza strip laterali, spoof Android solo user-agent, auto-open una volta per apertura chat con ritardo 0,6s (patch 0015; platform initData resta server)
 
 ## Barra di scrittura e menu
+- [~] Menu pulsante accanto foto canale/gruppo/privata/bot stile Leadgram (patch 0056): dropdown vetro scuro ancorato in alto a destra, righe icona+testo, scroll interno, Silenzia/Riattiva reale, tutte le azioni Starkgram attivate + Personalizza menu in fondo; niente pill blu (da provare su iPhone)
 - [~] Mostra/nascondi pulsanti composer: allegati, comandi, emoji, microfono,
       auto-eliminazione, regalo, editor AI (patch 0010)
 - [~] Popup allegati ed emoji disattivabili e pulsante menu comandi/webapp bot nascondibile (patch 0015; layout mic/allegati da provare)

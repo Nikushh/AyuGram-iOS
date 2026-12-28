@@ -1,10 +1,348 @@
+diff --git a/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift b/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
+index a94f1fc1..40b0acaa 100644
+--- a/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
++++ b/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
+@@ -907,7 +907,11 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+         }
+         var canFullscreen = false
+         var canDelete: Bool
+-        var canShare = !message.containsSecretMedia && !Namespaces.Message.allNonRegular.contains(message.id.namespace) && message.adAttribute == nil
++        // Patch 0046: reusable/viewed timed photo/video can be shared
++        // (save to Photos/Files) like normal media; secret-chat and
++        // paid media stay blocked via the predicate.
++        let starkgramReusable = starkgramCanBurn(context: self.context, message: message)
++        var canShare = (!message.containsSecretMedia || starkgramReusable) && !Namespaces.Message.allNonRegular.contains(message.id.namespace) && message.adAttribute == nil
+                 
+         var canEdit = false
+         var isImage = false
+@@ -992,9 +996,14 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+             canEdit = false
+         }
+         
+-        if message.containsSecretMedia {
++        if message.containsSecretMedia && !starkgramReusable {
+             canDelete = false
+         }
++        if starkgramReusable {
++            // The footer trash button is Burn for these messages:
++            // local-only permanent deletion, never delete-for-everyone.
++            canDelete = true
++        }
+         
+         if let _ = message.adAttribute {
+             displayInfo = false
+@@ -1650,6 +1659,13 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
+     }
+     
+     @objc func deleteButtonPressed() {
++        if let currentMessage = self.currentMessage, starkgramCanBurn(context: self.context, message: currentMessage) {
++            let controller = starkgramBurnConfirmation(context: self.context, messageId: currentMessage.id, presentationData: self.presentationData, onBurned: { [weak self] in
++                self?.controllerInteraction?.dismissController()
++            })
++            self.controllerInteraction?.presentController(controller, nil)
++            return
++        }
+         if let currentMessage = self.currentMessage {
+             let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.MessageGroup(id: currentMessage.id))
+             |> deliverOnMainQueue).start(next: { [weak self] messages in
+diff --git a/submodules/GalleryUI/Sources/GalleryController.swift b/submodules/GalleryUI/Sources/GalleryController.swift
+index 4ee28a50..93abe7bb 100644
+--- a/submodules/GalleryUI/Sources/GalleryController.swift
++++ b/submodules/GalleryUI/Sources/GalleryController.swift
+@@ -305,7 +305,7 @@ public func galleryItemForEntry(
+     
+     if let image = media as? TelegramMediaImage {
+         if let file = image.video {
+-            let captureProtected = message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected))
++            let captureProtected = (message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout) && !starkgramCanBurn(context: context, message: message) || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected))
+             
+             var originData = GalleryItemOriginData(title: message.effectiveAuthor.flatMap(EnginePeer.init)?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder), timestamp: message.timestamp)
+             if Namespaces.Message.allNonRegular.contains(message.id.namespace) {
+@@ -362,7 +362,7 @@ public func galleryItemForEntry(
+     } else if let file = media as? TelegramMediaFile {
+         if file.isVideo {
+             let content: UniversalVideoContent
+-            let captureProtected = message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected))
++            let captureProtected = (message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout) && !starkgramCanBurn(context: context, message: message) || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected))
+             if file.isAnimated {
+                 content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), loopVideo: true, enableSound: false, tempFilePath: tempFilePath, captureProtected: captureProtected, storeAfterDownload: generateStoreAfterDownload?(message, file))
+             } else {
+diff --git a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
+index fb35fc97..5d358c57 100644
+--- a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
+@@ -464,7 +464,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
+         self.translateToLanguage = translateToLanguage
+         self.peerIsCopyProtected = peerIsCopyProtected
+         self.isSecret = isSecret
+-        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || message.isCopyProtected() || peerIsCopyProtected || isSecret || message.paidContent != nil
++        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || message.isCopyProtected() || peerIsCopyProtected || (isSecret && !starkgramCanBurn(context: self.context, message: message)) || message.paidContent != nil
+         self.updateFooter(animated: false)
+         
+         var title: String?
+@@ -738,7 +738,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
+                     f(.default)
+                 })))
+                 
+-                if !message.isCopyProtected() && !message.containsSecretMedia && !self.peerIsCopyProtected && message.paidContent == nil, let media = self.contextAndMedia?.1 {
++                if !message.isCopyProtected() && (!message.containsSecretMedia || starkgramCanBurn(context: self.context, message: message)) && !self.peerIsCopyProtected && message.paidContent == nil, let media = self.contextAndMedia?.1 {
+                     items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Gallery_CreateSticker, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Sticker"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
+                         f(.default)
+                         guard let self else {
+@@ -803,6 +803,19 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
+                 })))
+             }
+             
++            if let message = self.message, starkgramCanBurn(context: self.context, message: message) {
++                items.append(.action(ContextMenuActionItem(text: starkgramBurnTitle(presentationData: self.presentationData), textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { [weak self] _, f in
++                    f(.default)
++                    guard let self else {
++                        return
++                    }
++                    let controller = starkgramBurnConfirmation(context: self.context, messageId: message.id, presentationData: self.presentationData, onBurned: { [weak self] in
++                        (self?.galleryController() as? GalleryController)?.dismiss()
++                    })
++                    self.galleryController()?.present(controller, in: .window(.root))
++                })))
++            }
++
+             if self.canDelete() {
+                 items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Common_Delete, textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { [weak self] _, f in
+                     f(.default)
+diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+index 2a95b0a4..0a797130 100644
+--- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
+@@ -3702,7 +3702,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                     }
+                 }
+             } else {
+-                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
++                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && (!message.containsSecretMedia || starkgramCanBurn(context: strongSelf.context, message: message)) && !item.peerIsCopyProtected && message.paidContent == nil {
+                     items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_MenuSaveToGallery, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { c, _ in
+                         guard let self else {
+                             c?.dismiss(result: .default, completion: nil)
+@@ -3849,6 +3849,19 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                     })))
+                 }
+                 
++                if let (message, _, _) = strongSelf.contentInfo(), starkgramCanBurn(context: strongSelf.context, message: message) {
++                    items.append(.action(ContextMenuActionItem(text: starkgramBurnTitle(presentationData: strongSelf.presentationData), textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { [weak self] _, f in
++                        f(.default)
++                        guard let self else {
++                            return
++                        }
++                        let controller = starkgramBurnConfirmation(context: self.context, messageId: message.id, presentationData: self.presentationData, onBurned: { [weak self] in
++                            (self?.galleryController() as? GalleryController)?.dismiss()
++                        })
++                        self.galleryController()?.present(controller, in: .window(.root))
++                    })))
++                }
++
+                 if !items.isEmpty {
+                     items.append(.separator)
+                 }
+@@ -3876,7 +3889,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
+                     })))
+                 }
+                 
+-                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
++                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.isCopyProtected() && (!message.containsSecretMedia || starkgramCanBurn(context: strongSelf.context, message: message)) && !item.peerIsCopyProtected && message.paidContent == nil {
+                     let context = strongSelf.context
+                     var videoReference: AnyMediaReference?
+                     if let video = image.video {
+diff --git a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
+index 33e36ec3..3b9e0ea2 100644
+--- a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
++++ b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
+@@ -241,6 +241,13 @@ public final class SecretMediaPreviewController: ViewController {
+     @objc func donePressed() {
+         self.dismiss(forceAway: false)
+     }
++
++    @objc func burnPressed() {
++        let controller = starkgramBurnConfirmation(context: self.context, messageId: self.messageId, presentationData: self.presentationData, onBurned: { [weak self] in
++            self?.dismiss(forceAway: true)
++        })
++        self.present(controller, in: .window(.root))
++    }
+     
+     public override func loadDisplayNode() {
+         let controllerInteraction = GalleryControllerInteraction(presentController: { [weak self] controller, arguments in
+@@ -369,7 +376,12 @@ public final class SecretMediaPreviewController: ViewController {
+                             }
+                         }
+                         
+-                        if let beginTimeAndTimeout = beginTimeAndTimeout {
++                        // Patch 0046: reusable timed media shows no
++                        // countdown/flame and a reusable title instead.
++                        if starkgramCanBurn(context: strongSelf.context, message: message) {
++                            strongSelf.controllerNode.beginTimeAndTimeout = nil
++                            strongSelf.title = StarkgramStrings(languageCode: strongSelf.presentationData.strings.primaryComponent.languageCode).t("viewOnce.reusableTitle")
++                        } else if let beginTimeAndTimeout = beginTimeAndTimeout {
+                             strongSelf.controllerNode.beginTimeAndTimeout = beginTimeAndTimeout
+                         }
+                         
+@@ -528,8 +540,19 @@ public final class SecretMediaPreviewController: ViewController {
+                     }
+                 }
+                                 
++                // Patch 0046: dedicated Burn button (red) in the viewer
++                // for reusable timed media; save/share unlock below by
++                // not forcing copy protection on eligible media. Real
++                // copy protection, secret chats and paid media stay as-is.
++                if starkgramCanBurn(context: self.context, message: message) {
++                    let burnItem = UIBarButtonItem(title: StarkgramStrings(languageCode: self.presentationData.strings.primaryComponent.languageCode).t("menu.burn"), style: .plain, target: self, action: #selector(self.burnPressed))
++                    burnItem.tintColor = UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0)
++                    self.navigationItem.rightBarButtonItem = burnItem
++                } else {
++                    self.navigationItem.rightBarButtonItem = nil
++                }
+                 let entry = GalleryEntry(entry: MessageHistoryEntry(message: message, isRead: false, location: nil, monthLocation: nil, attributes: MutableMessageHistoryEntryAttributes(authorIsContact: false)))
+-                guard let item = galleryItemForEntry(context: self.context, presentationData: self.presentationData, entry: entry, streamVideos: false, hideControls: true, isSecret: true, playbackRate: { nil }, peerIsCopyProtected: true, tempFilePath: tempFilePath, playbackCompleted: { [weak self] in
++                guard let item = galleryItemForEntry(context: self.context, presentationData: self.presentationData, entry: entry, streamVideos: false, hideControls: true, isSecret: true, playbackRate: { nil }, peerIsCopyProtected: starkgramCanBurn(context: self.context, message: message) ? message.isCopyProtected() : true, tempFilePath: tempFilePath, playbackCompleted: { [weak self] in
+                     if let self {
+                         if self.currentNodeMessageIsViewOnce || (duration < 30.0 && !self.currentMessageIsDismissed) {
+                             if let node = self.controllerNode.pager.centralItemNode() as? UniversalVideoGalleryItemNode {
+diff --git a/submodules/GalleryUI/Sources/StarkgramBurn.swift b/submodules/GalleryUI/Sources/StarkgramBurn.swift
+new file mode 100644
+index 00000000..3f4e7314
+--- /dev/null
++++ b/submodules/GalleryUI/Sources/StarkgramBurn.swift
+@@ -0,0 +1,37 @@
++import Foundation
++import Display
++import TelegramCore
++import AccountContext
++import TelegramPresentationData
++import PresentationDataUtils
++
++/// Patch 0046: Burn is offered for incoming timed photo/video that is
++/// reusable under the Sblocchi unlock, or was already viewed with it
++/// (its view timer has been stripped locally). Secret chats and paid
++/// media are excluded by `starkgramHasBurnablePhotoOrVideo`.
++func starkgramCanBurn(context: AccountContext, message: Message) -> Bool {
++    return message.starkgramHasBurnablePhotoOrVideo
++        && (message.starkgramIsReusableTimedMedia
++            || StarkgramSettings.isReusableTimedMediaViewed(accountPeerId: context.account.peerId, messageId: message.id))
++}
++
++func starkgramBurnTitle(presentationData: PresentationData) -> String {
++    return StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode).t("menu.burn")
++}
++
++/// Confirmation is explicit that Burn is local-only: it never deletes
++/// from the server or for the other person, and Photos/Files copies
++/// the user already saved remain.
++func starkgramBurnConfirmation(context: AccountContext, messageId: MessageId, presentationData: PresentationData, onBurned: @escaping () -> Void) -> ViewController {
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    return textAlertController(context: context, title: strings.t("burn.confirmTitle"), text: strings.t("burn.confirmText"), actions: [
++        TextAlertAction(type: .destructiveAction, title: strings.t("burn.confirmAction"), action: {
++            let _ = (context.engine.messages.starkgramBurnMessageLocally(messageId: messageId)).start(next: { burned in
++                if burned {
++                    onBurned()
++                }
++            })
++        }),
++        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
++    ], actionLayout: .vertical)
++}
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index 8c5fa952..73a7cf55 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -68,6 +68,7 @@ private enum StarkgramCategory: Int32, CaseIterable {
+         case .unlocks: return [
+             StarkgramSubgroup(key: "subgroup.forwardRestrictions", settings: [.starkForwardEnabled, .hideCopyRestrictions, .liftScreenshotRestrictions]),
+             StarkgramSubgroup(key: "subgroup.icons", settings: [.unlockPremiumAppIcons]),
++            StarkgramSubgroup(key: "subgroup.viewOnce", settings: [.reusableViewOnceMedia]),
+             StarkgramSubgroup(key: "subgroup.folders", settings: [.unlimitedChatFolders]),
+             StarkgramSubgroup(key: "subgroup.bots", settings: [.webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp]),
+             StarkgramSubgroup(key: "subgroup.signIn", settings: [.signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions])
+@@ -274,6 +275,8 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 disclosure("detail.audio", strings.t("detail.configure"), 67)
+             case (.media, "subgroup.avatars"):
+                 if matches("footer.animatedAvatars") || matches(subgroup.key) { srow(.footer(strings.t("footer.animatedAvatars"))) }
++            case (.unlocks, "subgroup.viewOnce"):
++                if matches("footer.reusableViewOnce") || matches(subgroup.key) { srow(.footer(strings.t("footer.reusableViewOnce"))) }
+             case (.unlocks, "subgroup.folders"):
+                 if matches("footer.unlimitedFolders") || matches(subgroup.key) { srow(.footer(strings.t("footer.unlimitedFolders"))) }
+             default:
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 0d266c4f..80ba0576 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -82,6 +82,7 @@ public struct StarkgramStrings {
+         "ghostUseScheduledMessages": "Invia tramite messaggi programmati (12s)",
+         "gifLoop": "GIF in loop continuo",
+         "animatedAvatarsEnabled": "Foto profilo animate (video/emoji)",
++        "reusableViewOnceMedia": "Foto/video a tempo riutilizzabili (view-once/TTL)",
+         "unlimitedChatFolders": "Cartelle chat illimitate (locali)",
+         "gifSeekControls": "Controlli seek per le GIF",
+         "giftsRearrangeGapFix": "Correggi spazi dopo riordino regali",
+@@ -384,6 +385,13 @@ public struct StarkgramStrings {
+         "subgroup.links": "Link",
+         "subgroup.forwardRestrictions": "Inoltro e restrizioni",
+         "subgroup.icons": "Icone app",
++        "subgroup.viewOnce": "Foto/video a tempo",
++        "footer.reusableViewOnce": "Foto e video in arrivo con view-once o timer (chat normali, non chat segrete e non a pagamento) restano visibili e riapribili in Starkgram: il timer locale non parte, il contenuto non viene segnato come consumato e puoi salvarli in Foto/File. Il mittente potrebbe non vedere la visualizzazione. Se il media viene aperto o fatto scadere da un altro client ufficiale, o il server lo rimuove, Starkgram non può recuperarlo. Dopo la visione puoi usare Elimina definitivamente: cancella solo su questo iPhone messaggio, cache e cronologia Starkgram, non dal server né per l’altra persona.",
++        "menu.burn": "Elimina definitivamente (solo locale)",
++        "burn.confirmTitle": "Elimina definitivamente?",
++        "burn.confirmText": "Verranno cancellati solo su questo iPhone: messaggio, file in cache e cronologia Starkgram di questo media. Non viene eliminato dal server né per l’altra persona, e copie già salvate in Foto/File restano.",
++        "burn.confirmAction": "Elimina definitivamente",
++        "viewOnce.reusableTitle": "Media riutilizzabile (Starkgram)",
+         "subgroup.folders": "Cartelle chat",
+         "footer.unlimitedFolders": "Senza Premium: le cartelle oltre il limite del server (e quelle con più chat del limite) restano solo in Starkgram su questo iPhone, non vengono inviate e non si perdono al sync. Se liberi uno slot sul server, una cartella locale con ID normale viene sincronizzata. Link di condivisione e cartelle condivise oltre il limite restano lato server.",
+         "subgroup.bots": "Bot e webapp",
+@@ -644,6 +652,7 @@ public struct StarkgramStrings {
+         "ghostUseScheduledMessages": "Send via scheduled messages (12s)",
+         "gifLoop": "Loop GIFs continuously",
+         "animatedAvatarsEnabled": "Animated profile photos (video/emoji)",
++        "reusableViewOnceMedia": "Reusable view-once/TTL photo/video",
+         "unlimitedChatFolders": "Unlimited chat folders (local)",
+         "gifSeekControls": "GIF seek controls",
+         "giftsRearrangeGapFix": "Fix gaps after rearranging gifts",
+@@ -946,6 +955,13 @@ public struct StarkgramStrings {
+         "subgroup.links": "Links",
+         "subgroup.forwardRestrictions": "Forward & restrictions",
+         "subgroup.icons": "App icons",
++        "subgroup.viewOnce": "View-once/TTL media",
++        "footer.reusableViewOnce": "Incoming view-once or timed photo/video in regular chats (not secret chats, not paid media) stays visible and reopenable in Starkgram: the local timer never starts, the content is not marked consumed, and you can save it to Photos/Files. The sender may not see it as viewed. If the media is opened or expired from another official client, or removed by the server, Starkgram cannot recover it. After viewing, Delete permanently removes only this iPhone’s message, cache and Starkgram history, not the server copy or the other person’s.",
++        "menu.burn": "Delete permanently (local only)",
++        "burn.confirmTitle": "Delete permanently?",
++        "burn.confirmText": "Only this iPhone’s copy will be deleted: the message, cached files and Starkgram history for this media. It is not deleted from the server or for the other person, and copies already saved to Photos/Files remain.",
++        "burn.confirmAction": "Delete permanently",
++        "viewOnce.reusableTitle": "Reusable media (Starkgram)",
+         "subgroup.folders": "Chat folders",
+         "footer.unlimitedFolders": "Without Premium: folders beyond the server limit (and folders with more chats than the limit) stay only in Starkgram on this iPhone, are never uploaded and are not lost on sync. Freeing a server slot syncs a local folder with a normal ID. Share links and shared folders beyond the limit stay server-side.",
+         "subgroup.bots": "Bots & web apps",
+@@ -1206,6 +1222,7 @@ public struct StarkgramStrings {
+         "ghostUseScheduledMessages": "Отправлять отложенными сообщениями (12 с)",
+         "gifLoop": "Зацикливать GIF",
+         "animatedAvatarsEnabled": "Анимированные фото профиля (видео/эмодзи)",
++        "reusableViewOnceMedia": "Многоразовые фото/видео view-once/TTL",
+         "unlimitedChatFolders": "Безлимитные папки чатов (локальные)",
+         "gifSeekControls": "Управление перемоткой GIF",
+         "giftsRearrangeGapFix": "Исправить пробелы после перестановки подарков",
+@@ -1508,6 +1525,13 @@ public struct StarkgramStrings {
+         "subgroup.links": "Ссылки",
+         "subgroup.forwardRestrictions": "Пересылка и ограничения",
+         "subgroup.icons": "Иконки приложения",
++        "subgroup.viewOnce": "Медиа view-once/TTL",
++        "footer.reusableViewOnce": "Входящие фото и видео с view-once или таймером в обычных чатах (не секретные чаты и не платное медиа) остаются видимыми и открываются повторно в Starkgram: локальный таймер не запускается, содержимое не помечается просмотренным, можно сохранить в Фото/Файлы. Отправитель может не увидеть просмотр. Если медиа открыто или истекло в другом официальном клиенте либо удалено сервером, Starkgram не сможет его восстановить. После просмотра Удалить навсегда стирает только на этом iPhone сообщение, кэш и историю Starkgram, а не копию на сервере или у собеседника.",
++        "menu.burn": "Удалить навсегда (только локально)",
++        "burn.confirmTitle": "Удалить навсегда?",
++        "burn.confirmText": "Будет удалена только копия на этом iPhone: сообщение, файлы в кэше и история Starkgram этого медиа. Оно не удаляется с сервера и у собеседника, а копии, уже сохранённые в Фото/Файлы, останутся.",
++        "burn.confirmAction": "Удалить навсегда",
++        "viewOnce.reusableTitle": "Многоразовое медиа (Starkgram)",
+         "subgroup.folders": "Папки чатов",
+         "footer.unlimitedFolders": "Без Premium: папки сверх лимита сервера (и папки с числом чатов сверх лимита) остаются только в Starkgram на этом iPhone, не отправляются и не теряются при синхронизации. Если освободить слот на сервере, локальная папка с обычным ID синхронизируется. Ссылки и общие папки сверх лимита остаются на стороне сервера.",
+         "subgroup.bots": "Боты и веб-приложения",
 diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index 183958d6..03b8bc41 100644
 --- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
 +++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
-@@ -242,8 +242,10 @@
-     case deletedTintEnabled
-     case chatListBackgroundInChats
-     case notchBadgeEnabled
+@@ -245,6 +245,8 @@ public enum StarkgramSetting: String, CaseIterable {
      // Patch 0042: animated avatars + unlimited folders (no Premium).
      case animatedAvatarsEnabled
      case unlimitedChatFolders
@@ -12,23 +350,30 @@ diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b
 +    case reusableViewOnceMedia
  
      public var defaultValue: Bool {
-@@ -257,4 +259,5 @@
+         switch self {
+@@ -256,7 +258,8 @@ public enum StarkgramSetting: String, CaseIterable {
+              .signInCountryFlagEnabled, .signInSmoothTransitions,
               .channelBackgroundClippingFix, .giftsRearrangeGapFix,
--             .giftsRegularVisualFix,
+              .giftsRegularVisualFix,
 -             .animatedAvatarsEnabled, .unlimitedChatFolders:
-+             .giftsRegularVisualFix,
 +             .animatedAvatarsEnabled, .unlimitedChatFolders,
 +             .reusableViewOnceMedia:
              return true
-@@ -411,1 +414,1 @@
+         case .ghostModeEnabled, .useGlobalGhostMode, .markReadAfterAction,
+              // Ghost sends default OFF: enabling Ghost Mode alone must
+@@ -408,7 +411,7 @@ public enum StarkgramSettings {
+             // covering view exists before any account context.
+             defaults.set(value, forKey: "starkgram.global.streamerMode")
+         }
 -        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled, .sendWithEnter, .showStarkMenuButton, .streakShowInChatList, .streakShowInChatHeader, .streakShowInProfile, .chatListBackgroundInChats, .notchBadgeEnabled, .deletedTintEnabled, .animatedAvatarsEnabled, .unlimitedChatFolders].contains(setting) {
 +        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled, .sendWithEnter, .showStarkMenuButton, .streakShowInChatList, .streakShowInChatHeader, .streakShowInProfile, .chatListBackgroundInChats, .notchBadgeEnabled, .deletedTintEnabled, .animatedAvatarsEnabled, .unlimitedChatFolders, .reusableViewOnceMedia].contains(setting) {
-@@ -783,4 +786,41 @@
-     public static func clearHiddenMessages(accountPeerId: PeerId) {
-         defaults.removeObject(forKey: "starkgram.\(accountPeerId.toInt64()).hiddenMessageIds")
+             // Avatar rendering has no reliable account id: mirror globally.
+             defaults.set(value, forKey: "starkgram.global.\(setting.rawValue)")
+         }
+@@ -788,6 +791,43 @@ public enum StarkgramSettings {
          bumpUIVersion()
      }
-+
+ 
 +    // MARK: - Reusable view-once/TTL media (patch 0046)
 +
 +    /// Local record of timed photo/video already viewed with the
@@ -65,62 +410,54 @@ diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b
 +            bumpUIVersion()
 +        }
 +    }
-diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
---- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
-+++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
-@@ -84,0 +84,1 @@
-+        "reusableViewOnceMedia": "Foto/video a tempo riutilizzabili (view-once/TTL)",
-@@ -386,0 +387,7 @@
-+        "subgroup.viewOnce": "Foto/video a tempo",
-+        "footer.reusableViewOnce": "Foto e video in arrivo con view-once o timer (chat normali, non chat segrete e non a pagamento) restano visibili e riapribili in Starkgram: il timer locale non parte, il contenuto non viene segnato come consumato e puoi salvarli in Foto/File. Il mittente potrebbe non vedere la visualizzazione. Se il media viene aperto o fatto scadere da un altro client ufficiale, o il server lo rimuove, Starkgram non può recuperarlo. Dopo la visione puoi usare Elimina definitivamente: cancella solo su questo iPhone messaggio, cache e cronologia Starkgram, non dal server né per l\u2019altra persona.",
-+        "menu.burn": "Elimina definitivamente (solo locale)",
-+        "burn.confirmTitle": "Elimina definitivamente?",
-+        "burn.confirmText": "Verranno cancellati solo su questo iPhone: messaggio, file in cache e cronologia Starkgram di questo media. Non viene eliminato dal server né per l\u2019altra persona, e copie già salvate in Foto/File restano.",
-+        "burn.confirmAction": "Elimina definitivamente",
-+        "viewOnce.reusableTitle": "Media riutilizzabile (Starkgram)",
-@@ -646,0 +654,1 @@
-+        "reusableViewOnceMedia": "Reusable view-once/TTL photo/video",
-@@ -948,0 +957,7 @@
-+        "subgroup.viewOnce": "View-once/TTL media",
-+        "footer.reusableViewOnce": "Incoming view-once or timed photo/video in regular chats (not secret chats, not paid media) stays visible and reopenable in Starkgram: the local timer never starts, the content is not marked consumed, and you can save it to Photos/Files. The sender may not see it as viewed. If the media is opened or expired from another official client, or removed by the server, Starkgram cannot recover it. After viewing, Delete permanently removes only this iPhone\u2019s message, cache and Starkgram history, not the server copy or the other person\u2019s.",
-+        "menu.burn": "Delete permanently (local only)",
-+        "burn.confirmTitle": "Delete permanently?",
-+        "burn.confirmText": "Only this iPhone\u2019s copy will be deleted: the message, cached files and Starkgram history for this media. It is not deleted from the server or for the other person, and copies already saved to Photos/Files remain.",
-+        "burn.confirmAction": "Delete permanently",
-+        "viewOnce.reusableTitle": "Reusable media (Starkgram)",
-@@ -1208,0 +1224,1 @@
-+        "reusableViewOnceMedia": "Многоразовые фото/видео view-once/TTL",
-@@ -1510,0 +1527,7 @@
-+        "subgroup.viewOnce": "Медиа view-once/TTL",
-+        "footer.reusableViewOnce": "Входящие фото и видео с view-once или таймером в обычных чатах (не секретные чаты и не платное медиа) остаются видимыми и открываются повторно в Starkgram: локальный таймер не запускается, содержимое не помечается просмотренным, можно сохранить в Фото/Файлы. Отправитель может не увидеть просмотр. Если медиа открыто или истекло в другом официальном клиенте либо удалено сервером, Starkgram не сможет его восстановить. После просмотра Удалить навсегда стирает только на этом iPhone сообщение, кэш и историю Starkgram, а не копию на сервере или у собеседника.",
-+        "menu.burn": "Удалить навсегда (только локально)",
-+        "burn.confirmTitle": "Удалить навсегда?",
-+        "burn.confirmText": "Будет удалена только копия на этом iPhone: сообщение, файлы в кэше и история Starkgram этого медиа. Оно не удаляется с сервера и у собеседника, а копии, уже сохранённые в Фото/Файлы, останутся.",
-+        "burn.confirmAction": "Удалить навсегда",
-+        "viewOnce.reusableTitle": "Многоразовое медиа (Starkgram)",
-diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
---- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
-+++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
-@@ -69,3 +69,4 @@
-             StarkgramSubgroup(key: "subgroup.forwardRestrictions", settings: [.starkForwardEnabled, .hideCopyRestrictions, .liftScreenshotRestrictions]),
-             StarkgramSubgroup(key: "subgroup.icons", settings: [.unlockPremiumAppIcons]),
-+            StarkgramSubgroup(key: "subgroup.viewOnce", settings: [.reusableViewOnceMedia]),
-             StarkgramSubgroup(key: "subgroup.folders", settings: [.unlimitedChatFolders]),
-@@ -277,2 +278,4 @@
-+            case (.unlocks, "subgroup.viewOnce"):
-+                if matches("footer.reusableViewOnce") || matches(subgroup.key) { srow(.footer(strings.t("footer.reusableViewOnce"))) }
-             case (.unlocks, "subgroup.folders"):
-                 if matches("footer.unlimitedFolders") || matches(subgroup.key) { srow(.footer(strings.t("footer.unlimitedFolders"))) }
++
+ 
+     // MARK: - Own accounts (Premium exemption)
+ 
+diff --git a/submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift b/submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift
+index 580977cf..edb978e5 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift
+@@ -82,7 +82,28 @@ func managedAutoremoveMessageOperations(network: Network, postbox: Postbox, isRe
+                     Logger.shared.log("Autoremove", "Performing autoremove for \(entry.messageId), isRemove: \(isRemove)")
+ 
+                     if let message = transaction.getMessage(entry.messageId) {
+-                        if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
++                        // Patch 0046: a media view timer that already
++                        // started (viewed before the unlock, or consumed
++                        // remotely) must not clear/delete reusable timed
++                        // media; strip the timer instead. A chat
++                        // auto-delete timer (autoremove that is not the
++                        // media view timer) still deletes as usual.
++                        let starkgramReusableTimerFired = message.starkgramIsReusableTimedMedia && (!isRemove || message.attributes.contains(where: { attribute in
++                            if let attribute = attribute as? AutoremoveTimeoutMessageAttribute {
++                                return isMediaViewTimer(timeout: attribute.timeout, countdownBeginTime: attribute.countdownBeginTime, media: message.media)
++                            }
++                            return false
++                        }))
++                        if starkgramReusableTimerFired {
++                            let updatedAttributes = message.starkgramAttributesWithoutViewTimer
++                            transaction.updateMessage(message.id, update: { currentMessage in
++                                var storeForwardInfo: StoreMessageForwardInfo?
++                                if let forwardInfo = currentMessage.forwardInfo {
++                                    storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
++                                }
++                                return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: updatedAttributes, media: currentMessage.media))
++                            })
++                        } else if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
+                             _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [entry.messageId])
+                         } else {
+                             transaction.updateMessage(message.id, update: { currentMessage in
 diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift b/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
+index e8ecac4c..0afb3b68 100644
 --- a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
 +++ b/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
-@@ -223,5 +223,59 @@
+@@ -223,5 +223,59 @@ public extension Message {
      var isSelfExpiring: Bool {
          return self.minAutoremoveOrClearTimeout != nil
      }
 -}
--
-+
+ 
 +    /// Patch 0046: incoming photo/video (incl. GIF/instant video) that the
 +    /// reusable view-once/TTL unlock may keep. Secret chats and paid media
 +    /// are always excluded, as are voice/music and already-expired media.
@@ -177,9 +514,10 @@ diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeout
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
+index 5180a009..ddcf7f32 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
-@@ -3,9 +3,28 @@
+@@ -3,9 +3,28 @@ import Postbox
  internal import TelegramApi
  import SwiftSignalKit
  
@@ -209,7 +547,7 @@ diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessage
              var updateMessage = false
              var updatedAttributes = message.attributes
              
-@@ -201,6 +220,24 @@
+@@ -201,6 +220,24 @@ func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: M
              }
          }
          
@@ -234,7 +572,7 @@ diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessage
          let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
          let countdownBeginTime = consumeDate ?? timestamp
          
-@@ -268,3 +268,57 @@
+@@ -268,3 +305,57 @@ func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: M
      }
  }
  
@@ -293,9 +631,10 @@ diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessage
 +    }
 +}
 diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+index bf66baf0..82472921 100644
 --- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
 +++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
-@@ -480,7 +480,14 @@
+@@ -480,7 +480,14 @@ public extension TelegramEngine {
          }
  
          public func markMessageContentAsConsumedInteractively(messageId: MessageId) -> Signal<Void, NoError> {
@@ -311,285 +650,11 @@ diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEng
          }
  
          public func installInteractiveReadMessagesAction(peerId: PeerId, threadId: Int64?) -> Disposable {
-diff --git a/submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift b/submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift
---- a/submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift
-+++ b/submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift
-@@ -82,7 +82,28 @@
-                     Logger.shared.log("Autoremove", "Performing autoremove for \(entry.messageId), isRemove: \(isRemove)")
- 
-                     if let message = transaction.getMessage(entry.messageId) {
--                        if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
-+                        // Patch 0046: a media view timer that already
-+                        // started (viewed before the unlock, or consumed
-+                        // remotely) must not clear/delete reusable timed
-+                        // media; strip the timer instead. A chat
-+                        // auto-delete timer (autoremove that is not the
-+                        // media view timer) still deletes as usual.
-+                        let starkgramReusableTimerFired = message.starkgramIsReusableTimedMedia && (!isRemove || message.attributes.contains(where: { attribute in
-+                            if let attribute = attribute as? AutoremoveTimeoutMessageAttribute {
-+                                return isMediaViewTimer(timeout: attribute.timeout, countdownBeginTime: attribute.countdownBeginTime, media: message.media)
-+                            }
-+                            return false
-+                        }))
-+                        if starkgramReusableTimerFired {
-+                            let updatedAttributes = message.starkgramAttributesWithoutViewTimer
-+                            transaction.updateMessage(message.id, update: { currentMessage in
-+                                var storeForwardInfo: StoreMessageForwardInfo?
-+                                if let forwardInfo = currentMessage.forwardInfo {
-+                                    storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
-+                                }
-+                                return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: updatedAttributes, media: currentMessage.media))
-+                            })
-+                        } else if message.id.peerId.namespace == Namespaces.Peer.SecretChat || isRemove {
-                             _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [entry.messageId])
-                         } else {
-                             transaction.updateMessage(message.id, update: { currentMessage in
-diff --git a/submodules/GalleryUI/Sources/StarkgramBurn.swift b/submodules/GalleryUI/Sources/StarkgramBurn.swift
-new file mode 100644
---- /dev/null
-+++ b/submodules/GalleryUI/Sources/StarkgramBurn.swift
-@@ -0,0 +1,37 @@
-+import Foundation
-+import Display
-+import TelegramCore
-+import AccountContext
-+import TelegramPresentationData
-+import PresentationDataUtils
-+
-+/// Patch 0046: Burn is offered for incoming timed photo/video that is
-+/// reusable under the Sblocchi unlock, or was already viewed with it
-+/// (its view timer has been stripped locally). Secret chats and paid
-+/// media are excluded by `starkgramHasBurnablePhotoOrVideo`.
-+func starkgramCanBurn(context: AccountContext, message: Message) -> Bool {
-+    return message.starkgramHasBurnablePhotoOrVideo
-+        && (message.starkgramIsReusableTimedMedia
-+            || StarkgramSettings.isReusableTimedMediaViewed(accountPeerId: context.account.peerId, messageId: message.id))
-+}
-+
-+func starkgramBurnTitle(presentationData: PresentationData) -> String {
-+    return StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode).t("menu.burn")
-+}
-+
-+/// Confirmation is explicit that Burn is local-only: it never deletes
-+/// from the server or for the other person, and Photos/Files copies
-+/// the user already saved remain.
-+func starkgramBurnConfirmation(context: AccountContext, messageId: MessageId, presentationData: PresentationData, onBurned: @escaping () -> Void) -> ViewController {
-+    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
-+    return textAlertController(context: context, title: strings.t("burn.confirmTitle"), text: strings.t("burn.confirmText"), actions: [
-+        TextAlertAction(type: .destructiveAction, title: strings.t("burn.confirmAction"), action: {
-+            let _ = (context.engine.messages.starkgramBurnMessageLocally(messageId: messageId)).start(next: { burned in
-+                if burned {
-+                    onBurned()
-+                }
-+            })
-+        }),
-+        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
-+    ], actionLayout: .vertical)
-+}
-diff --git a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
---- a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
-+++ b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
-@@ -240,6 +241,13 @@
-     
-     @objc func donePressed() {
-         self.dismiss(forceAway: false)
-+    }
-+
-+    @objc func burnPressed() {
-+        let controller = starkgramBurnConfirmation(context: self.context, messageId: self.messageId, presentationData: self.presentationData, onBurned: { [weak self] in
-+            self?.dismiss(forceAway: true)
-+        })
-+        self.present(controller, in: .window(.root))
-     }
-     
-     public override func loadDisplayNode() {
-@@ -369,7 +377,12 @@
-                             }
-                         }
-                         
--                        if let beginTimeAndTimeout = beginTimeAndTimeout {
-+                        // Patch 0046: reusable timed media shows no
-+                        // countdown/flame and a reusable title instead.
-+                        if starkgramCanBurn(context: strongSelf.context, message: message) {
-+                            strongSelf.controllerNode.beginTimeAndTimeout = nil
-+                            strongSelf.title = StarkgramStrings(languageCode: strongSelf.presentationData.strings.primaryComponent.languageCode).t("viewOnce.reusableTitle")
-+                        } else if let beginTimeAndTimeout = beginTimeAndTimeout {
-                             strongSelf.controllerNode.beginTimeAndTimeout = beginTimeAndTimeout
-                         }
-                         
-@@ -528,8 +541,19 @@
-                     }
-                 }
-                                 
-+                // Patch 0046: dedicated Burn button (red) in the viewer
-+                // for reusable timed media; save/share unlock below by
-+                // not forcing copy protection on eligible media. Real
-+                // copy protection, secret chats and paid media stay as-is.
-+                if starkgramCanBurn(context: self.context, message: message) {
-+                    let burnItem = UIBarButtonItem(title: StarkgramStrings(languageCode: self.presentationData.strings.primaryComponent.languageCode).t("menu.burn"), style: .plain, target: self, action: #selector(self.burnPressed))
-+                    burnItem.tintColor = UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0)
-+                    self.navigationItem.rightBarButtonItem = burnItem
-+                } else {
-+                    self.navigationItem.rightBarButtonItem = nil
-+                }
-                 let entry = GalleryEntry(entry: MessageHistoryEntry(message: message, isRead: false, location: nil, monthLocation: nil, attributes: MutableMessageHistoryEntryAttributes(authorIsContact: false)))
--                guard let item = galleryItemForEntry(context: self.context, presentationData: self.presentationData, entry: entry, streamVideos: false, hideControls: true, isSecret: true, playbackRate: { nil }, peerIsCopyProtected: true, tempFilePath: tempFilePath, playbackCompleted: { [weak self] in
-+                guard let item = galleryItemForEntry(context: self.context, presentationData: self.presentationData, entry: entry, streamVideos: false, hideControls: true, isSecret: true, playbackRate: { nil }, peerIsCopyProtected: starkgramCanBurn(context: self.context, message: message) ? message.isCopyProtected() : true, tempFilePath: tempFilePath, playbackCompleted: { [weak self] in
-                     if let self {
-                         if self.currentNodeMessageIsViewOnce || (duration < 30.0 && !self.currentMessageIsDismissed) {
-                             if let node = self.controllerNode.pager.centralItemNode() as? UniversalVideoGalleryItemNode {
-diff --git a/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift b/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
---- a/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
-+++ b/submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift
-@@ -907,7 +908,11 @@
-         }
-         var canFullscreen = false
-         var canDelete: Bool
--        var canShare = !message.containsSecretMedia && !Namespaces.Message.allNonRegular.contains(message.id.namespace) && message.adAttribute == nil
-+        // Patch 0046: reusable/viewed timed photo/video can be shared
-+        // (save to Photos/Files) like normal media; secret-chat and
-+        // paid media stay blocked via the predicate.
-+        let starkgramReusable = starkgramCanBurn(context: self.context, message: message)
-+        var canShare = (!message.containsSecretMedia || starkgramReusable) && !Namespaces.Message.allNonRegular.contains(message.id.namespace) && message.adAttribute == nil
-                 
-         var canEdit = false
-         var isImage = false
-@@ -992,8 +997,13 @@
-             canEdit = false
-         }
-         
--        if message.containsSecretMedia {
-+        if message.containsSecretMedia && !starkgramReusable {
-             canDelete = false
-+        }
-+        if starkgramReusable {
-+            // The footer trash button is Burn for these messages:
-+            // local-only permanent deletion, never delete-for-everyone.
-+            canDelete = true
-         }
-         
-         if let _ = message.adAttribute {
-@@ -1650,6 +1660,13 @@
-     }
-     
-     @objc func deleteButtonPressed() {
-+        if let currentMessage = self.currentMessage, starkgramCanBurn(context: self.context, message: currentMessage) {
-+            let controller = starkgramBurnConfirmation(context: self.context, messageId: currentMessage.id, presentationData: self.presentationData, onBurned: { [weak self] in
-+                self?.controllerInteraction?.dismissController()
-+            })
-+            self.controllerInteraction?.presentController(controller, nil)
-+            return
-+        }
-         if let currentMessage = self.currentMessage {
-             let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.MessageGroup(id: currentMessage.id))
-             |> deliverOnMainQueue).start(next: { [weak self] messages in
-diff --git a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
---- a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
-+++ b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
-@@ -464,7 +464,7 @@
-         self.translateToLanguage = translateToLanguage
-         self.peerIsCopyProtected = peerIsCopyProtected
-         self.isSecret = isSecret
--        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || message.isCopyProtected() || peerIsCopyProtected || isSecret || message.paidContent != nil
-+        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || message.isCopyProtected() || peerIsCopyProtected || (isSecret && !starkgramCanBurn(context: self.context, message: message)) || message.paidContent != nil
-         self.updateFooter(animated: false)
-         
-         var title: String?
-@@ -738,7 +738,7 @@
-                     f(.default)
-                 })))
-                 
--                if !message.isCopyProtected() && !message.containsSecretMedia && !self.peerIsCopyProtected && message.paidContent == nil, let media = self.contextAndMedia?.1 {
-+                if !message.isCopyProtected() && (!message.containsSecretMedia || starkgramCanBurn(context: self.context, message: message)) && !self.peerIsCopyProtected && message.paidContent == nil, let media = self.contextAndMedia?.1 {
-                     items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Gallery_CreateSticker, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Sticker"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
-                         f(.default)
-                         guard let self else {
-@@ -803,6 +803,19 @@
-                 })))
-             }
-             
-+            if let message = self.message, starkgramCanBurn(context: self.context, message: message) {
-+                items.append(.action(ContextMenuActionItem(text: starkgramBurnTitle(presentationData: self.presentationData), textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { [weak self] _, f in
-+                    f(.default)
-+                    guard let self else {
-+                        return
-+                    }
-+                    let controller = starkgramBurnConfirmation(context: self.context, messageId: message.id, presentationData: self.presentationData, onBurned: { [weak self] in
-+                        (self?.galleryController() as? GalleryController)?.dismiss()
-+                    })
-+                    self.galleryController()?.present(controller, in: .window(.root))
-+                })))
-+            }
-+
-             if self.canDelete() {
-                 items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Common_Delete, textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { [weak self] _, f in
-                     f(.default)
-diff --git a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
---- a/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
-+++ b/submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift
-@@ -3702,7 +3702,7 @@
-                     }
-                 }
-             } else {
--                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
-+                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && (!message.containsSecretMedia || starkgramCanBurn(context: strongSelf.context, message: message)) && !item.peerIsCopyProtected && message.paidContent == nil {
-                     items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_MenuSaveToGallery, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { c, _ in
-                         guard let self else {
-                             c?.dismiss(result: .default, completion: nil)
-@@ -3849,6 +3849,19 @@
-                     })))
-                 }
-                 
-+                if let (message, _, _) = strongSelf.contentInfo(), starkgramCanBurn(context: strongSelf.context, message: message) {
-+                    items.append(.action(ContextMenuActionItem(text: starkgramBurnTitle(presentationData: strongSelf.presentationData), textColor: .destructive, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) }, action: { [weak self] _, f in
-+                        f(.default)
-+                        guard let self else {
-+                            return
-+                        }
-+                        let controller = starkgramBurnConfirmation(context: self.context, messageId: message.id, presentationData: self.presentationData, onBurned: { [weak self] in
-+                            (self?.galleryController() as? GalleryController)?.dismiss()
-+                        })
-+                        self.galleryController()?.present(controller, in: .window(.root))
-+                    })))
-+                }
-+
-                 if !items.isEmpty {
-                     items.append(.separator)
-                 }
-@@ -3876,7 +3889,7 @@
-                     })))
-                 }
-                 
--                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
-+                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.isCopyProtected() && (!message.containsSecretMedia || starkgramCanBurn(context: strongSelf.context, message: message)) && !item.peerIsCopyProtected && message.paidContent == nil {
-                     let context = strongSelf.context
-                     var videoReference: AnyMediaReference?
-                     if let video = image.video {
-diff --git a/submodules/GalleryUI/Sources/GalleryController.swift b/submodules/GalleryUI/Sources/GalleryController.swift
---- a/submodules/GalleryUI/Sources/GalleryController.swift
-+++ b/submodules/GalleryUI/Sources/GalleryController.swift
-@@ -305,7 +305,7 @@
-     
-     if let image = media as? TelegramMediaImage {
-         if let file = image.video {
--            let captureProtected = message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected))
-+            let captureProtected = (message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout) && !starkgramCanBurn(context: context, message: message) || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected))
-             
-             var originData = GalleryItemOriginData(title: message.effectiveAuthor.flatMap(EnginePeer.init)?.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder), timestamp: message.timestamp)
-             if Namespaces.Message.allNonRegular.contains(message.id.namespace) {
-@@ -362,7 +362,7 @@
-     } else if let file = media as? TelegramMediaFile {
-         if file.isVideo {
-             let content: UniversalVideoContent
--            let captureProtected = message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected))
-+            let captureProtected = (message.containsSecretMedia || message.minAutoremoveOrClearTimeout == viewOnceTimeout) && !starkgramCanBurn(context: context, message: message) || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected))
-             if file.isAnimated {
-                 content = NativeVideoContent(id: .message(message.stableId, file.fileId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: file), imageReference: mediaImage.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), loopVideo: true, enableSound: false, tempFilePath: tempFilePath, captureProtected: captureProtected, storeAfterDownload: generateStoreAfterDownload?(message, file))
-             } else {
 diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index ee9aec36..84a4728f 100644
 --- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 +++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
-@@ -2086,6 +2086,32 @@
+@@ -2086,6 +2086,32 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                      controllerInteraction.navigationController()?.pushViewController(starkgramMessageShotController(context: context, message: EngineMessage(message)))
                  })))
              }
@@ -623,9 +688,10 @@ diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift 
                  actions.append(.action(ContextMenuActionItem(text: StarkgramStrings(languageCode: chatPresentationInterfaceState.strings.primaryComponent.languageCode).t("menu.addFilter"), icon: { theme in
                      return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.actionSheet.primaryTextColor)
 diff --git a/submodules/TelegramUI/Sources/StoreDownloadedMedia.swift b/submodules/TelegramUI/Sources/StoreDownloadedMedia.swift
+index 4c17d35e..6fb6b004 100644
 --- a/submodules/TelegramUI/Sources/StoreDownloadedMedia.swift
 +++ b/submodules/TelegramUI/Sources/StoreDownloadedMedia.swift
-@@ -302,7 +302,10 @@
+@@ -302,7 +302,10 @@ final class DownloadedMediaStoreManagerImpl: DownloadedMediaStoreManager {
                  return
              }
              for item in items {

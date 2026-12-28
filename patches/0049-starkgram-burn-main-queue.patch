@@ -1,0 +1,22 @@
+diff --git a/submodules/GalleryUI/Sources/StarkgramBurn.swift b/submodules/GalleryUI/Sources/StarkgramBurn.swift
+index 186e7682..b512f6c4 100644
+--- a/submodules/GalleryUI/Sources/StarkgramBurn.swift
++++ b/submodules/GalleryUI/Sources/StarkgramBurn.swift
+@@ -1,6 +1,7 @@
+ import Foundation
+ import Display
+ import Postbox
++import SwiftSignalKit
+ import TelegramCore
+ import AccountContext
+ import TelegramPresentationData
+@@ -27,7 +28,8 @@ func starkgramBurnConfirmation(context: AccountContext, messageId: MessageId, pr
+     let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+     return textAlertController(context: context, title: strings.t("burn.confirmTitle"), text: strings.t("burn.confirmText"), actions: [
+         TextAlertAction(type: .destructiveAction, title: strings.t("burn.confirmAction"), action: {
+-            let _ = (context.engine.messages.starkgramBurnMessageLocally(messageId: messageId)).start(next: { burned in
++            let _ = (context.engine.messages.starkgramBurnMessageLocally(messageId: messageId)
++            |> deliverOnMainQueue).start(next: { burned in
+                 if burned {
+                     onBurned()
+                 }

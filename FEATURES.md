@@ -296,3 +296,14 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       marker sticker audio (tag in-file + filename), vecchio marker
       bio e vecchi tag release restano accettati in silenzio.
       Bundle ID invariato. Da compilare/provare su iPhone.
+
+- [~] Patch 0040 — menu Starkgram in ordine Leadgram (Chat, Privacy,
+      Sblocchi, Aspetto, Media, Altro, poi chat nascoste, aggiornamenti,
+      supporto, info; niente Flex/Premium, Premium locale disattivato),
+      riga Starkgram sotto Il mio profilo, accenti rosso/oro, preset
+      rapidi, JSON export/import, reset; login animato rosso/oro
+      (telefono/codice/password, Reduce Motion rispettato); Ghost:
+      attivarlo spegne tutti gli invii (letto/visto/online/typing/
+      upload), online riportato offline subito, diagnostica in Privacy;
+      fix emoji custom nera appena inviata/ricevuta. Da compilare e
+      provare su iPhone.

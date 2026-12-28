@@ -195,10 +195,14 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       direzioni in chat private non-bot, per account; lista chi
       messaggiare oggi, ripristino streak finita ieri entro mezzanotte,
       widget Home/Lock Screen (snapshot locale in app group). Niente server.
-- [~] Sign-in (patch 0021): pulsante visibile "Accedi con codice QR"
-      (token nativo tg://login, prima solo debug), tap bandiera scelta
-      paese on/off, transizioni numero→codice→password on/off (native
-      animate). Auth non modificata.
+- [~] Sign-in (patch 0021+0055): pulsante visibile "Accedi con codice QR"
+      (token nativo tg://login, prima solo debug) con scheda dedicata
+      centrata, istruzioni it/en/ru, chiusura/ritorno al numero e
+      refresh token solo a scheda aperta; login animato Starkgram con
+      entrata a molla, bob e orbita visibili (stop fuori finestra,
+      Reduce Motion statico); tap bandiera scelta paese on/off,
+      transizioni numero→codice→password on/off (native animate).
+      Auth non modificata.
 - [~] Trascrizione vocali on-device senza Premium (patch 0020): toggle
       forza il percorso locale tinyasr già presente in 13.5 (mai server
       quando attivo); se modello lingua/dispositivo non supportati, la

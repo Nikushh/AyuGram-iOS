@@ -1,0 +1,449 @@
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+index 30089022..68a9a087 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -325,6 +325,21 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+     
+     private var qrNode: ASImageNode?
+     private let qrButtonNode = ASButtonNode()
++    // Starkgram QR sign-in overlay (patch 0055): dedicated dimmed card,
++    // centered and sized to the screen. The old code dropped the QR
++    // image at a fixed top-left frame and never re-ran layout, so it
++    // covered the close button and title with no instructions or way
++    // back except tapping the same link again.
++    private let qrDimNode = ASDisplayNode()
++    private let qrCardNode = ASDisplayNode()
++    private let qrTitleNode = ASTextNode()
++    private let qrInstructionsNode = ASTextNode()
++    private let qrCloseButtonNode = ASButtonNode()
++    private let qrUsePhoneButtonNode = ASButtonNode()
++    private var qrOverlayVisible = false
++    private var lastLayoutSize: CGSize = .zero
++    private var lastLayoutTopInset: CGFloat = 0.0
++    private var lastLayoutBottomInset: CGFloat = 0.0
+     private let exportTokenDisposable = MetaDisposable()
+     private let tokenEventsDisposable = MetaDisposable()
+     var accountUpdated: ((UnauthorizedAccount) -> Void)?
+@@ -453,6 +468,29 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+             self.qrButtonNode.addTarget(self, action: #selector(self.debugQrTap(_:)), forControlEvents: .touchUpInside)
+             self.addSubnode(self.qrButtonNode)
+         }
++        // QR overlay, hidden until the QR link is tapped. Added last so
++        // it sits above the phone form; layout in containerLayoutUpdated
++        // and layoutQrOverlay (also called immediately on show, since
++        // adding a subnode does not re-run container layout).
++        let starkgramStrings = StarkgramStrings(languageCode: strings.primaryComponent.languageCode)
++        self.qrDimNode.backgroundColor = UIColor.black.withAlphaComponent(0.72)
++        self.qrCardNode.backgroundColor = theme.list.plainBackgroundColor
++        self.qrCardNode.cornerRadius = 24.0
++        self.qrCardNode.clipsToBounds = true
++        self.qrCardNode.borderWidth = 1.0
++        self.qrCardNode.borderColor = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 0.55)
++        self.qrTitleNode.attributedText = NSAttributedString(string: starkgramStrings.t("signIn.qrTitle"), font: Font.bold(22.0), textColor: theme.list.itemPrimaryTextColor, paragraphAlignment: .center)
++        self.qrTitleNode.maximumNumberOfLines = 2
++        self.qrInstructionsNode.attributedText = NSAttributedString(string: starkgramStrings.t("signIn.qrInstructions"), font: Font.regular(15.0), textColor: theme.list.itemPrimaryTextColor, paragraphAlignment: .center)
++        self.qrInstructionsNode.maximumNumberOfLines = 0
++        self.qrCloseButtonNode.setTitle("✕", with: Font.semibold(18.0), with: theme.list.itemPrimaryTextColor, for: [])
++        self.qrCloseButtonNode.addTarget(self, action: #selector(self.qrCloseTap(_:)), forControlEvents: .touchUpInside)
++        self.qrUsePhoneButtonNode.setTitle(starkgramStrings.t("signIn.qrUsePhone"), with: Font.semibold(17.0), with: theme.list.itemAccentColor, for: [])
++        self.qrUsePhoneButtonNode.addTarget(self, action: #selector(self.qrCloseTap(_:)), forControlEvents: .touchUpInside)
++        for node in [self.qrDimNode, self.qrCardNode, self.qrTitleNode, self.qrInstructionsNode, self.qrCloseButtonNode, self.qrUsePhoneButtonNode] {
++            node.isHidden = true
++            self.addSubnode(node)
++        }
+         self.animationNode.isHidden = true
+         self.addSubnode(self.animationNode)
+         self.addSubnode(self.starkgramLoginNode)
+@@ -517,6 +555,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         super.didLoad()
+         
+         self.titleNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugTap(_:))))
++        self.qrDimNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.qrCloseTap(_:))))
+         #if DEBUG && false
+         self.noticeNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugQrTap(_:))))
+         #endif
+@@ -684,11 +723,11 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         
+         transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
+         self.qrButtonNode.frame = CGRect(origin: CGPoint(x: buttonFrame.minX, y: buttonFrame.minY - 48.0), size: CGSize(width: buttonFrame.width, height: 40.0))
+-        if let qrNode = self.qrNode {
+-            qrNode.frame = CGRect(origin: CGPoint(x: floor((layout.size.width - 220.0) / 2.0), y: insets.top + 90.0), size: CGSize(width: 220.0, height: 220.0))
+-            qrNode.backgroundColor = .white
+-            qrNode.cornerRadius = 16.0
+-            qrNode.clipsToBounds = true
++        self.lastLayoutSize = layout.size
++        self.lastLayoutTopInset = insets.top
++        self.lastLayoutBottomInset = insets.bottom
++        if self.qrOverlayVisible {
++            self.layoutQrOverlay()
+         }
+         
+         self.animationNode.updateLayout(size: animationSize)
+@@ -737,24 +776,73 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+     }
+     
+     @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {
+-        if self.qrNode != nil {
+-            self.qrNode?.removeFromSupernode()
+-            self.qrNode = nil
+-            self.exportTokenDisposable.set(nil)
++        if self.qrOverlayVisible {
++            self.hideQrOverlay()
+             return
+         }
++        self.qrOverlayVisible = true
+         if self.qrNode == nil {
+             let qrNode = ASImageNode()
+-            qrNode.frame = CGRect(origin: CGPoint(x: 16.0, y: 64.0 + 16.0), size: CGSize(width: 200.0, height: 200.0))
++            qrNode.backgroundColor = .white
++            qrNode.cornerRadius = 16.0
++            qrNode.clipsToBounds = true
++            qrNode.contentMode = .scaleAspectFit
+             self.qrNode = qrNode
+             self.addSubnode(qrNode)
+-            
+-            self.refreshQrToken()
+         }
++        // Overlay above everything added since init.
++        for node in [self.qrDimNode, self.qrCardNode, self.qrTitleNode, self.qrInstructionsNode, self.qrCloseButtonNode, self.qrUsePhoneButtonNode, self.qrNode] as [ASDisplayNode?] {
++            if let node {
++                node.removeFromSupernode()
++                node.isHidden = false
++                self.addSubnode(node)
++            }
++        }
++        self.view.endEditing(true)
++        // Frame everything now from the last container layout: adding
++        // subnodes alone never re-runs containerLayoutUpdated, which
++        // is exactly how the QR ended up stuck top-left before.
++        self.layoutQrOverlay()
++        self.refreshQrToken()
++    }
++
++    @objc private func qrCloseTap(_ recognizer: UITapGestureRecognizer) {
++        self.hideQrOverlay()
++    }
++
++    private func hideQrOverlay() {
++        self.qrOverlayVisible = false
++        self.exportTokenDisposable.set(nil)
++        for node in [self.qrDimNode, self.qrCardNode, self.qrTitleNode, self.qrInstructionsNode, self.qrCloseButtonNode, self.qrUsePhoneButtonNode] {
++            node.isHidden = true
++        }
++        self.qrNode?.isHidden = true
++    }
++
++    private func layoutQrOverlay() {
++        let size = self.lastLayoutSize.width > 0 ? self.lastLayoutSize : self.bounds.size
++        guard size.width > 0, size.height > 0 else {
++            return
++        }
++        self.qrDimNode.frame = CGRect(origin: .zero, size: size)
++        let cardWidth = min(340.0, size.width - 32.0)
++        let qrSize = min(240.0, cardWidth - 48.0)
++        let titleSize = self.qrTitleNode.measure(CGSize(width: cardWidth - 72.0, height: .greatestFiniteMagnitude))
++        let instructionsSize = self.qrInstructionsNode.measure(CGSize(width: cardWidth - 40.0, height: .greatestFiniteMagnitude))
++        let cardHeight = 20.0 + titleSize.height + 16.0 + qrSize + 16.0 + instructionsSize.height + 12.0 + 44.0 + 12.0
++        let availableHeight = size.height - self.lastLayoutTopInset - self.lastLayoutBottomInset - 24.0
++        let cardY = max(self.lastLayoutTopInset + 12.0, self.lastLayoutTopInset + floor((availableHeight - cardHeight) / 2.0))
++        let cardFrame = CGRect(x: floor((size.width - cardWidth) / 2.0), y: cardY, width: cardWidth, height: cardHeight)
++        self.qrCardNode.frame = cardFrame
++        self.qrTitleNode.frame = CGRect(x: cardFrame.minX + 36.0, y: cardFrame.minY + 20.0, width: cardWidth - 72.0, height: titleSize.height)
++        self.qrCloseButtonNode.frame = CGRect(x: cardFrame.maxX - 48.0, y: cardFrame.minY + 8.0, width: 40.0, height: 40.0)
++        self.qrNode?.frame = CGRect(x: floor((size.width - qrSize) / 2.0), y: cardFrame.minY + 20.0 + titleSize.height + 16.0, width: qrSize, height: qrSize)
++        self.qrInstructionsNode.frame = CGRect(x: cardFrame.minX + 20.0, y: cardFrame.minY + 20.0 + titleSize.height + 16.0 + qrSize + 16.0, width: cardWidth - 40.0, height: instructionsSize.height)
++        self.qrUsePhoneButtonNode.frame = CGRect(x: cardFrame.minX + 20.0, y: cardFrame.maxY - 56.0, width: cardWidth - 40.0, height: 44.0)
+     }
+     
+     private func refreshQrToken() {
+-        guard let account = self.account else {
++        guard self.qrOverlayVisible, let account = self.account else {
+             return
+         }
+         let sharedContext = self.sharedContext
+@@ -790,7 +878,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+                         return
+                     }
+                     
+-                    let context = generate(TransformImageArguments(corners: ImageCorners(), imageSize: CGSize(width: 200.0, height: 200.0), boundingSize: CGSize(width: 200.0, height: 200.0), intrinsicInsets: UIEdgeInsets()))
++                    let context = generate(TransformImageArguments(corners: ImageCorners(), imageSize: CGSize(width: 480.0, height: 480.0), boundingSize: CGSize(width: 480.0, height: 480.0), intrinsicInsets: UIEdgeInsets()))
+                     if let image = context?.generateImage() {
+                         strongSelf.qrNode?.image = image
+                     }
+diff --git a/submodules/AuthorizationUI/Sources/StarkgramLoginAnimationNode.swift b/submodules/AuthorizationUI/Sources/StarkgramLoginAnimationNode.swift
+index 20bc2547..c1f30f65 100644
+--- a/submodules/AuthorizationUI/Sources/StarkgramLoginAnimationNode.swift
++++ b/submodules/AuthorizationUI/Sources/StarkgramLoginAnimationNode.swift
+@@ -2,11 +2,13 @@ import Foundation
+ import UIKit
+ import AsyncDisplayKit
+ 
+-/// Starkgram animated login emblem (patch 0040): an original,
+-/// code-drawn red paper plane orbiting a gold arc-reactor ring.
+-/// No copied assets. Shown on the phone, code and password screens
+-/// in place of the stock intro animation. With Reduce Motion on,
+-/// the emblem is drawn once and never animates.
++/// Starkgram animated login emblem: an original, code-drawn red paper
++/// plane orbiting a gold arc-reactor ring, with a gentle bob and a
++/// spring entrance, in the spirit of the animated login mascots of
++/// other clients. No copied assets. Shown on the phone, code and
++/// password screens in place of the stock intro animation.
++/// Animations are pure Core Animation (no timers), pause as soon as
++/// the emblem leaves the window, and never run with Reduce Motion on.
+ final class StarkgramLoginAnimationNode: ASDisplayNode {
+     private let emblemView = StarkgramLoginEmblemView()
+ 
+@@ -21,22 +23,33 @@ final class StarkgramLoginAnimationNode: ASDisplayNode {
+         self.view.addSubview(self.emblemView)
+         self.emblemView.frame = self.view.bounds
+         self.emblemView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+-        self.emblemView.startAnimatingIfNeeded()
+     }
+ 
+     override func layout() {
+         super.layout()
+         self.emblemView.frame = self.bounds
+     }
++
++    override func willEnterHierarchy() {
++        super.willEnterHierarchy()
++        self.emblemView.setAnimating(true)
++    }
++
++    override func didExitHierarchy() {
++        super.didExitHierarchy()
++        self.emblemView.setAnimating(false)
++    }
+ }
+ 
+ private final class StarkgramLoginEmblemView: UIView {
++    private let glowLayer = CAShapeLayer()
+     private let ringLayer = CAShapeLayer()
+     private let innerRingLayer = CAShapeLayer()
+     private let coreLayer = CAShapeLayer()
+     private let planeLayer = CAShapeLayer()
+     private let orbitLayer = CALayer()
+-    private var didStart = false
++    private var isAnimating = false
++    private var didEntrance = false
+ 
+     private static let red = UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0)
+     private static let gold = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0)
+@@ -46,6 +59,9 @@ private final class StarkgramLoginEmblemView: UIView {
+         self.isUserInteractionEnabled = false
+         self.backgroundColor = .clear
+ 
++        self.glowLayer.fillColor = Self.gold.withAlphaComponent(0.14).cgColor
++        self.glowLayer.strokeColor = UIColor.clear.cgColor
++
+         self.ringLayer.fillColor = UIColor.clear.cgColor
+         self.ringLayer.strokeColor = Self.gold.cgColor
+         self.ringLayer.lineCap = .round
+@@ -58,14 +74,19 @@ private final class StarkgramLoginEmblemView: UIView {
+         self.innerRingLayer.strokeStart = 0.1
+         self.innerRingLayer.strokeEnd = 0.72
+ 
+-        self.coreLayer.fillColor = Self.gold.withAlphaComponent(0.9).cgColor
++        self.coreLayer.fillColor = Self.gold.withAlphaComponent(0.95).cgColor
+         self.coreLayer.strokeColor = Self.red.cgColor
+ 
+         // Original paper-plane silhouette, drawn from points.
+         self.planeLayer.fillColor = Self.red.cgColor
+         self.planeLayer.strokeColor = Self.gold.cgColor
+         self.planeLayer.lineJoin = .round
++        self.planeLayer.shadowColor = Self.red.cgColor
++        self.planeLayer.shadowOpacity = 0.45
++        self.planeLayer.shadowRadius = 5.0
++        self.planeLayer.shadowOffset = .zero
+ 
++        self.layer.addSublayer(self.glowLayer)
+         self.layer.addSublayer(self.ringLayer)
+         self.layer.addSublayer(self.innerRingLayer)
+         self.layer.addSublayer(self.coreLayer)
+@@ -85,24 +106,32 @@ private final class StarkgramLoginEmblemView: UIView {
+         }
+         let center = CGPoint(x: self.bounds.midX, y: self.bounds.midY)
+         let ringRadius = side * 0.36
+-        self.ringLayer.frame = self.bounds
+-        self.ringLayer.lineWidth = max(2.0, side * 0.035)
++
++        // Position/bounds, never frame: frame is undefined while a
++        // transform animation is running and snapping it in layout
++        // froze the orbit at its rest pose on device.
++        for layer in [self.glowLayer, self.ringLayer, self.innerRingLayer, self.coreLayer, self.orbitLayer] {
++            layer.bounds = self.bounds
++            layer.position = center
++        }
++
++        self.glowLayer.path = UIBezierPath(arcCenter: center, radius: ringRadius * 1.12, startAngle: 0, endAngle: CGFloat.pi * 2.0, clockwise: true).cgPath
++
++        self.ringLayer.lineWidth = max(2.5, side * 0.04)
+         self.ringLayer.path = UIBezierPath(arcCenter: center, radius: ringRadius, startAngle: 0, endAngle: CGFloat.pi * 2.0, clockwise: true).cgPath
+ 
+-        self.innerRingLayer.frame = self.bounds
+-        self.innerRingLayer.lineWidth = max(1.5, side * 0.022)
++        self.innerRingLayer.lineWidth = max(2.0, side * 0.026)
+         self.innerRingLayer.path = UIBezierPath(arcCenter: center, radius: ringRadius * 0.78, startAngle: 0, endAngle: CGFloat.pi * 2.0, clockwise: true).cgPath
+ 
+         let coreRadius = side * 0.11
+-        self.coreLayer.frame = self.bounds
+         self.coreLayer.lineWidth = max(1.5, side * 0.02)
+         self.coreLayer.path = UIBezierPath(arcCenter: center, radius: coreRadius, startAngle: 0, endAngle: CGFloat.pi * 2.0, clockwise: true).cgPath
+ 
+         // Plane sits on the ring; the orbit layer rotates around center.
+-        self.orbitLayer.frame = self.bounds
+-        let planeSize = side * 0.34
++        let planeSize = side * 0.36
+         let planeOrigin = CGPoint(x: center.x + ringRadius - planeSize * 0.5, y: center.y - planeSize * 0.5)
+-        self.planeLayer.frame = CGRect(origin: planeOrigin, size: CGSize(width: planeSize, height: planeSize))
++        self.planeLayer.bounds = CGRect(origin: .zero, size: CGSize(width: planeSize, height: planeSize))
++        self.planeLayer.position = CGPoint(x: planeOrigin.x + planeSize * 0.5, y: planeOrigin.y + planeSize * 0.5)
+         let path = UIBezierPath()
+         path.move(to: CGPoint(x: planeSize * 0.98, y: planeSize * 0.08))
+         path.addLine(to: CGPoint(x: planeSize * 0.10, y: planeSize * 0.52))
+@@ -114,44 +143,96 @@ private final class StarkgramLoginEmblemView: UIView {
+         self.planeLayer.lineWidth = max(1.0, side * 0.014)
+     }
+ 
+-    func startAnimatingIfNeeded() {
+-        guard !self.didStart else {
++    override func willMove(toWindow newWindow: UIWindow?) {
++        super.willMove(toWindow: newWindow)
++        if newWindow == nil {
++            self.setAnimating(false)
++        } else if !self.isHidden {
++            self.setAnimating(true)
++        }
++    }
++
++    func setAnimating(_ animating: Bool) {
++        guard animating != self.isAnimating else {
+             return
+         }
+-        self.didStart = true
+-        // Respect Reduce Motion: static emblem, no animation at all.
+-        guard !UIAccessibility.isReduceMotionEnabled else {
++        self.isAnimating = animating
++        guard animating, !UIAccessibility.isReduceMotionEnabled else {
++            self.layer.removeAllAnimations()
++            self.orbitLayer.removeAllAnimations()
++            self.innerRingLayer.removeAllAnimations()
++            self.ringLayer.removeAllAnimations()
++            self.coreLayer.removeAllAnimations()
++            self.glowLayer.removeAllAnimations()
+             return
+         }
++
++        if !self.didEntrance {
++            self.didEntrance = true
++            let entrance = CASpringAnimation(keyPath: "transform.scale")
++            entrance.fromValue = 0.55
++            entrance.toValue = 1.0
++            entrance.damping = 9.0
++            entrance.initialVelocity = 4.0
++            entrance.duration = entrance.settlingDuration
++            self.layer.add(entrance, forKey: "starkgramEntrance")
++            let fadeIn = CABasicAnimation(keyPath: "opacity")
++            fadeIn.fromValue = 0.0
++            fadeIn.toValue = 1.0
++            fadeIn.duration = 0.35
++            self.layer.add(fadeIn, forKey: "starkgramFadeIn")
++        }
++
++        // Gentle bob, like an idle mascot.
++        let bob = CABasicAnimation(keyPath: "transform.translation.y")
++        bob.fromValue = -3.0
++        bob.toValue = 3.0
++        bob.duration = 1.5
++        bob.autoreverses = true
++        bob.repeatCount = .infinity
++        bob.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
++        self.layer.add(bob, forKey: "starkgramBob")
++
+         let orbit = CABasicAnimation(keyPath: "transform.rotation.z")
+         orbit.fromValue = 0.0
+         orbit.toValue = CGFloat.pi * 2.0
+-        orbit.duration = 7.0
++        orbit.duration = 3.6
+         orbit.repeatCount = .infinity
+         orbit.timingFunction = CAMediaTimingFunction(name: .linear)
+         self.orbitLayer.add(orbit, forKey: "starkgramOrbit")
+ 
++        let ring = CABasicAnimation(keyPath: "transform.rotation.z")
++        ring.fromValue = 0.0
++        ring.toValue = CGFloat.pi * 2.0
++        ring.duration = 9.0
++        ring.repeatCount = .infinity
++        ring.timingFunction = CAMediaTimingFunction(name: .linear)
++        self.ringLayer.add(ring, forKey: "starkgramRing")
++
+         let counter = CABasicAnimation(keyPath: "transform.rotation.z")
+         counter.fromValue = 0.0
+         counter.toValue = -CGFloat.pi * 2.0
+-        counter.duration = 11.0
++        counter.duration = 5.5
+         counter.repeatCount = .infinity
+         counter.timingFunction = CAMediaTimingFunction(name: .linear)
+         self.innerRingLayer.add(counter, forKey: "starkgramInnerRing")
+ 
+         let pulse = CABasicAnimation(keyPath: "transform.scale")
+-        pulse.fromValue = 0.92
+-        pulse.toValue = 1.08
+-        pulse.duration = 1.6
++        pulse.fromValue = 0.88
++        pulse.toValue = 1.14
++        pulse.duration = 1.1
+         pulse.autoreverses = true
+         pulse.repeatCount = .infinity
+         pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+         self.coreLayer.add(pulse, forKey: "starkgramCorePulse")
+ 
+-        let fadeIn = CABasicAnimation(keyPath: "opacity")
+-        fadeIn.fromValue = 0.0
+-        fadeIn.toValue = 1.0
+-        fadeIn.duration = 0.45
+-        self.layer.add(fadeIn, forKey: "starkgramFadeIn")
++        let glow = CABasicAnimation(keyPath: "opacity")
++        glow.fromValue = 0.45
++        glow.toValue = 1.0
++        glow.duration = 1.1
++        glow.autoreverses = true
++        glow.repeatCount = .infinity
++        glow.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
++        self.glowLayer.add(glow, forKey: "starkgramGlow")
+     }
+ }
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 0d266c4f..5b1bae1a 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -22,6 +22,9 @@ public struct StarkgramStrings {
+     }
+     static let it: [String: String] = [
+         "signIn.qr": "Accedi con codice QR",
++        "signIn.qrTitle": "Accedi con codice QR",
++        "signIn.qrInstructions": "Apri Telegram su un altro dispositivo, vai in Impostazioni → Dispositivi → Collega dispositivo desktop e inquadra questo codice.",
++        "signIn.qrUsePhone": "Usa il numero di telefono",
+         "streaks.title": "Streak",
+         "streaks.today": "Scrivi oggi",
+         "streaks.restore": "Ripristina",
+@@ -584,6 +587,9 @@ public struct StarkgramStrings {
+     ]
+     static let en: [String: String] = [
+         "signIn.qr": "Log in with QR code",
++        "signIn.qrTitle": "Log in with QR code",
++        "signIn.qrInstructions": "Open Telegram on another device, go to Settings → Devices → Link Desktop Device and scan this code.",
++        "signIn.qrUsePhone": "Use phone number",
+         "streaks.title": "Streaks",
+         "streaks.today": "Message today",
+         "streaks.restore": "Restore",
+@@ -1146,6 +1152,9 @@ public struct StarkgramStrings {
+     ]
+     static let ru: [String: String] = [
+         "signIn.qr": "Войти по QR-коду",
++        "signIn.qrTitle": "Войти по QR-коду",
++        "signIn.qrInstructions": "Откройте Telegram на другом устройстве, перейдите в Настройки → Устройства → Подключить устройство и отсканируйте этот код.",
++        "signIn.qrUsePhone": "Использовать номер телефона",
+         "streaks.title": "Серии",
+         "streaks.today": "Написать сегодня",
+         "streaks.restore": "Восстановить",

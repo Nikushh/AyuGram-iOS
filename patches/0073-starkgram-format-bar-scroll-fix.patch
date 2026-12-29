@@ -1,0 +1,141 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index 73b6525..869b648 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -786,7 +786,6 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+     private var updated: ((Int) -> Void)?
+     private var pendingItem: StarkgramCustomSliderItem?
+     private var isPercent = true
+-    private var sliderPan: UIPanGestureRecognizer?
+ 
+     init() { super.init(layerBacked: false) }
+ 
+@@ -808,12 +807,11 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+         self.view.addSubview(self.slider)
+         // Dragging the slider right must adjust it, not swipe back.
+         // Telegram uses InteractiveTransitionGestureRecognizer (Display).
++        // Strict flag directly on the slider (patch 0073): the weaker
++        // ".some" flag masked the row's strict flag in the hierarchy
++        // walk, and the extra pan guard competed with the slider.
+         self.view.disablesInteractiveTransitionGestureRecognizerNow = { true }
+-        self.slider.disablesInteractiveTransitionGestureRecognizer = true
+-        let pan = UIPanGestureRecognizer()
+-        pan.cancelsTouchesInView = false
+-        self.slider.addGestureRecognizer(pan)
+-        self.sliderPan = pan
++        self.slider.disablesInteractiveTransitionGestureRecognizerNow = { true }
+         if let pendingItem { self.apply(item: pendingItem) }
+     }
+ 
+@@ -826,18 +824,6 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+         self.titleLabel.textColor = item.presentationData.theme.list.itemPrimaryTextColor
+         self.valueLabel.textColor = item.presentationData.theme.list.itemSecondaryTextColor
+         self.valueLabel.text = self.isPercent ? "\(item.value)%" : String(format: "%.1f", CGFloat(item.value) / 10.0)
+-        if let pan = self.sliderPan, let window = self.view.window {
+-            _ = window
+-            var responder: UIResponder? = self.view
+-            while let current = responder {
+-                if let viewController = current as? UIViewController,
+-                   let pop = viewController.navigationController?.interactivePopGestureRecognizer {
+-                    pop.require(toFail: pan)
+-                    break
+-                }
+-                responder = current.next
+-            }
+-        }
+         self.slider.minimumValue = Float(item.minValue)
+         self.slider.maximumValue = Float(item.maxValue)
+         if abs(self.slider.value - Float(item.value)) > 0.5 {
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+index cd6aa27..9bceca5 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+@@ -11,8 +11,10 @@ import Display
+ /// button while a repeat sequence runs, the audio-sticker album
+ /// picker entry (SF Symbol, pinned right) and a close button
+ /// (pinned right) that hides the toolbar for this chat panel.
+-/// Horizontal drags on the bar scroll the bar: the navigation
+-/// swipe-back gesture must wait for this bar's pan to fail.
++/// Horizontal drags on the bar scroll the bar (patch 0073): the
++/// scroll view is the only horizontal pan, and the bar declares
++/// strict horizontal-gesture ownership so swipe-back never steals
++/// a drag that starts on the chips.
+ public enum StarkgramFormatAction: Hashable {
+     case bold
+     case italic
+@@ -36,7 +38,6 @@ public final class StarkgramFormatToolbarView: UIView {
+     public var confirmRepeatCount: ((Int, @escaping (Bool) -> Void) -> Void)?
+ 
+     private let scrollView = UIScrollView()
+-    private let horizontalPan = UIPanGestureRecognizer()
+     private let stackView = UIStackView()
+     private let countButton = UIButton(type: .custom)
+     private let stopButton = UIButton(type: .custom)
+@@ -73,12 +74,19 @@ public final class StarkgramFormatToolbarView: UIView {
+         // (Display), not interactivePopGestureRecognizer: declare the
+         // whole bar (chips included) as owning horizontal gestures.
+         self.disablesInteractiveTransitionGestureRecognizerNow = { true }
+-        self.scrollView.disablesInteractiveTransitionGestureRecognizer = true
+-        self.horizontalPan.delegate = self
+-        self.horizontalPan.cancelsTouchesInView = false
+-        self.addGestureRecognizer(self.horizontalPan)
++        // Strict flag directly on the scroll view and the pinned
++        // buttons: the weaker disablesInteractiveTransitionGestureRecognizer
++        // (".some") on the scroll view masked the bar's strict flag
++        // during the hierarchy walk and left the left-edge swipe-back
++        // valid over the chips (patch 0073). No extra pan guard: a
++        // second horizontal pan competed with the scroll view's own
++        // and froze the bar when it won.
++        self.scrollView.disablesInteractiveTransitionGestureRecognizerNow = { true }
++        self.albumsButton.disablesInteractiveTransitionGestureRecognizerNow = { true }
++        self.closeButton.disablesInteractiveTransitionGestureRecognizerNow = { true }
+ 
+         self.scrollView.showsHorizontalScrollIndicator = false
++        self.scrollView.directionalLockEnabled = true
+         self.scrollView.alwaysBounceHorizontal = true
+         self.scrollView.delaysContentTouches = false
+         self.scrollView.canCancelContentTouches = true
+@@ -229,19 +237,6 @@ public final class StarkgramFormatToolbarView: UIView {
+             self.progressTimer = nil
+             return
+         }
+-        // Swipe-back must not steal a horizontal drag that starts on
+-        // this bar (chips included): it waits for the bar's own pan
+-        // and the scroll view's pan to fail first.
+-        var responder: UIResponder? = self
+-        while let current = responder {
+-            if let viewController = current as? UIViewController,
+-               let pop = viewController.navigationController?.interactivePopGestureRecognizer {
+-                pop.require(toFail: self.horizontalPan)
+-                pop.require(toFail: self.scrollView.panGestureRecognizer)
+-                break
+-            }
+-            responder = current.next
+-        }
+         self.refreshProgress()
+     }
+ 
+@@ -395,23 +390,4 @@ public final class StarkgramFormatToolbarView: UIView {
+         self.refreshChipStates(animated: false)
+     }
+ 
+-    /// UIView already implements gestureRecognizerShouldBegin, so the
+-    /// delegate hook must live in the class as an override: Swift does
+-    /// not allow overriding declarations in extensions (patch 0062).
+-    public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+-        guard gestureRecognizer === self.horizontalPan else {
+-            return true
+-        }
+-        let velocity = self.horizontalPan.velocity(in: self)
+-        return abs(velocity.x) > abs(velocity.y)
+-    }
+-}
+-
+-
+-extension StarkgramFormatToolbarView: UIGestureRecognizerDelegate {
+-    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+-        // The bar pan only guards against swipe-back; scrolling and
+-        // chip touches keep working alongside it.
+-        return otherGestureRecognizer === self.scrollView.panGestureRecognizer
+-    }
+ }

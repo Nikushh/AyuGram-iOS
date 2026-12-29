@@ -1,0 +1,258 @@
+diff --git a/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift b/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
+index 973d4aa..c2daf98 100644
+--- a/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
++++ b/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
+@@ -245,7 +245,7 @@ final class ChatTranslationPanelNode: ASDisplayNode {
+     }
+     
+     @objc private func morePressed(node: ContextReferenceContentNode, gesture: ContextGesture?) {
+-        guard let info = self.currentInfo else {
++        guard self.currentInfo != nil else {
+             return
+         }
+         
+@@ -258,17 +258,6 @@ final class ChatTranslationPanelNode: ASDisplayNode {
+             languageCode = String(languageCode.dropLast(rawSuffix.count))
+         }
+        
+-        let doNotTranslateTitle: String
+-        let fromLang = info.fromLang
+-        let key = "Translation.Language.\(fromLang)"
+-        if let string = presentationData.strings.primaryComponent.dict[key] {
+-            doNotTranslateTitle = presentationData.strings.Conversation_Translation_DoNotTranslate(string).string
+-        } else {
+-            let languageLocale = Locale(identifier: languageCode)
+-            let fromLanguage = languageLocale.localizedString(forLanguageCode: fromLang) ?? ""
+-            doNotTranslateTitle = presentationData.strings.Conversation_Translation_DoNotTranslateOther(fromLanguage).string
+-        }
+-        
+         let items: Signal<ContextController.Items, NoError> = context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.translationSettings])
+         |> take(1)
+         |> map { [weak self] sharedData -> ContextController.Items in
+@@ -357,27 +346,10 @@ final class ChatTranslationPanelNode: ASDisplayNode {
+                 )))
+             })))
+             
+-            items.append(.separator)
+-            
+-            items.append(.action(ContextMenuActionItem(text: doNotTranslateTitle, icon: { theme in
+-                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.contextMenu.primaryColor)
+-            }, action: { [weak self] c, _ in
+-                c?.dismiss(completion: nil)
+-                
+-                guard let self, let info = self.currentInfo else {
+-                    return
+-                }
+-                self.addDoNotTranslateLanguage(info.fromLang)
+-            })))
+-            
+-            items.append(.action(ContextMenuActionItem(text: presentationData.strings.Conversation_Translation_Hide, icon: { theme in
+-                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Clear"), color: theme.contextMenu.primaryColor)
+-            }, action: { [weak self] c, _ in
+-                c?.dismiss(completion: nil)
+-                
+-                self?.close()
+-            })))
+-            
++            // Starkgram (patch 0066): no "Do not translate" and no
++            // "Hide" here. Both made the bar disappear in some chats
++            // and not others while the feature was on; visibility now
++            // depends only on the translation toggle.
+             items.append(.separator)
+             
+             let cocoonPath = getAppBundle().url(forResource: "Cocoon", withExtension: "tgs")?.path ?? ""
+diff --git a/submodules/TelegramUI/Sources/ChatControllerContentData.swift b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+index b26cad0..1ce8a16 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerContentData.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+@@ -2237,20 +2237,22 @@ extension ChatControllerImpl {
+                         // are why the button sometimes never appeared. A
+                         // hidden bar stays hidden only while translation is
+                         // off: explicitly enabling it brings the bar back.
+-                        _ = (isPremium, hasAutoTranslate, counterAndTimestamp)
++                        _ = (isPremium, isHidden, hasAutoTranslate, counterAndTimestamp)
+                         return chatTranslationState(context: context, peerId: peerId, threadId: chatLocation.threadId)
+                         |> map { translationState -> ChatPresentationTranslationState? in
++                            // Starkgram (patch 0066): deterministic bar.
++                            // chatTranslationState is non-nil exactly when
++                            // the feature is on (global toggle, channel
++                            // auto-translate or explicit per-chat enable),
++                            // for private chats, bots, groups and
++                            // channels alike. No further gate here: not
++                            // the hidden flag (hiding once made the bar
++                            // vanish for good), not an undetected or
++                            // same-as-app language, not message content.
+                             guard let translationState else {
+                                 return nil
+                             }
+-                            if isHidden && !translationState.isEnabled {
+-                                return nil
+-                            }
+-                            if translationState.isEnabled || (!translationState.fromLang.isEmpty && translationState.fromLang != baseLanguageCode) {
+-                                return ChatPresentationTranslationState(isEnabled: translationState.isEnabled, fromLang: translationState.fromLang, toLang: translationState.toLang ?? baseLanguageCode)
+-                            } else {
+-                                return nil
+-                            }
++                            return ChatPresentationTranslationState(isEnabled: translationState.isEnabled, fromLang: translationState.fromLang, toLang: translationState.toLang ?? baseLanguageCode)
+                         }
+                         |> distinctUntilChanged
+                     }
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+index ce40ea1..0ae5951 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -1914,7 +1914,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+         }
+         
+         var hasTranslationPanel = false
+-        if !hideTopPanels, let _ = self.chatPresentationInterfaceState.translationState, self.emptyType == nil {
++        // Starkgram (patch 0066): the translation bar does not depend on
++        // the chat having messages; an empty private/bot/group/channel
++        // chat shows it too when the feature is on.
++        if !hideTopPanels, let _ = self.chatPresentationInterfaceState.translationState {
+             if case .overlay = self.chatPresentationInterfaceState.mode {
+             } else if self.chatPresentationInterfaceState.renderedPeer?.peer?.restrictionText(platform: "ios", contentSettings: self.context.currentContentSettings.with { $0 }) != nil {
+             } else if self.chatPresentationInterfaceState.search != nil {
+diff --git a/submodules/TranslateUI/Sources/ChatTranslation.swift b/submodules/TranslateUI/Sources/ChatTranslation.swift
+index 68fc13a..69e39f0 100644
+--- a/submodules/TranslateUI/Sources/ChatTranslation.swift
++++ b/submodules/TranslateUI/Sources/ChatTranslation.swift
+@@ -147,13 +147,9 @@ public extension ChatTranslationState {
+ /// translate into it: it is shown untranslated, offering the base language, so its bar still lets the user translate it
+ /// or pick another language.
+ public func effectiveChatTranslationState(_ locationState: ChatTranslationState, peerChoice: ChatTranslationPeerChoice?) -> ChatTranslationState {
+-    guard let peerChoice else {
+-        return locationState
+-    }
+-    let toLang = normalizeTranslationLanguage(peerChoice.toLang ?? locationState.baseLang)
+-    if toLang == normalizeTranslationLanguage(locationState.fromLang) {
+-        return locationState.withToLang(nil).withIsEnabled(false)
+-    }
++    // Starkgram (patch 0066): an explicit choice is never force-disabled
++    // because the detected language matches the target. That upstream
++    // rule made the bar flip off in some groups/topics and not others.
+     return locationState.withPeerChoice(peerChoice)
+ }
+ 
+@@ -424,10 +420,9 @@ public func chatTranslationState(context: AccountContext, peerId: EnginePeer.Id,
+             // Starkgram (patch 0041): chosen target wins over cached toLang.
+             let starkTarget = StarkgramSettings.translationTargetLanguage(accountId: context.account.peerId.toInt64())
+             if !starkTarget.isEmpty {
++                // Starkgram (patch 0066): chosen target only sets the
++                // destination; it never disables an explicit enable.
+                 let effective = sharesPeerChoice ? effectiveChatTranslationState(state, peerChoice: peerChoice) : state
+-                if normalizeTranslationLanguage(effective.fromLang) == normalizeTranslationLanguage(starkTarget) {
+-                    return effective.withToLang(nil).withIsEnabled(false)
+-                }
+                 return effective.withToLang(starkTarget)
+             }
+             guard sharesPeerChoice else {
+@@ -444,10 +439,9 @@ public func chatTranslationState(context: AccountContext, peerId: EnginePeer.Id,
+ }
+ 
+ private func chatTranslationLocationState(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?) -> Signal<ChatTranslationState?, NoError> {
+-    if peerId.id == EnginePeer.Id.Id._internalFromInt64Value(777000) {
+-        return .single(nil)
+-    }
+-    
++    // Starkgram (patch 0066): no peer-type exclusion. Private chats,
++    // bots (including the service chat), groups and channels all get
++    // the bar when the feature is on.
+     guard canTranslateChats(context: context) else {
+         return .single(nil)
+     }
+@@ -486,16 +480,9 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+             // still shows and translates with the global toggle off.
+             let globalEnabled = settings.translateChats || autoTranslateEnabled
+             
+-            var dontTranslateLanguages = Set<String>()
+-            if let ignoredLanguages = settings.ignoredLanguages {
+-                dontTranslateLanguages = Set(ignoredLanguages)
+-            } else {
+-                dontTranslateLanguages.insert(baseLang)
+-                for language in systemLanguageCodes() {
+-                    dontTranslateLanguages.insert(language)
+-                }
+-            }
+-            
++            // Starkgram (patch 0066): "do not translate" languages no
++            // longer hide the bar. Visibility depends only on the
++            // toggle; language detection only fills in fromLang.
+             return cachedChatTranslationState(engine: context.engine, peerId: peerId, threadId: threadId)
+             |> mapToSignal { cached in
+                 if !globalEnabled {
+@@ -503,22 +490,20 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+                 }
+                 let currentTime = Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)
+                 if let cached, let timestamp = cached.timestamp, cached.baseLang == baseLang && currentTime - timestamp < 60 * 60 {
+-                    // An explicit enable wins over "do not translate".
+-                    if cached.isEnabled || !dontTranslateLanguages.contains(cached.fromLang) {
+-                        return .single(cached)
+-                    } else {
+-                        return .single(nil)
+-                    }
++                    return .single(cached)
+                 } else {
+-                    // Keep showing the previous state while re-recognizing:
+-                    // emitting nil first made the bar vanish and sometimes
+-                    // never come back.
+-                    let previous: ChatTranslationState?
+-                    if let cached, cached.isEnabled || !dontTranslateLanguages.contains(cached.fromLang) {
+-                        previous = cached
+-                    } else {
+-                        previous = nil
+-                    }
++                    // Starkgram (patch 0066): with the toggle on the bar
++                    // is shown immediately and deterministically, before
++                    // and regardless of language recognition (no/short/
++                    // own/same-language messages included). Recognition
++                    // below only fills in fromLang when it can.
++                    let previous = cached ?? ChatTranslationState(
++                        baseLang: baseLang,
++                        fromLang: "",
++                        timestamp: nil,
++                        toLang: nil,
++                        isEnabled: autoTranslateEnabled
++                    )
+                     return .single(previous)
+                     |> then(
+                         context.account.viewTracker.aroundMessageHistoryViewForLocation(.peer(peerId: peerId, threadId: threadId), index: .upperBound, anchorIndex: .upperBound, count: 32, fixedCombinedReadStates: nil)
+@@ -581,7 +566,7 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+                                         let filteredLanguages = hypotheses.filter { supportedTranslationLanguages.contains(normalizeTranslationLanguage($0.key.rawValue)) }.sorted(by: { $0.value > $1.value })
+                                         if let language = filteredLanguages.first {
+                                             let fromLang = normalizeTranslationLanguage(language.key.rawValue)
+-                                            if loggingEnabled && !["en", "ru"].contains(fromLang) && !dontTranslateLanguages.contains(fromLang) {
++                                            if loggingEnabled && !["en", "ru"].contains(fromLang) {
+                                                 Logger.shared.log("ChatTranslation", "\(text)")
+                                                 Logger.shared.log("ChatTranslation", "Recognized as: \(fromLang), other hypotheses: \(hypotheses.map { $0.key.rawValue }.joined(separator: ",")) ")
+                                             }
+@@ -626,14 +611,21 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+                                 toLang: cached?.toLang,
+                                 isEnabled: isEnabled
+                             )
+-                            let _ = updateChatTranslationState(engine: context.engine, peerId: peerId, threadId: threadId, state: state).start()
+-                            // An explicit enable wins over "do not
+-                            // translate" and over an undetected language.
+-                            if state.isEnabled || !dontTranslateLanguages.contains(fromLang) {
+-                                return state
+-                            } else {
+-                                return nil
+-                            }
++                            // Merge instead of overwriting: recognition
++                            // captured `cached` earlier, and writing the
++                            // whole state back would revert a toggle the
++                            // user flipped while recognition was running.
++                            let _ = updateChatTranslationStateInteractively(engine: context.engine, peerId: peerId, threadId: threadId, { current in
++                                let base = current ?? state
++                                return ChatTranslationState(
++                                    baseLang: baseLang,
++                                    fromLang: fromLang,
++                                    timestamp: currentTime,
++                                    toLang: base.toLang,
++                                    isEnabled: base.isEnabled
++                                )
++                            }).start()
++                            return state
+                         }
+                     )
+                 }

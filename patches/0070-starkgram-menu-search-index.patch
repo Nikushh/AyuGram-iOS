@@ -1,0 +1,1432 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
+index af73085..0119698 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
+@@ -225,7 +225,7 @@ public func starkgramAudioAlbumsController(context: AccountContext) -> ViewContr
+             entries.append(.newAlbum(strings.t("albums.new")))
+             entries.append(.footer(strings.t("footer.media")))
+         }
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("albums.title")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("albums.title")), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
+         return (controllerState, (listState, action))
+     }
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index 680d515..fffbf4a 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -57,8 +57,19 @@ private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
+     let id: Int32
+     let sectionId: ItemListSectionId
+     let kind: Kind
++    /// Search destination identity (setting rawValue, custom key,
++    /// "action:<n>", slider/input key, "notchGrid").
++    let identity: String?
++    let highlighted: Bool
+     var section: ItemListSectionId { return self.sectionId }
+     var stableId: Int32 { return self.id }
++    var tag: ItemListItemTag? {
++        if self.highlighted, let identity = self.identity {
++            return StarkgramHighlightTag(identity: identity)
++        }
++        return nil
++    }
++    private var titlePrefix: String { return self.highlighted ? "▸ " : "" }
+     static func <(lhs: StarkgramSubpageEntry, rhs: StarkgramSubpageEntry) -> Bool { return lhs.stableId < rhs.stableId }
+ 
+     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+@@ -75,13 +86,13 @@ private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
+         case let .customToggle(key, title, value, enabled):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleCustom(key, value) })
+         case let .disclosure(title, label, index):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: starkgramWrappingTitle(title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, attributedTitle: starkgramWrappingTitle(self.titlePrefix + title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
+         case let .slider(key, title, value, minValue, maxValue):
+-            return StarkgramCustomSliderItem(presentationData: presentationData, title: title, value: value, minValue: minValue, maxValue: maxValue, sectionId: self.section, updated: { value in arguments.slider(key, value) })
++            return StarkgramCustomSliderItem(presentationData: presentationData, title: self.titlePrefix + title, value: value, minValue: minValue, maxValue: maxValue, sectionId: self.section, updated: { value in arguments.slider(key, value) })
+         case let .notchGrid(accountId):
+             return StarkgramNotchGridItem(presentationData: presentationData, accountId: accountId, sectionId: self.section, action: { index in arguments.action(index) })
+         case let .input(key, title, text, placeholder):
+-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.text(key, value) }, action: {})
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: self.titlePrefix + title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.text(key, value) }, action: {})
+         }
+     }
+ }
+@@ -106,27 +117,27 @@ public let starkgramFontPresets: [(key: String, title: String, fontName: String?
+ 
+ public let starkgramNotchVariants = ["photo", "default", "mono", "silver", "carbon", "sand", "pixel", "sky", "contour", "rose"]
+ 
+-private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSubpage, strings: StarkgramStrings) -> [StarkgramSubpageEntry] {
++private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSubpage, strings: StarkgramStrings, highlight: String = "") -> [StarkgramSubpageEntry] {
+     let accountPeerId = context.account.peerId
+     let accountId = accountPeerId.toInt64()
+     func value(_ s: StarkgramSetting) -> Bool { return StarkgramSettings.bool(accountId: accountId, setting: s) }
+     var entries: [StarkgramSubpageEntry] = []
+     var nextId: Int32 = 1
+-    func append(_ section: ItemListSectionId, _ kind: StarkgramSubpageEntry.Kind) {
+-        entries.append(StarkgramSubpageEntry(id: nextId, sectionId: section, kind: kind))
++    func append(_ section: ItemListSectionId, _ kind: StarkgramSubpageEntry.Kind, identity: String? = nil) {
++        entries.append(StarkgramSubpageEntry(id: nextId, sectionId: section, kind: kind, identity: identity, highlighted: identity != nil && identity == highlight))
+         nextId += 1
+     }
+     func exclusions(section: ItemListSectionId) {
+         append(section, .header(strings.t("custom.exclusions")))
+         // Secret chats are never saved: shown locked on, explained below.
+-        append(section, .customToggle("exclude.secret", strings.t("custom.excludeSecret"), true, false))
+-        append(section, .customToggle("exclude.private", strings.t("custom.excludePrivate"), !value(.saveHistoryPrivateChats), true))
+-        append(section, .customToggle("exclude.channels", strings.t("custom.excludeChannels"), !value(.saveHistoryChannels), true))
+-        append(section, .customToggle("exclude.bots", strings.t("custom.excludeBots"), !value(.saveHistoryForBots), true))
+-        append(section, .customToggle("exclude.groups", strings.t("custom.excludeGroups"), !value(.saveHistoryGroups), true))
+-        append(section, .customToggle("exclude.supergroups", strings.t("custom.excludeSupergroups"), !value(.saveHistorySupergroups), true))
+-        append(section, .customToggle("exclude.blocked", strings.t("custom.excludeBlocked"), !value(.saveHistoryBlockedUsers), true))
+-        append(section, .customToggle("exclude.own", strings.t("custom.excludeOwn"), !value(.saveHistoryOwnMessages), true))
++        append(section, .customToggle("exclude.secret", strings.t("custom.excludeSecret"), true, false), identity: "exclude.secret")
++        append(section, .customToggle("exclude.private", strings.t("custom.excludePrivate"), !value(.saveHistoryPrivateChats), true), identity: "exclude.private")
++        append(section, .customToggle("exclude.channels", strings.t("custom.excludeChannels"), !value(.saveHistoryChannels), true), identity: "exclude.channels")
++        append(section, .customToggle("exclude.bots", strings.t("custom.excludeBots"), !value(.saveHistoryForBots), true), identity: "exclude.bots")
++        append(section, .customToggle("exclude.groups", strings.t("custom.excludeGroups"), !value(.saveHistoryGroups), true), identity: "exclude.groups")
++        append(section, .customToggle("exclude.supergroups", strings.t("custom.excludeSupergroups"), !value(.saveHistorySupergroups), true), identity: "exclude.supergroups")
++        append(section, .customToggle("exclude.blocked", strings.t("custom.excludeBlocked"), !value(.saveHistoryBlockedUsers), true), identity: "exclude.blocked")
++        append(section, .customToggle("exclude.own", strings.t("custom.excludeOwn"), !value(.saveHistoryOwnMessages), true), identity: "exclude.own")
+     }
+ 
+     switch page {
+@@ -135,35 +146,35 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+         append(2, .header(strings.t("custom.icon")))
+         let preset = StarkgramSettings.deletedIconPreset(accountId: accountId)
+         for (index, icon) in StarkgramSettings.deletedIconPresets.enumerated() {
+-            append(2, .disclosure(icon, preset == index ? "✓" : "", index))
++            append(2, .disclosure(icon, preset == index ? "✓" : "", index), identity: "action:\(index)")
+         }
+         let customText = StarkgramSettings.stringValue(accountId: accountId, key: "deletedMarkText")
+-        append(2, .input("deletedMarkText", strings.t("custom.iconText"), customText, strings.t("mark.deleted")))
+-        append(3, .slider("deletedOpacity", strings.t("custom.opacity"), StarkgramSettings.deletedOpacityPercent(accountId: accountId), 10, 100))
+-        append(3, .toggle(.deletedTintEnabled, strings.t("custom.tint"), value(.deletedTintEnabled), true))
+-        append(3, .disclosure(strings.t("custom.tintColor"), StarkgramSettings.deletedTintHex(accountId: accountId), 10))
+-        append(3, .input("deletedTintHex", strings.t("custom.tintHex"), StarkgramSettings.deletedTintHex(accountId: accountId), "#D92626"))
+-        append(3, .customToggle("deletedBorder", strings.t("custom.border"), StarkgramSettings.deletedOutlineEnabled(accountId: accountId), true))
++        append(2, .input("deletedMarkText", strings.t("custom.iconText"), customText, strings.t("mark.deleted")), identity: "deletedMarkText")
++        append(3, .slider("deletedOpacity", strings.t("custom.opacity"), StarkgramSettings.deletedOpacityPercent(accountId: accountId), 10, 100), identity: "deletedOpacity")
++        append(3, .toggle(.deletedTintEnabled, strings.t("custom.tint"), value(.deletedTintEnabled), true), identity: "deletedTintEnabled")
++        append(3, .disclosure(strings.t("custom.tintColor"), StarkgramSettings.deletedTintHex(accountId: accountId), 10), identity: "action:10")
++        append(3, .input("deletedTintHex", strings.t("custom.tintHex"), StarkgramSettings.deletedTintHex(accountId: accountId), "#D92626"), identity: "deletedTintHex")
++        append(3, .customToggle("deletedBorder", strings.t("custom.border"), StarkgramSettings.deletedOutlineEnabled(accountId: accountId), true), identity: "deletedBorder")
+         let colorKeys = ["mark.color.red", "mark.color.gold", "mark.color.blue", "mark.color.purple"]
+         let borderColor = StarkgramSettings.deletedOutlineColorIndex(accountId: accountId)
+         append(3, .header(strings.t("custom.borderColor")))
+         for (offset, colorIndex) in [0, 1, 2, 4].enumerated() {
+-            append(3, .disclosure(strings.t(colorKeys[offset]), borderColor == colorIndex ? "✓" : "", 110 + colorIndex))
++            append(3, .disclosure(strings.t(colorKeys[offset]), borderColor == colorIndex ? "✓" : "", 110 + colorIndex), identity: "action:\(110 + colorIndex)")
+         }
+-        append(3, .slider("deletedBorderWidth", strings.t("custom.borderWidth"), StarkgramSettings.deletedBorderWidthTenths(accountId: accountId), 5, 40))
++        append(3, .slider("deletedBorderWidth", strings.t("custom.borderWidth"), StarkgramSettings.deletedBorderWidthTenths(accountId: accountId), 5, 40), identity: "deletedBorderWidth")
+         exclusions(section: 4)
+-        append(5, .disclosure(strings.t("detail.reset"), "", 100))
++        append(5, .disclosure(strings.t("detail.reset"), "", 100), identity: "action:100")
+         append(5, .footer(strings.t("custom.deletedFooter")))
+     case .edited:
+         append(1, .preview(page, accountId))
+-        append(2, .slider("editedOpacity", strings.t("custom.oldOpacity"), StarkgramSettings.editedOpacityPercent(accountId: accountId), 10, 100))
++        append(2, .slider("editedOpacity", strings.t("custom.oldOpacity"), StarkgramSettings.editedOpacityPercent(accountId: accountId), 10, 100), identity: "editedOpacity")
+         let customText = StarkgramSettings.stringValue(accountId: accountId, key: "editedMarkText")
+-        append(2, .input("editedMarkText", strings.t("mark.editedTitle"), customText, strings.t("mark.edited")))
++        append(2, .input("editedMarkText", strings.t("mark.editedTitle"), customText, strings.t("mark.edited")), identity: "editedMarkText")
+         exclusions(section: 3)
+-        append(4, .disclosure(strings.t("detail.reset"), "", 101))
++        append(4, .disclosure(strings.t("detail.reset"), "", 101), identity: "action:101")
+         append(4, .footer(strings.t("custom.editedFooter")))
+     case .menu:
+-        append(1, .toggle(.showStarkMenuButton, strings.t("showStarkMenuButton"), value(.showStarkMenuButton), true))
++        append(1, .toggle(.showStarkMenuButton, strings.t("showStarkMenuButton"), value(.showStarkMenuButton), true), identity: "showStarkMenuButton")
+         append(1, .footer(strings.t("custom.menuButtonFooter")))
+         let sections: [(String, [String])] = [
+             ("custom.menuStark", ["stark.markReadGhost", "stark.ghostChat", "stark.autoTranslate", "stark.hideChat", "stark.block", "stark.trackOnline", "stark.copyChatId", "stark.selfDestruct"]),
+@@ -174,38 +185,38 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+             let sectionId = ItemListSectionId(2 + index)
+             append(sectionId, .header(strings.t(section.0)))
+             for key in section.1 {
+-                append(sectionId, .customToggle("menu.\(key)", strings.t("menu.\(key)"), StarkgramSettings.menuActionVisible(accountId: accountId, key: key), true))
++                append(sectionId, .customToggle("menu.\(key)", strings.t("menu.\(key)"), StarkgramSettings.menuActionVisible(accountId: accountId, key: key), true), identity: "menu.\(key)")
+             }
+         }
+-        append(5, .disclosure(strings.t("detail.reset"), "", 12))
++        append(5, .disclosure(strings.t("detail.reset"), "", 12), identity: "action:12")
+         append(5, .footer(strings.t("custom.menuFooter")))
+     case .font:
+         append(1, .preview(page, accountId))
+         // Import first, before any preset/file rows.
+         append(1, .header(strings.t("custom.fontYours")))
+-        append(1, .disclosure(strings.t("custom.fontImport"), StarkgramSettings.customFontName(accountId: accountId) ?? "", 30))
++        append(1, .disclosure(strings.t("custom.fontImport"), StarkgramSettings.customFontName(accountId: accountId) ?? "", 30), identity: "action:30")
+         append(2, .header(strings.t("custom.appearanceFont")))
+         let selected = StarkgramSettings.fontPreset(accountId: accountId)
+         for (index, preset) in starkgramFontPresets.enumerated() {
+             let title = preset.key == "system" ? strings.t(preset.title) : preset.title
+             let available = preset.fontName.map { UIFont(name: $0, size: 17.0) != nil } ?? true
+             let label = !available ? strings.t("custom.fontUnavailable") : (selected == preset.key ? "✓" : "")
+-            append(2, .disclosure(title, label, 20 + index))
++            append(2, .disclosure(title, label, 20 + index), identity: "action:\(20 + index)")
+         }
+-        append(3, .disclosure(strings.t("detail.reset"), "", 102))
++        append(3, .disclosure(strings.t("detail.reset"), "", 102), identity: "action:102")
+         append(3, .footer(strings.t("custom.fontFooter")))
+     case .glass:
+         append(1, .preview(page, accountId))
+         append(2, .header(strings.t("custom.glassStyle")))
+         let style = StarkgramSettings.glassStyle(accountId: accountId)
+         for (index, key) in ["custom.glassStandard", "custom.glassLiquid", "custom.glassTransparent", "custom.glassFrosted"].enumerated() {
+-            append(2, .disclosure(strings.t(key), style == index ? "✓" : "", 40 + index))
++            append(2, .disclosure(strings.t(key), style == index ? "✓" : "", 40 + index), identity: "action:\(40 + index)")
+         }
+-        append(2, .slider("glassValue", strings.t(style == 0 ? "custom.glassTransparency" : "custom.glassColor"), StarkgramSettings.glassValuePercent(accountId: accountId), 0, 100))
+-        append(3, .toggle(.chatListBackgroundInChats, strings.t("chatListBackgroundInChats"), value(.chatListBackgroundInChats), true))
+-        append(3, .disclosure(strings.t("detail.reset"), "", 103))
++        append(2, .slider("glassValue", strings.t(style == 0 ? "custom.glassTransparency" : "custom.glassColor"), StarkgramSettings.glassValuePercent(accountId: accountId), 0, 100), identity: "glassValue")
++        append(3, .toggle(.chatListBackgroundInChats, strings.t("chatListBackgroundInChats"), value(.chatListBackgroundInChats), true), identity: "chatListBackgroundInChats")
++        append(3, .disclosure(strings.t("detail.reset"), "", 103), identity: "action:103")
+         let selected = StarkgramSettings.selectedBackground(accountId: accountId)
+-        append(3, .disclosure(strings.t("custom.chooseBackground"), selected.isEmpty ? strings.t("custom.backgroundNone") : selected, 50))
++        append(3, .disclosure(strings.t("custom.chooseBackground"), selected.isEmpty ? strings.t("custom.backgroundNone") : selected, 50), identity: "action:50")
+         append(3, .footer(strings.t("custom.glassFooter")))
+     case .backgrounds:
+         append(1, .preview(page, accountId))
+@@ -216,24 +227,24 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+             append(2, .footer(strings.t("custom.backgroundNone")))
+         }
+         for (index, file) in files.prefix(12).enumerated() {
+-            append(2, .disclosure(file, selected == file ? "✓" : "", 51 + index))
+-            append(2, .disclosure("\(strings.t("custom.backgroundDelete")): \(file)", "", 70 + index))
++            append(2, .disclosure(file, selected == file ? "✓" : "", 51 + index), identity: "action:\(51 + index)")
++            append(2, .disclosure("\(strings.t("custom.backgroundDelete")): \(file)", "", 70 + index), identity: "action:\(70 + index)")
+         }
+-        append(3, .disclosure(strings.t("custom.addBackground"), "", 50))
+-        append(3, .disclosure(strings.t("detail.reset"), "", 104))
++        append(3, .disclosure(strings.t("custom.addBackground"), "", 50), identity: "action:50")
++        append(3, .disclosure(strings.t("detail.reset"), "", 104), identity: "action:104")
+         append(3, .footer(strings.t("custom.backgroundFooter")))
+     case .notch:
+         // Grid picker like the reference: preview pill per variant,
+         // selected card bordered, tap applies live (patch 0053).
+-        append(1, .notchGrid(accountId))
+-        append(2, .toggle(.notchBadgeEnabled, strings.t("notchBadgeEnabled"), value(.notchBadgeEnabled), true))
+-        append(2, .disclosure(strings.t("detail.reset"), "", 105))
++        append(1, .notchGrid(accountId), identity: "notchGrid")
++        append(2, .toggle(.notchBadgeEnabled, strings.t("notchBadgeEnabled"), value(.notchBadgeEnabled), true), identity: "notchBadgeEnabled")
++        append(2, .disclosure(strings.t("detail.reset"), "", 105), identity: "action:105")
+         append(2, .footer(strings.t("custom.notchFooter")))
+     }
+     return entries
+ }
+ 
+-public func starkgramSubpageController(context: AccountContext, page: StarkgramSubpage) -> ViewController {
++public func starkgramSubpageController(context: AccountContext, page: StarkgramSubpage, highlight: String = "") -> ViewController {
+     let accountPeerId = context.account.peerId
+     let accountId = accountPeerId.toInt64()
+     let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
+@@ -411,8 +422,10 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+         StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+         presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t(page.titleKey)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: starkgramSubpageEntries(context: context, page: page, strings: strings), style: .blocks, animateChanges: true)
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t(page.titleKey)), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let entries = starkgramSubpageEntries(context: context, page: page, strings: strings, highlight: highlight)
++        let scrollItem = entries.firstIndex(where: { $0.highlighted }).map { ListViewScrollToItem(index: $0, position: .visible, animated: false, curve: .Default(duration: nil), directionHint: .Down) }
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, ensureVisibleItemTag: highlight.isEmpty ? nil : StarkgramHighlightTag(identity: highlight), initialScrollToItem: scrollItem, animateChanges: true)
+         return (controllerState, (listState, arguments))
+     }
+     let controller = ItemListController(context: context, state: signal)
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
+index 35f46d8..79c3ae6 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
+@@ -363,7 +363,7 @@ public func starkgramSavedHistoryByChatController(context: AccountContext) -> Vi
+             entries.append(.empty(strings.t("history.byChat.empty")))
+         }
+         entries.append(.footer(strings.t("history.byChat.footer")))
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("action.savedHistoryByChat")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("action.savedHistoryByChat")), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
+         return (controllerState, (listState, openChat))
+     }
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+new file mode 100644
+index 0000000..fec3d37
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+@@ -0,0 +1,618 @@
++import Foundation
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import AccountContext
++
++/// Starkgram menu search (spec point 5).
++///
++/// Why the old inline search broke ("elim" found nothing, state stuck
++/// after the keyboard, lens scrolled away):
++/// 1. The search field was the first row of the list itself
++///    (ItemListSingleLineInputItem), not in the navigation bar, so it
++///    scrolled off with the content. `rightNavigationButton` was nil.
++/// 2. Entries used positional stableIds (1, 2, 3, ... in display
++///    order). ItemList diffing (mergeListsStableWithUpdates) keys on
++///    stableId, so after filtering the same id suddenly meant a
++///    different row of a different kind: nodes were "updated" with an
++///    item of another type (their updateNode cast fails silently),
++///    the visible list stayed identical and the text field node could
++///    be replaced, killing first responder / keyboard state until the
++///    whole menu was reopened.
++/// 3. Only rows already rendered inline were scanned: detail pages
++///    (Ghost sub-toggles, filters, audio, translator options, ...),
++///    customization subpages (deleted/edited/menu/font/glass/
++///    backgrounds/notch) and root rows were missing, and detail /
++///    subpages had no search at all (`searchUpdated: { _ in }`).
++/// 4. Matching was plain lowercased substring: no accent folding, no
++///    synonyms/keywords.
++///
++/// Fix: a dedicated search screen pushed from a fixed magnifier button
++/// in the navigation bar of every Starkgram menu screen. It searches
++/// one static index of every reachable function/row (title, keywords,
++/// section, destination), ranked title-first. Result rows are all
++/// disclosures whose Equatable kind carries the master index, so
++/// positional ids update in place and never change row kind.
++/// The original lists are never filtered or mutated. Closing search
++/// (back) discards its state; reopening starts fresh. The clear
++/// button and the magnifier on the search screen reset the query and
++/// refocus the field, so searching again works immediately.
++
++enum StarkgramSearchDestination {
++    case root(String)                              // highlight identity
++    case category(StarkgramCategory, String)       // highlight identity ("" = none)
++    case detail(StarkgramDetailPage, String)
++    case subpage(StarkgramSubpage, String)
++    case streaksList
++    case audioAlbums
++    case savedHistory
++    case newFilter
++    case audioCreator
++}
++
++struct StarkgramSearchEntry {
++    let titleKey: String?
++    let title: String?
++    let titleSuffix: String
++    let sectionKeys: [String]
++    let keywords: String
++    let destination: StarkgramSearchDestination
++
++    init(titleKey: String, titleSuffix: String = "", sectionKeys: [String], keywords: String, destination: StarkgramSearchDestination) {
++        self.titleKey = titleKey
++        self.title = nil
++        self.titleSuffix = titleSuffix
++        self.sectionKeys = sectionKeys
++        self.keywords = keywords
++        self.destination = destination
++    }
++
++    init(title: String, titleSuffix: String = "", sectionKeys: [String], keywords: String, destination: StarkgramSearchDestination) {
++        self.titleKey = nil
++        self.title = title
++        self.titleSuffix = titleSuffix
++        self.sectionKeys = sectionKeys
++        self.keywords = keywords
++        self.destination = destination
++    }
++
++    func displayTitle(strings: StarkgramStrings) -> String {
++        let base = self.titleKey.map { strings.t($0) } ?? (self.title ?? "")
++        return base + self.titleSuffix
++    }
++
++    func displaySection(strings: StarkgramStrings) -> String {
++        return self.sectionKeys.map { strings.t($0) }.joined(separator: " › ")
++    }
++
++    /// Haystack: title + section in the active language and English
++    /// (StarkgramStrings.searchText), the raw key, curated keywords
++    /// (synonyms, old/simple names, Premium/Flex/Ghost terms) and the
++    /// literal title. Normalized once per query in `matches`.
++    func haystack(strings: StarkgramStrings) -> String {
++        var parts: [String] = [self.keywords]
++        if let titleKey = self.titleKey {
++            parts.append(strings.searchText(titleKey))
++        }
++        if let title = self.title {
++            parts.append(title)
++        }
++        for key in self.sectionKeys {
++            parts.append(strings.searchText(key))
++        }
++        return starkgramSearchNormalize(parts.joined(separator: " "))
++    }
++}
++
++/// Case- and accent-insensitive normalization ("Elimina", "ELIMINA"
++/// and "elimina" all match; "perche" matches "perché").
++func starkgramSearchNormalize(_ value: String) -> String {
++    return value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US"))
++        .lowercased()
++}
++
++/// Partial-word, multi-token match: every query token must appear as a
++/// substring of the haystack ("elim" and "messaggi elim" both work).
++func starkgramSearchMatches(query: String, haystack: String) -> Bool {
++    let tokens = starkgramSearchNormalize(query).split(whereSeparator: { $0.isWhitespace })
++    if tokens.isEmpty {
++        return false
++    }
++    return tokens.allSatisfy { haystack.contains($0) }
++}
++
++enum StarkgramSearchIndex {
++    // Generato da work-search-spec/gen_inventory.py (dataset unico inventario+indice).
++    // 314 voci: ogni funzione/riga raggiungibile del menu, sottoschermate incluse (Flex inclusa, patch 0069/0070).
++    static let entries: [StarkgramSearchEntry] = [
++        StarkgramSearchEntry(titleKey: "ghostModeEnabled", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "ghost fantasma invisibile privacy online letto Modalità fantasma", destination: .detail(.ghost, "ghostModeEnabled")),
++        StarkgramSearchEntry(titleKey: "useGlobalGhostMode", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "globale tutti account Stesse opzioni Ghost per tutti gli account", destination: .detail(.ghost, "useGlobalGhostMode")),
++        StarkgramSearchEntry(titleKey: "sendReadMessages", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "letto spunte lettura read receipts visto Manda la conferma di lettura", destination: .detail(.ghost, "sendReadMessages")),
++        StarkgramSearchEntry(titleKey: "sendReadStories", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "storie visto visualizzazione Manda la conferma di visione storie", destination: .detail(.ghost, "sendReadStories")),
++        StarkgramSearchEntry(titleKey: "sendOnlinePackets", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "online presenza stato Mostra che sei online", destination: .detail(.ghost, "sendOnlinePackets")),
++        StarkgramSearchEntry(titleKey: "sendTypingActivity", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "scrivendo typing registrando vocale Mostra \"sta scrivendo\"", destination: .detail(.ghost, "sendTypingActivity")),
++        StarkgramSearchEntry(titleKey: "sendUploadProgress", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "upload caricamento file progresso Mostra l'invio dei file", destination: .detail(.ghost, "sendUploadProgress")),
++        StarkgramSearchEntry(titleKey: "markReadAfterAction", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "letto dopo azione risposta Segna letto dopo che rispondi", destination: .detail(.ghost, "markReadAfterAction")),
++        StarkgramSearchEntry(titleKey: "saveDeletedMessages", sectionKeys: ["category.chat", "subgroup.chatMain"], keywords: "eliminati cancellati anti-recall conserva deleted Tieni i messaggi eliminati", destination: .category(.chat, "saveDeletedMessages")),
++        StarkgramSearchEntry(titleKey: "saveEditedHistory", sectionKeys: ["category.chat", "subgroup.chatMain"], keywords: "modificati cronologia versioni edited Tieni le versioni precedenti", destination: .category(.chat, "saveEditedHistory")),
++        StarkgramSearchEntry(titleKey: "saveHistoryForBots", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.exclusions"], keywords: "bot esclusioni Salva dai bot", destination: .subpage(.deleted, "exclude.bots")),
++        StarkgramSearchEntry(titleKey: "hideSponsoredMessages", sectionKeys: ["category.appearance", "subgroup.adsStories"], keywords: "sponsorizzati ads pubblicità annunci Nascondi messaggi sponsorizzati", destination: .category(.appearance, "hideSponsoredMessages")),
++        StarkgramSearchEntry(titleKey: "disableStories", sectionKeys: ["category.appearance", "subgroup.adsStories"], keywords: "storie nascondi disattiva Nascondi le storie", destination: .category(.appearance, "disableStories")),
++        StarkgramSearchEntry(titleKey: "streamerMode", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "streamer schermo condivisione Modalità streamer", destination: .detail(.ghost, "streamerMode")),
++        StarkgramSearchEntry(titleKey: "filtersEnabled", sectionKeys: ["category.chat", "detail.filters"], keywords: "filtri regex nascondi parole Filtri messaggi attivi", destination: .detail(.filters, "filtersEnabled")),
++        StarkgramSearchEntry(titleKey: "filtersEnabledInChats", sectionKeys: ["category.chat", "detail.filters"], keywords: "filtri canali gruppi private Filtri anche fuori dai canali", destination: .detail(.filters, "filtersEnabledInChats")),
++        StarkgramSearchEntry(titleKey: "starkForwardEnabled", sectionKeys: ["category.unlocks", "subgroup.forwardRestrictions"], keywords: "inoltra forward protette restrizioni starkforward Inoltra da chat protette (StarkForward)", destination: .category(.unlocks, "starkForwardEnabled")),
++        StarkgramSearchEntry(titleKey: "hideCopyRestrictions", sectionKeys: ["category.unlocks", "subgroup.forwardRestrictions"], keywords: "copia salva restrizioni protette Copia e salva da chat protette", destination: .category(.unlocks, "hideCopyRestrictions")),
++        StarkgramSearchEntry(titleKey: "translatorEnabled", sectionKeys: ["category.chat", "detail.translator"], keywords: "traduttore traduci lingua translate Traduzione messaggi e chat", destination: .detail(.translator, "translatorEnabled")),
++        StarkgramSearchEntry(titleKey: "removeBubbleTails", sectionKeys: ["category.appearance", "subgroup.bubblesFont"], keywords: "bolle coda codina tails Bolle senza codina", destination: .category(.appearance, "removeBubbleTails")),
++        StarkgramSearchEntry(titleKey: "monospaceMessageFont", sectionKeys: ["category.appearance", "subgroup.bubblesFont"], keywords: "font monospace larghezza fissa Font a larghezza fissa", destination: .category(.appearance, "monospaceMessageFont")),
++        StarkgramSearchEntry(titleKey: "unlockPremiumAppIcons", sectionKeys: ["category.flex", "subgroup.flexPremium"], keywords: "icone app premium icona flex Icone app Premium", destination: .category(.flex, "unlockPremiumAppIcons")),
++        StarkgramSearchEntry(titleKey: "disableChatWallpapers", sectionKeys: ["category.appearance", "subgroup.backgrounds"], keywords: "sfondi wallpaper temi chat Niente sfondi delle chat", destination: .category(.appearance, "disableChatWallpapers")),
++        StarkgramSearchEntry(titleKey: "hideSimilarChannels", sectionKeys: ["category.appearance", "subgroup.adsStories"], keywords: "canali simili consigliati Nascondi canali simili", destination: .category(.appearance, "hideSimilarChannels")),
++        StarkgramSearchEntry(titleKey: "hideStoryRings", sectionKeys: ["category.appearance", "subgroup.adsStories"], keywords: "anelli storie avatar ring Nascondi anelli delle storie", destination: .category(.appearance, "hideStoryRings")),
++        StarkgramSearchEntry(titleKey: "simpleQuotes", sectionKeys: ["category.appearance", "subgroup.backgrounds"], keywords: "citazioni quote colori semplici Citazioni semplici", destination: .category(.appearance, "simpleQuotes")),
++        StarkgramSearchEntry(titleKey: "squareAvatars", sectionKeys: ["category.appearance", "subgroup.bubblesFont"], keywords: "avatar quadrati angoli foto profilo Foto profilo con angoli arrotondati", destination: .category(.appearance, "squareAvatars")),
++        StarkgramSearchEntry(titleKey: "showPeerIdInProfile", sectionKeys: ["category.privacy", "subgroup.identity"], keywords: "id peer profilo numero Mostra l'ID nel profilo", destination: .category(.privacy, "showPeerIdInProfile")),
++        StarkgramSearchEntry(titleKey: "showMessageSeconds", sectionKeys: ["category.chat", "subgroup.chatMain"], keywords: "orario secondi ora Secondi nell'orario", destination: .category(.chat, "showMessageSeconds")),
++        StarkgramSearchEntry(titleKey: "showForwardCount", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "inoltri conteggio canali forward Numero di inoltri", destination: .category(.chat, "showForwardCount")),
++        StarkgramSearchEntry(titleKey: "zalgoFilterEnabled", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "zalgo testo strano glitch Pulisci testi strani (Zalgo)", destination: .category(.chat, "zalgoFilterEnabled")),
++        StarkgramSearchEntry(titleKey: "hideReactionsInPrivateChats", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "reazioni private emoji Nascondi reazioni nelle chat private", destination: .category(.chat, "hideReactionsInPrivateChats")),
++        StarkgramSearchEntry(titleKey: "hideReactionsInGroups", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "reazioni gruppi Nascondi reazioni nei gruppi", destination: .category(.chat, "hideReactionsInGroups")),
++        StarkgramSearchEntry(titleKey: "hideReactionsInChannels", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "reazioni canali Nascondi reazioni nei canali", destination: .category(.chat, "hideReactionsInChannels")),
++        StarkgramSearchEntry(titleKey: "disableWelcomeSticker", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "benvenuto sticker chat vuota Niente sticker di benvenuto", destination: .category(.chat, "disableWelcomeSticker")),
++        StarkgramSearchEntry(titleKey: "confirmStickerSend", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "conferma sticker invio Chiedi prima di inviare uno sticker", destination: .category(.chat, "confirmStickerSend")),
++        StarkgramSearchEntry(titleKey: "confirmGifSend", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "conferma gif invio Chiedi prima di inviare una GIF", destination: .category(.chat, "confirmGifSend")),
++        StarkgramSearchEntry(titleKey: "confirmVoiceSend", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "conferma vocale video rotondo invio Chiedi prima di inviare un vocale", destination: .category(.chat, "confirmVoiceSend")),
++        StarkgramSearchEntry(titleKey: "hideQuickShare", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "condivisione rapida share Nascondi condivisione rapida", destination: .category(.chat, "hideQuickShare")),
++        StarkgramSearchEntry(titleKey: "disableLinkWarning", sectionKeys: ["category.privacy", "subgroup.links"], keywords: "link avviso nascosti warning Niente avviso sui link nascosti", destination: .category(.privacy, "disableLinkWarning")),
++        StarkgramSearchEntry(titleKey: "hideUnreadBadges", sectionKeys: ["category.appearance", "subgroup.badgesTabs"], keywords: "badge icona non letti numero Nascondi numero sull'icona app", destination: .category(.appearance, "hideUnreadBadges")),
++        StarkgramSearchEntry(titleKey: "liftScreenshotRestrictions", sectionKeys: ["category.unlocks", "subgroup.forwardRestrictions"], keywords: "screenshot cattura protette restrizioni Screenshot da chat protette", destination: .category(.unlocks, "liftScreenshotRestrictions")),
++        StarkgramSearchEntry(titleKey: "gifSeekControls", sectionKeys: ["category.media", "subgroup.gifLinks"], keywords: "gif seek barra scorrere video Barra per scorrere le GIF", destination: .category(.media, "gifSeekControls")),
++        StarkgramSearchEntry(titleKey: "filtersOutsideChats", sectionKeys: ["category.chat", "detail.filters"], keywords: "filtri elenco lista chat anteprima Filtri anche nell'elenco chat", destination: .detail(.filters, "filtersOutsideChats")),
++        StarkgramSearchEntry(titleKey: "ghostSendOfflineAfterOnline", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "offline online Torna offline subito", destination: .detail(.ghost, "ghostSendOfflineAfterOnline")),
++        StarkgramSearchEntry(titleKey: "ghostUseScheduledMessages", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "programmati ritardo invio offline scheduled Invia con ritardo di 12 secondi", destination: .detail(.ghost, "ghostUseScheduledMessages")),
++        StarkgramSearchEntry(titleKey: "silentInGhostMode", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "silenzioso senza suono notifica Invia senza suono in Ghost", destination: .detail(.ghost, "silentInGhostMode")),
++        StarkgramSearchEntry(titleKey: "silentAlways", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "silenzioso senza suono sempre Invia sempre senza suono", destination: .detail(.ghost, "silentAlways")),
++        StarkgramSearchEntry(titleKey: "suggestGhostBeforeStory", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "storie avviso suggerisci Avvisami prima di guardare una storia", destination: .detail(.ghost, "suggestGhostBeforeStory")),
++        StarkgramSearchEntry(titleKey: "lockGhostOptions", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "blocco lock opzioni Blocca le opzioni Ghost", destination: .detail(.ghost, "lockGhostOptions")),
++        StarkgramSearchEntry(titleKey: "hideAllChatsFolder", sectionKeys: ["category.appearance", "subgroup.badgesTabs"], keywords: "cartella tutte le chat nascondi Nascondi cartella \"Tutte le chat\"", destination: .category(.appearance, "hideAllChatsFolder")),
++        StarkgramSearchEntry(titleKey: "hideInternalBadges", sectionKeys: ["category.appearance", "subgroup.badgesTabs"], keywords: "badge cartelle contatori interni Nascondi numeri nelle cartelle", destination: .category(.appearance, "hideInternalBadges")),
++        StarkgramSearchEntry(titleKey: "disableCrashReporting", sectionKeys: ["category.other", "subgroup.system"], keywords: "crash segnalazione errori report Niente segnalazioni di crash", destination: .category(.other, "disableCrashReporting")),
++        StarkgramSearchEntry(titleKey: "recentStickers100", sectionKeys: ["category.media", "subgroup.stickers"], keywords: "sticker recenti 100 Sticker recenti fino a 100", destination: .category(.media, "recentStickers100")),
++        StarkgramSearchEntry(titleKey: "messageShotEnabled", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "message shot foto immagine screenshot messaggio Foto del messaggio (Message Shot)", destination: .category(.chat, "messageShotEnabled")),
++        StarkgramSearchEntry(titleKey: "contextMenuDetails", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "menu dettagli messaggio Menu messaggio: Dettagli", destination: .category(.chat, "contextMenuDetails")),
++        StarkgramSearchEntry(titleKey: "contextMenuHideMessage", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "menu nascondi messaggio Menu messaggio: Nascondi", destination: .category(.chat, "contextMenuHideMessage")),
++        StarkgramSearchEntry(titleKey: "contextMenuRepeatMessage", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "menu ripeti messaggio Menu messaggio: Ripeti", destination: .category(.chat, "contextMenuRepeatMessage")),
++        StarkgramSearchEntry(titleKey: "contextMenuAddFilter", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "menu filtro aggiungi Menu messaggio: Aggiungi filtro", destination: .category(.chat, "contextMenuAddFilter")),
++        StarkgramSearchEntry(titleKey: "contextMenuShadowBan", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "menu shadow ban autore nascondi Menu messaggio: Nascondi autore", destination: .category(.chat, "contextMenuShadowBan")),
++        StarkgramSearchEntry(titleKey: "hideComposerAttachButton", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "allegati graffetta attach barra scrittura composer nascondi pulsante Nascondi pulsante allegati (graffetta)", destination: .category(.chat, "hideComposerAttachButton")),
++        StarkgramSearchEntry(titleKey: "hideComposerEmojiButton", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "emoji faccina barra scrittura composer nascondi pulsante Nascondi pulsante emoji", destination: .category(.chat, "hideComposerEmojiButton")),
++        StarkgramSearchEntry(titleKey: "hideComposerMicButton", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "microfono vocale mic barra scrittura composer nascondi pulsante Nascondi pulsante microfono", destination: .category(.chat, "hideComposerMicButton")),
++        StarkgramSearchEntry(titleKey: "hideComposerCommandsButton", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "comandi bot slash barra scrittura composer nascondi pulsante Nascondi pulsante comandi bot", destination: .category(.chat, "hideComposerCommandsButton")),
++        StarkgramSearchEntry(titleKey: "hideComposerGiftButton", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "regalo gift barra scrittura composer nascondi pulsante Nascondi pulsante regalo", destination: .category(.chat, "hideComposerGiftButton")),
++        StarkgramSearchEntry(titleKey: "hideComposerAIButton", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "ai intelligenza artificiale editor barra scrittura composer nascondi pulsante Nascondi pulsante editor AI", destination: .category(.chat, "hideComposerAIButton")),
++        StarkgramSearchEntry(titleKey: "hideComposerAutodeleteButton", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "autoeliminazione timer autodistruzione barra scrittura composer nascondi pulsante Nascondi pulsante auto-eliminazione", destination: .category(.chat, "hideComposerAutodeleteButton")),
++        StarkgramSearchEntry(titleKey: "contextMenuUserMessages", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "menu utente messaggi Menu messaggio: Messaggi di questo utente", destination: .category(.chat, "contextMenuUserMessages")),
++        StarkgramSearchEntry(titleKey: "contextMenuReactionsPanel", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "menu reazioni visualizzazioni views Menu messaggio: Reazioni e visualizzazioni", destination: .category(.chat, "contextMenuReactionsPanel")),
++        StarkgramSearchEntry(titleKey: "hideMenuReply", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "menu nascondi rispondi Nascondi \"Rispondi\" dal menu messaggio", destination: .category(.chat, "hideMenuReply")),
++        StarkgramSearchEntry(titleKey: "hideMenuCopy", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "menu nascondi copia Nascondi \"Copia\" dal menu messaggio", destination: .category(.chat, "hideMenuCopy")),
++        StarkgramSearchEntry(titleKey: "hideMenuTranslate", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "menu nascondi traduci Nascondi \"Traduci\" dal menu messaggio", destination: .category(.chat, "hideMenuTranslate")),
++        StarkgramSearchEntry(titleKey: "hideMenuPin", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "menu nascondi fissa Nascondi \"Fissa\" dal menu messaggio", destination: .category(.chat, "hideMenuPin")),
++        StarkgramSearchEntry(titleKey: "hideMenuForward", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "menu nascondi inoltra Nascondi \"Inoltra\" dal menu messaggio", destination: .category(.chat, "hideMenuForward")),
++        StarkgramSearchEntry(titleKey: "hideMenuReport", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "menu nascondi segnala Nascondi \"Segnala\" dal menu messaggio", destination: .category(.chat, "hideMenuReport")),
++        StarkgramSearchEntry(titleKey: "hideMenuSelect", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "menu nascondi seleziona Nascondi \"Seleziona\" dal menu messaggio", destination: .category(.chat, "hideMenuSelect")),
++        StarkgramSearchEntry(titleKey: "hideContactsTab", sectionKeys: ["category.appearance", "subgroup.badgesTabs"], keywords: "contatti scheda tab nascondi Nascondi scheda Contatti", destination: .category(.appearance, "hideContactsTab")),
++        StarkgramSearchEntry(titleKey: "hideCallsTab", sectionKeys: ["category.appearance", "subgroup.badgesTabs"], keywords: "chiamate scheda tab nascondi Nascondi scheda Chiamate", destination: .category(.appearance, "hideCallsTab")),
++        StarkgramSearchEntry(titleKey: "hideComposeButton", sectionKeys: ["category.appearance", "subgroup.badgesTabs"], keywords: "nuovo messaggio pulsante componi nascondi Nascondi pulsante nuovo messaggio", destination: .category(.appearance, "hideComposeButton")),
++        StarkgramSearchEntry(titleKey: "adminShortcuts", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "admin amministratore scorciatoie Scorciatoie per admin", destination: .category(.chat, "adminShortcuts")),
++        StarkgramSearchEntry(titleKey: "webViewFullHeight", sectionKeys: ["category.unlocks", "subgroup.bots"], keywords: "bot webapp mini app schermo webview Mini app bot a tutto schermo", destination: .category(.unlocks, "webViewFullHeight")),
++        StarkgramSearchEntry(titleKey: "webViewWide", sectionKeys: ["category.unlocks", "subgroup.bots"], keywords: "bot webapp larga webview Mini app bot più larghe", destination: .category(.unlocks, "webViewWide")),
++        StarkgramSearchEntry(titleKey: "webViewAndroidSpoof", sectionKeys: ["category.unlocks", "subgroup.bots"], keywords: "bot android spoof webview piattaforma Mini app come su Android", destination: .category(.unlocks, "webViewAndroidSpoof")),
++        StarkgramSearchEntry(titleKey: "autoOpenBotWebApp", sectionKeys: ["category.unlocks", "subgroup.bots"], keywords: "bot webapp automatico apri Apri subito le mini app dei bot", destination: .category(.unlocks, "autoOpenBotWebApp")),
++        StarkgramSearchEntry(titleKey: "disableAttachmentPopup", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "popup allegati graffetta Niente popup allegati", destination: .category(.chat, "disableAttachmentPopup")),
++        StarkgramSearchEntry(titleKey: "disableEmojiPopup", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "popup emoji Niente popup emoji", destination: .category(.chat, "disableEmojiPopup")),
++        StarkgramSearchEntry(titleKey: "materialSwitches", sectionKeys: ["category.appearance", "subgroup.backgrounds"], keywords: "switch interruttori material Interruttori stile Material", destination: .category(.appearance, "materialSwitches")),
++        StarkgramSearchEntry(titleKey: "customFontEnabled", sectionKeys: ["category.appearance", "subgroup.bubblesFont"], keywords: "font personalizzato file ttf otf Font personalizzato attivo", destination: .category(.appearance, "customFontEnabled")),
++        StarkgramSearchEntry(titleKey: "messageInfoIcons", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "icone info messaggio Icone sotto i messaggi", destination: .category(.chat, "messageInfoIcons")),
++        StarkgramSearchEntry(titleKey: "reduceNetworkActivity", sectionKeys: ["category.other", "subgroup.system"], keywords: "rete dati risparmio download traffico Usa meno rete", destination: .category(.other, "reduceNetworkActivity")),
++        StarkgramSearchEntry(titleKey: "onlyOwnEmojiStickers", sectionKeys: ["category.media", "subgroup.stickers"], keywords: "sticker emoji propri pannello Solo sticker ed emoji aggiunti da me", destination: .category(.media, "onlyOwnEmojiStickers")),
++        StarkgramSearchEntry(titleKey: "adaptiveCoverColor", sectionKeys: ["category.appearance", "subgroup.backgrounds"], keywords: "copertina colore adattivo link Colore copertina che si adatta", destination: .category(.appearance, "adaptiveCoverColor")),
++        StarkgramSearchEntry(titleKey: "improvedLinkPreviews", sectionKeys: ["category.media", "subgroup.gifLinks"], keywords: "link anteprime preview migliorate Anteprime link migliori", destination: .category(.media, "improvedLinkPreviews")),
++        StarkgramSearchEntry(titleKey: "gifLoop", sectionKeys: ["category.media", "subgroup.gifLinks"], keywords: "gif loop ripetizione GIF in ripetizione continua", destination: .category(.media, "gifLoop")),
++        StarkgramSearchEntry(titleKey: "hideTabBadges", sectionKeys: ["category.appearance", "subgroup.badgesTabs"], keywords: "badge schede tab numeri Nascondi numeri sulle schede", destination: .category(.appearance, "hideTabBadges")),
++        StarkgramSearchEntry(titleKey: "hideChatRowBadges", sectionKeys: ["category.appearance", "subgroup.badgesTabs"], keywords: "badge righe elenco contatori Nascondi numeri nelle righe chat", destination: .category(.appearance, "hideChatRowBadges")),
++        StarkgramSearchEntry(titleKey: "hideBotCommandsMenuButton", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "bot menu webapp comandi barra scrittura composer nascondi pulsante Nascondi pulsante menu comandi/webapp bot", destination: .category(.chat, "hideBotCommandsMenuButton")),
++        StarkgramSearchEntry(titleKey: "hideSettingsPaymentRows", sectionKeys: ["category.appearance", "subgroup.settingsRows"], keywords: "premium stelle stars business impostazioni righe flex Nascondi Premium/Stelle nelle Impostazioni", destination: .category(.appearance, "hideSettingsPaymentRows")),
++        StarkgramSearchEntry(titleKey: "hideSettingsSupportRows", sectionKeys: ["category.appearance", "subgroup.settingsRows"], keywords: "supporto faq consigli impostazioni Nascondi Supporto nelle Impostazioni", destination: .category(.appearance, "hideSettingsSupportRows")),
++        StarkgramSearchEntry(titleKey: "hideSettingsWalletRow", sectionKeys: ["category.appearance", "subgroup.settingsRows"], keywords: "denaro wallet portafoglio impostazioni Nascondi riga Denaro nelle Impostazioni", destination: .category(.appearance, "hideSettingsWalletRow")),
++        StarkgramSearchEntry(titleKey: "saveHistoryPrivateChats", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.exclusions"], keywords: "private esclusioni salva Salva dalle chat private", destination: .subpage(.deleted, "exclude.private")),
++        StarkgramSearchEntry(titleKey: "saveHistoryGroups", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.exclusions"], keywords: "gruppi esclusioni Salva dai gruppi", destination: .subpage(.deleted, "exclude.groups")),
++        StarkgramSearchEntry(titleKey: "saveHistorySupergroups", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.exclusions"], keywords: "supergruppi esclusioni Salva dai supergruppi", destination: .subpage(.deleted, "exclude.supergroups")),
++        StarkgramSearchEntry(titleKey: "saveHistoryChannels", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.exclusions"], keywords: "canali esclusioni Salva dai canali", destination: .subpage(.deleted, "exclude.channels")),
++        StarkgramSearchEntry(titleKey: "saveHistoryBlockedUsers", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.exclusions"], keywords: "bloccati esclusioni Salva dagli utenti bloccati", destination: .subpage(.deleted, "exclude.blocked")),
++        StarkgramSearchEntry(titleKey: "saveHistoryOwnMessages", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.exclusions"], keywords: "miei propri esclusioni Salva i miei messaggi", destination: .subpage(.deleted, "exclude.own")),
++        StarkgramSearchEntry(titleKey: "newYearMode", sectionKeys: ["category.appearance", "subgroup.newYear"], keywords: "capodanno festa decorazioni neve Modalità Capodanno", destination: .category(.appearance, "newYearMode")),
++        StarkgramSearchEntry(titleKey: "newYearCountdown", sectionKeys: ["category.appearance", "subgroup.newYear"], keywords: "countdown capodanno dynamic island Conto alla rovescia Capodanno", destination: .category(.appearance, "newYearCountdown")),
++        StarkgramSearchEntry(titleKey: "lunarNewYearCountdown", sectionKeys: ["category.appearance", "subgroup.newYear"], keywords: "countdown lunare cinese Conto alla rovescia Capodanno lunare", destination: .category(.appearance, "lunarNewYearCountdown")),
++        StarkgramSearchEntry(titleKey: "nowruzCountdown", sectionKeys: ["category.appearance", "subgroup.newYear"], keywords: "countdown nowruz Conto alla rovescia Nowruz", destination: .category(.appearance, "nowruzCountdown")),
++        StarkgramSearchEntry(titleKey: "streaksEnabled", sectionKeys: ["category.chat", "detail.streaks"], keywords: "streak serie fiamma giorni Serie giornaliere (streak)", destination: .detail(.streaks, "streaksEnabled")),
++        StarkgramSearchEntry(titleKey: "streakRestoreEnabled", sectionKeys: ["category.chat", "detail.streaks"], keywords: "streak ripristino recupero mezzanotte Recupera la serie entro mezzanotte", destination: .detail(.streaks, "streakRestoreEnabled")),
++        StarkgramSearchEntry(titleKey: "signInQrEnabled", sectionKeys: ["category.unlocks", "subgroup.signIn"], keywords: "qr accesso login codice Accesso con codice QR", destination: .category(.unlocks, "signInQrEnabled")),
++        StarkgramSearchEntry(titleKey: "signInCountryFlagEnabled", sectionKeys: ["category.unlocks", "subgroup.signIn"], keywords: "bandiera paese accesso prefisso Bandiera del paese all'accesso", destination: .category(.unlocks, "signInCountryFlagEnabled")),
++        StarkgramSearchEntry(titleKey: "signInSmoothTransitions", sectionKeys: ["category.unlocks", "subgroup.signIn"], keywords: "animazioni accesso transizioni login Animazioni fluide all'accesso", destination: .category(.unlocks, "signInSmoothTransitions")),
++        StarkgramSearchEntry(titleKey: "localTranscriptionEnabled", sectionKeys: ["category.media", "subgroup.voice"], keywords: "trascrizione vocali testo voce premium Trascrivi i vocali sul telefono", destination: .category(.media, "localTranscriptionEnabled")),
++        StarkgramSearchEntry(titleKey: "preventAccidentalSwipes", sectionKeys: ["category.chat", "detail.gestures"], keywords: "swipe scorrimento accidentali gesti Evita swipe accidentali", destination: .detail(.gestures, "preventAccidentalSwipes")),
++        StarkgramSearchEntry(titleKey: "channelBackgroundClippingFix", sectionKeys: ["category.appearance", "subgroup.backgrounds"], keywords: "sfondo canale angoli correzione fix Correggi sfondo canale nel profilo", destination: .category(.appearance, "channelBackgroundClippingFix")),
++        StarkgramSearchEntry(titleKey: "giftsRearrangeGapFix", sectionKeys: ["category.appearance", "subgroup.gifts"], keywords: "regali spazi riordino fix Correggi spazi dei regali riordinati", destination: .category(.appearance, "giftsRearrangeGapFix")),
++        StarkgramSearchEntry(titleKey: "giftsRegularVisualFix", sectionKeys: ["category.appearance", "subgroup.gifts"], keywords: "regali visuali potenziati upgrade Regali normali prima del potenziamento", destination: .category(.appearance, "giftsRegularVisualFix")),
++        StarkgramSearchEntry(titleKey: "formatToolbarEnabled", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "formattazione grassetto ripeti 999 toolbar Barra di formattazione e invio multiplo", destination: .category(.chat, "formatToolbarEnabled")),
++        StarkgramSearchEntry(titleKey: "audioStickersEnabled", sectionKeys: ["category.media", "detail.audio"], keywords: "sticker audio suono animati crea Sticker animati con audio", destination: .detail(.audio, "audioStickersEnabled")),
++        StarkgramSearchEntry(titleKey: "audioStickerTapPlay", sectionKeys: ["category.media", "detail.audio"], keywords: "sticker audio tocco riproduci suono Suona lo sticker al tocco", destination: .detail(.audio, "audioStickerTapPlay")),
++        StarkgramSearchEntry(titleKey: "profileBadgeEnabled", sectionKeys: ["category.privacy", "subgroup.identity"], keywords: "badge profilo mio starkgram Badge Starkgram sul mio profilo", destination: .category(.privacy, "profileBadgeEnabled")),
++        StarkgramSearchEntry(titleKey: "profileBadgeOthersEnabled", sectionKeys: ["category.privacy", "subgroup.identity"], keywords: "badge altri profili Badge Starkgram sugli altri", destination: .category(.privacy, "profileBadgeOthersEnabled")),
++        StarkgramSearchEntry(titleKey: "badgeBioMarkerEnabled", sectionKeys: ["category.privacy", "subgroup.identity"], keywords: "badge bio marker segno Riconosci il segno Starkgram in bio", destination: .category(.privacy, "badgeBioMarkerEnabled")),
++        StarkgramSearchEntry(titleKey: "sendWithEnter", sectionKeys: ["category.chat", "subgroup.chatMain"], keywords: "invio enter tastiera Invia con il tasto Invio", destination: .category(.chat, "sendWithEnter")),
++        StarkgramSearchEntry(titleKey: "showStarkMenuButton", sectionKeys: ["category.chat", "custom.menuTitle"], keywords: "pulsante menu starkgram chat Pulsante menu Starkgram in chat", destination: .subpage(.menu, "showStarkMenuButton")),
++        StarkgramSearchEntry(titleKey: "streakShowInChatList", sectionKeys: ["category.chat", "detail.streaks"], keywords: "streak elenco lista fiamma Serie nell'elenco chat", destination: .detail(.streaks, "streakShowInChatList")),
++        StarkgramSearchEntry(titleKey: "streakShowInChatHeader", sectionKeys: ["category.chat", "detail.streaks"], keywords: "streak intestazione header fiamma Serie in alto nella chat", destination: .detail(.streaks, "streakShowInChatHeader")),
++        StarkgramSearchEntry(titleKey: "streakShowInProfile", sectionKeys: ["category.chat", "detail.streaks"], keywords: "streak profilo fiamma Serie nel profilo", destination: .detail(.streaks, "streakShowInProfile")),
++        StarkgramSearchEntry(titleKey: "deletedTintEnabled", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "colore tinta bolla eliminati Colora i messaggi eliminati", destination: .subpage(.deleted, "deletedTintEnabled")),
++        StarkgramSearchEntry(titleKey: "chatListBackgroundInChats", sectionKeys: ["category.appearance", "custom.glassTitle"], keywords: "sfondo elenco chat dentro Sfondo elenco anche nelle chat", destination: .subpage(.glass, "chatListBackgroundInChats")),
++        StarkgramSearchEntry(titleKey: "notchBadgeEnabled", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge dynamic island Badge Starkgram nel notch", destination: .subpage(.notch, "notchBadgeEnabled")),
++        StarkgramSearchEntry(titleKey: "animatedAvatarsEnabled", sectionKeys: ["category.media", "subgroup.avatars"], keywords: "avatar animate foto profilo video premium Foto profilo animate", destination: .category(.media, "animatedAvatarsEnabled")),
++        StarkgramSearchEntry(titleKey: "unlimitedChatFolders", sectionKeys: ["category.unlocks", "subgroup.folders"], keywords: "cartelle folders limite premium illimitate flex Cartelle chat senza limite", destination: .category(.unlocks, "unlimitedChatFolders")),
++        StarkgramSearchEntry(titleKey: "reusableViewOnceMedia", sectionKeys: ["category.unlocks", "subgroup.viewOnce"], keywords: "view once timer tempo foto video burn ttl premium Foto/video a tempo riapribili", destination: .category(.unlocks, "reusableViewOnceMedia")),
++        StarkgramSearchEntry(titleKey: "anonymousStoryViewing", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "storie anonimo spettatori visto Guarda le storie in anonimo", destination: .detail(.ghost, "anonymousStoryViewing")),
++        StarkgramSearchEntry(titleKey: "anonymousStorySaving", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "storie salva download anonimo Salva le storie in anonimo", destination: .detail(.ghost, "anonymousStorySaving")),
++        StarkgramSearchEntry(titleKey: "anonymousStoryScreenshot", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "storie screenshot cattura Screenshot storie senza avviso", destination: .detail(.ghost, "anonymousStoryScreenshot")),
++        StarkgramSearchEntry(titleKey: "category.chat", sectionKeys: [], keywords: "sezione menu chat Chat", destination: .category(.chat, "")),
++        StarkgramSearchEntry(titleKey: "category.privacy", sectionKeys: [], keywords: "sezione menu privacy Privacy", destination: .category(.privacy, "")),
++        StarkgramSearchEntry(titleKey: "category.unlocks", sectionKeys: [], keywords: "sezione menu sblocchi Sblocchi", destination: .category(.unlocks, "")),
++        StarkgramSearchEntry(titleKey: "category.appearance", sectionKeys: [], keywords: "sezione menu aspetto Aspetto", destination: .category(.appearance, "")),
++        StarkgramSearchEntry(titleKey: "category.media", sectionKeys: [], keywords: "sezione menu media Media", destination: .category(.media, "")),
++        StarkgramSearchEntry(titleKey: "category.other", sectionKeys: [], keywords: "sezione menu altro Altro", destination: .category(.other, "")),
++        StarkgramSearchEntry(titleKey: "category.flex", sectionKeys: [], keywords: "sezione menu flex premium demo finto Flex", destination: .category(.flex, "")),
++        StarkgramSearchEntry(titleKey: "flexEnabled", sectionKeys: ["category.flex", "subgroup.flex"], keywords: "flex premium finto demo locale estetica Flex (solo estetica, solo locale)", destination: .category(.flex, "flexEnabled")),
++        StarkgramSearchEntry(titleKey: "flexPremiumBadge", sectionKeys: ["category.flex", "subgroup.flexPremium"], keywords: "badge premium finto demo stella profilo Badge Premium finto (DEMO)", destination: .category(.flex, "flexPremiumBadge")),
++        StarkgramSearchEntry(titleKey: "flexEmojiStatus", sectionKeys: ["category.flex", "subgroup.flexPremium"], keywords: "emoji stato finta demo premium Emoji di stato finta (DEMO)", destination: .category(.flex, "flexEmojiStatus")),
++        StarkgramSearchEntry(titleKey: "flexHideOthersPremium", sectionKeys: ["category.flex", "subgroup.flexPremium"], keywords: "nascondi premium altrui stati altri Nascondi stati Premium altrui", destination: .category(.flex, "flexHideOthersPremium")),
++        StarkgramSearchEntry(titleKey: "flex.starsBalance", sectionKeys: ["category.flex", "subgroup.flexPremium"], keywords: "saldo stelle stars finto demo balance Saldo Stelle finto (DEMO)", destination: .category(.flex, "flex.starsBalance")),
++        StarkgramSearchEntry(titleKey: "flex.tonBalance", sectionKeys: ["category.flex", "subgroup.flexPremium"], keywords: "saldo ton finto demo balance diamanti Saldo TON finto (DEMO)", destination: .category(.flex, "flex.tonBalance")),
++        StarkgramSearchEntry(titleKey: "flex.emojiStatusText", sectionKeys: ["category.flex", "subgroup.flexPremium"], keywords: "emoji stato testo finta demo Emoji di stato finta", destination: .category(.flex, "flex.emojiStatusText")),
++        StarkgramSearchEntry(titleKey: "flex.preview", sectionKeys: ["category.flex", "subgroup.flexPremium"], keywords: "anteprima demo preview flex saldo Anteprima DEMO", destination: .category(.flex, "flex.preview")),
++        StarkgramSearchEntry(titleKey: "root.hiddenChats", sectionKeys: [], keywords: "nascoste shadow ban Chat nascoste", destination: .category(.hidden, "")),
++        StarkgramSearchEntry(titleKey: "root.updates", sectionKeys: [], keywords: "aggiornamenti update versione release github Aggiornamenti", destination: .root("action:20")),
++        StarkgramSearchEntry(titleKey: "root.support", sectionKeys: [], keywords: "supporto aiuto segnala bug issues Supporto", destination: .root("action:23")),
++        StarkgramSearchEntry(titleKey: "root.info", sectionKeys: [], keywords: "info versione build Info", destination: .root("action:24")),
++        StarkgramSearchEntry(titleKey: "custom.configureDeleted", sectionKeys: ["category.chat"], keywords: "configura eliminati icona colore Imposta messaggi eliminati", destination: .subpage(.deleted, "")),
++        StarkgramSearchEntry(titleKey: "custom.configureEdited", sectionKeys: ["category.chat"], keywords: "configura modificati cronologia Imposta messaggi modificati", destination: .subpage(.edited, "")),
++        StarkgramSearchEntry(titleKey: "detail.translator", sectionKeys: ["category.chat"], keywords: "traduttore configura servizio lingua Imposta traduzione", destination: .detail(.translator, "")),
++        StarkgramSearchEntry(titleKey: "custom.readAll", sectionKeys: ["category.chat"], keywords: "leggi tutti letto segna read all Segna tutto come letto", destination: .category(.chat, "action:44")),
++        StarkgramSearchEntry(titleKey: "custom.customizeMenu", sectionKeys: ["category.chat"], keywords: "personalizza menu azioni Personalizza i menu", destination: .subpage(.menu, "")),
++        StarkgramSearchEntry(titleKey: "detail.streaks", sectionKeys: ["category.chat"], keywords: "streak serie configura fiamma Imposta le serie", destination: .detail(.streaks, "")),
++        StarkgramSearchEntry(titleKey: "detail.selfDestruct", sectionKeys: ["category.chat"], keywords: "autodistruzione elimina miei messaggi timer self destruct Autodistruzione dei miei messaggi", destination: .detail(.selfDestruct, "")),
++        StarkgramSearchEntry(titleKey: "action.savedHistoryByChat", sectionKeys: ["category.chat"], keywords: "cronologia salvata chat eliminati modificati history Cronologia salvata per chat", destination: .savedHistory),
++        StarkgramSearchEntry(titleKey: "detail.gestures", sectionKeys: ["category.chat", "subgroup.gestures"], keywords: "gesti swipe soglia Imposta gli swipe", destination: .detail(.gestures, "")),
++        StarkgramSearchEntry(titleKey: "detail.appearanceTools", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "dimensioni bolle avatar larghezza canale message shot Dimensioni e pulsante canale", destination: .detail(.appearanceTools, "")),
++        StarkgramSearchEntry(titleKey: "detail.filters", sectionKeys: ["category.chat", "subgroup.filters"], keywords: "filtri regex configura Imposta i filtri", destination: .detail(.filters, "")),
++        StarkgramSearchEntry(titleKey: "detail.ghost", sectionKeys: ["category.privacy", "subgroup.ghost"], keywords: "ghost configura opzioni fantasma Imposta Ghost Mode", destination: .detail(.ghost, "")),
++        StarkgramSearchEntry(titleKey: "custom.appearanceBackgrounds", sectionKeys: ["category.appearance", "subgroup.backgrounds"], keywords: "sfondi chat wallpaper immagini Sfondi delle chat", destination: .subpage(.backgrounds, "")),
++        StarkgramSearchEntry(titleKey: "custom.appearanceGlass", sectionKeys: ["category.appearance", "subgroup.backgrounds"], keywords: "vetro glass trasparente bolle liquid Chat in vetro", destination: .subpage(.glass, "")),
++        StarkgramSearchEntry(titleKey: "custom.appearanceNotch", sectionKeys: ["category.appearance", "subgroup.backgrounds"], keywords: "notch badge dynamic island Badge nel notch", destination: .subpage(.notch, "")),
++        StarkgramSearchEntry(titleKey: "custom.appearanceFont", sectionKeys: ["category.appearance", "subgroup.bubblesFont"], keywords: "font carattere importare Font dei messaggi", destination: .subpage(.font, "")),
++        StarkgramSearchEntry(titleKey: "creator.title", sectionKeys: ["category.media", "subgroup.audioStickers"], keywords: "crea sticker audio suono Crea sticker con audio", destination: .audioCreator),
++        StarkgramSearchEntry(titleKey: "action.audioAlbums", sectionKeys: ["category.media", "subgroup.audioStickers"], keywords: "album sticker audio raccolte Album sticker audio", destination: .audioAlbums),
++        StarkgramSearchEntry(titleKey: "detail.audio", sectionKeys: ["category.media", "subgroup.audioStickers"], keywords: "sticker audio configura Imposta sticker audio", destination: .detail(.audio, "")),
++        StarkgramSearchEntry(titleKey: "detail.data", sectionKeys: ["category.other"], keywords: "preset dati lingua export import reset Preset, lingua e dati", destination: .detail(.data, "")),
++        StarkgramSearchEntry(titleKey: "action.restoreHidden", sectionKeys: ["root.hiddenChats"], keywords: "mostra nascosti ripristina messaggi Mostra di nuovo i messaggi nascosti", destination: .category(.hidden, "action:2")),
++        StarkgramSearchEntry(titleKey: "action.clearShadowBan", sectionKeys: ["root.hiddenChats"], keywords: "shadow ban autori mostra svuota Mostra di nuovo gli autori nascosti", destination: .category(.hidden, "action:1")),
++        StarkgramSearchEntry(titleKey: "custom.serviceTelegram", sectionKeys: ["category.chat", "detail.translator", "custom.translationService"], keywords: "traduzione servizio telegram Traduci con Telegram", destination: .detail(.translator, "action:220")),
++        StarkgramSearchEntry(titleKey: "custom.serviceApple", sectionKeys: ["category.chat", "detail.translator", "custom.translationService"], keywords: "traduzione apple dispositivo offline Traduci sul telefono (Apple)", destination: .detail(.translator, "action:221")),
++        StarkgramSearchEntry(titleKey: "custom.langDefault", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua predefinita app default Traduci in: Lingua predefinita", destination: .detail(.translator, "action:230")),
++        StarkgramSearchEntry(title: "English", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua inglese english Traduci in: English", destination: .detail(.translator, "action:231")),
++        StarkgramSearchEntry(title: "العربية", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua arabo arabic Traduci in: العربية", destination: .detail(.translator, "action:232")),
++        StarkgramSearchEntry(title: "中文", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua cinese chinese Traduci in: 中文", destination: .detail(.translator, "action:233")),
++        StarkgramSearchEntry(title: "Français", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua francese french Traduci in: Français", destination: .detail(.translator, "action:234")),
++        StarkgramSearchEntry(title: "Deutsch", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua tedesco german Traduci in: Deutsch", destination: .detail(.translator, "action:235")),
++        StarkgramSearchEntry(title: "Italiano", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua italiano italian Traduci in: Italiano", destination: .detail(.translator, "action:236")),
++        StarkgramSearchEntry(title: "日本語", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua giapponese japanese Traduci in: 日本語", destination: .detail(.translator, "action:237")),
++        StarkgramSearchEntry(title: "한국어", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua coreano korean Traduci in: 한국어", destination: .detail(.translator, "action:238")),
++        StarkgramSearchEntry(title: "Português", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua portoghese portuguese Traduci in: Português", destination: .detail(.translator, "action:239")),
++        StarkgramSearchEntry(title: "Русский", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua russo russian Traduci in: Русский", destination: .detail(.translator, "action:240")),
++        StarkgramSearchEntry(title: "Español", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua spagnolo spanish Traduci in: Español", destination: .detail(.translator, "action:241")),
++        StarkgramSearchEntry(title: "Українська", sectionKeys: ["category.chat", "detail.translator", "custom.translationLanguage"], keywords: "traduzione lingua ucraino ukrainian Traduci in: Українська", destination: .detail(.translator, "action:242")),
++        StarkgramSearchEntry(titleKey: "action.streaks", sectionKeys: ["category.chat", "detail.streaks"], keywords: "streak elenco oggi fiamma Chi messaggiare oggi", destination: .streaksList),
++        StarkgramSearchEntry(title: "15 s", sectionKeys: ["category.chat", "detail.selfDestruct"], keywords: "autodistruzione elimina dopo 15 s timer Elimina i miei messaggi dopo 15 s", destination: .detail(.selfDestruct, "action:210")),
++        StarkgramSearchEntry(title: "30 s", sectionKeys: ["category.chat", "detail.selfDestruct"], keywords: "autodistruzione elimina dopo 30 s timer Elimina i miei messaggi dopo 30 s", destination: .detail(.selfDestruct, "action:211")),
++        StarkgramSearchEntry(title: "1 min", sectionKeys: ["category.chat", "detail.selfDestruct"], keywords: "autodistruzione elimina dopo 1 min timer Elimina i miei messaggi dopo 1 min", destination: .detail(.selfDestruct, "action:212")),
++        StarkgramSearchEntry(title: "5 min", sectionKeys: ["category.chat", "detail.selfDestruct"], keywords: "autodistruzione elimina dopo 5 min timer Elimina i miei messaggi dopo 5 min", destination: .detail(.selfDestruct, "action:213")),
++        StarkgramSearchEntry(title: "15 min", sectionKeys: ["category.chat", "detail.selfDestruct"], keywords: "autodistruzione elimina dopo 15 min timer Elimina i miei messaggi dopo 15 min", destination: .detail(.selfDestruct, "action:214")),
++        StarkgramSearchEntry(title: "1 h", sectionKeys: ["category.chat", "detail.selfDestruct"], keywords: "autodistruzione elimina dopo 1 h timer Elimina i miei messaggi dopo 1 h", destination: .detail(.selfDestruct, "action:215")),
++        StarkgramSearchEntry(title: "1 g", sectionKeys: ["category.chat", "detail.selfDestruct"], keywords: "autodistruzione elimina dopo 1 g timer Elimina i miei messaggi dopo 1 g", destination: .detail(.selfDestruct, "action:216")),
++        StarkgramSearchEntry(titleKey: "action.swipeThreshold", sectionKeys: ["category.chat", "detail.gestures"], keywords: "swipe soglia sensibilità scorrimento Sensibilità swipe", destination: .detail(.gestures, "slider:1")),
++        StarkgramSearchEntry(titleKey: "action.bubbleRadius", sectionKeys: ["category.appearance", "detail.appearanceTools"], keywords: "bolle angoli raggio arrotondate Angoli delle bolle", destination: .detail(.appearanceTools, "slider:2")),
++        StarkgramSearchEntry(titleKey: "action.avatarRadius", sectionKeys: ["category.appearance", "detail.appearanceTools"], keywords: "avatar angoli raggio foto profilo Angoli delle foto profilo", destination: .detail(.appearanceTools, "slider:3")),
++        StarkgramSearchEntry(titleKey: "action.chatWidth", sectionKeys: ["category.appearance", "detail.appearanceTools"], keywords: "larghezza chat ipad colonna Larghezza chat (iPad)", destination: .detail(.appearanceTools, "slider:4")),
++        StarkgramSearchEntry(titleKey: "channel.default", sectionKeys: ["category.appearance", "detail.appearanceTools", "action.channelButton"], keywords: "pulsante canale basso predefinito Pulsante canale: Predefinito", destination: .detail(.appearanceTools, "action:250")),
++        StarkgramSearchEntry(titleKey: "channel.mute", sectionKeys: ["category.appearance", "detail.appearanceTools", "action.channelButton"], keywords: "pulsante canale basso muto/riattiva Pulsante canale: Muto/riattiva", destination: .detail(.appearanceTools, "action:251")),
++        StarkgramSearchEntry(titleKey: "channel.discussion", sectionKeys: ["category.appearance", "detail.appearanceTools", "action.channelButton"], keywords: "pulsante canale basso discussione Pulsante canale: Discussione", destination: .detail(.appearanceTools, "action:252")),
++        StarkgramSearchEntry(titleKey: "channel.hidden", sectionKeys: ["category.appearance", "detail.appearanceTools", "action.channelButton"], keywords: "pulsante canale basso nascosto Pulsante canale: Nascosto", destination: .detail(.appearanceTools, "action:253")),
++        StarkgramSearchEntry(titleKey: "theme.app", sectionKeys: ["category.appearance", "detail.appearanceTools", "action.messageShotTheme"], keywords: "message shot tema come app Tema Message Shot: Come app", destination: .detail(.appearanceTools, "action:260")),
++        StarkgramSearchEntry(titleKey: "theme.light", sectionKeys: ["category.appearance", "detail.appearanceTools", "action.messageShotTheme"], keywords: "message shot tema chiaro Tema Message Shot: Chiaro", destination: .detail(.appearanceTools, "action:261")),
++        StarkgramSearchEntry(titleKey: "theme.dark", sectionKeys: ["category.appearance", "detail.appearanceTools", "action.messageShotTheme"], keywords: "message shot tema scuro Tema Message Shot: Scuro", destination: .detail(.appearanceTools, "action:262")),
++        StarkgramSearchEntry(titleKey: "action.newFilter", sectionKeys: ["category.chat", "detail.filters"], keywords: "nuovo filtro crea regex parola Nuovo filtro", destination: .newFilter),
++        StarkgramSearchEntry(titleKey: "action.deleteFilter", sectionKeys: ["category.chat", "detail.filters"], keywords: "elimina cancella filtro Elimina un filtro", destination: .detail(.filters, "action:100")),
++        StarkgramSearchEntry(titleKey: "action.quickGhost", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "ghost rapido accendi spegni toggle Accendi/spegni Ghost subito", destination: .detail(.ghost, "action:3")),
++        StarkgramSearchEntry(titleKey: "action.quickStreamer", sectionKeys: ["category.privacy", "detail.ghost"], keywords: "streamer rapido accendi spegni Accendi/spegni Streamer subito", destination: .detail(.ghost, "action:4")),
++        StarkgramSearchEntry(titleKey: "action.presetGhost", sectionKeys: ["category.other", "detail.data", "subgroup.quickConfig"], keywords: "preset configurazione rapida pronta Configurazione Ghost pronta", destination: .detail(.data, "action:25")),
++        StarkgramSearchEntry(titleKey: "action.presetPrivacy", sectionKeys: ["category.other", "detail.data", "subgroup.quickConfig"], keywords: "preset configurazione rapida pronta Configurazione Privacy pronta", destination: .detail(.data, "action:26")),
++        StarkgramSearchEntry(titleKey: "action.presetAppearance", sectionKeys: ["category.other", "detail.data", "subgroup.quickConfig"], keywords: "preset configurazione rapida pronta Configurazione Aspetto pulito", destination: .detail(.data, "action:27")),
++        StarkgramSearchEntry(titleKey: "action.language", sectionKeys: ["category.other", "detail.data", "subgroup.dataTools"], keywords: "lingua italiano inglese russo language Lingua di Starkgram", destination: .detail(.data, "action:31")),
++        StarkgramSearchEntry(titleKey: "action.exportSettings", sectionKeys: ["category.other", "detail.data", "subgroup.dataTools"], keywords: "esporta backup copia json impostazioni Copia le impostazioni (backup)", destination: .detail(.data, "action:28")),
++        StarkgramSearchEntry(titleKey: "action.importSettings", sectionKeys: ["category.other", "detail.data", "subgroup.dataTools"], keywords: "importa ripristina incolla json backup Incolla le impostazioni (ripristino)", destination: .detail(.data, "action:29")),
++        StarkgramSearchEntry(titleKey: "action.resetSettings", sectionKeys: ["category.other", "detail.data", "subgroup.dataTools"], keywords: "reset ripristina predefiniti azzera Ripristina tutte le impostazioni", destination: .detail(.data, "action:30")),
++        StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " 🗑", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "icona eliminati marchio emoji 🗑 Icona eliminati: 🗑", destination: .subpage(.deleted, "action:0")),
++        StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " ✏️", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "icona eliminati marchio emoji ✏️ Icona eliminati: ✏️", destination: .subpage(.deleted, "action:1")),
++        StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " 👁", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "icona eliminati marchio emoji 👁 Icona eliminati: 👁", destination: .subpage(.deleted, "action:2")),
++        StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " 🔥", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "icona eliminati marchio emoji 🔥 Icona eliminati: 🔥", destination: .subpage(.deleted, "action:3")),
++        StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " ⭐️", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "icona eliminati marchio emoji ⭐️ Icona eliminati: ⭐️", destination: .subpage(.deleted, "action:4")),
++        StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " ⚡️", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "icona eliminati marchio emoji ⚡️ Icona eliminati: ⚡️", destination: .subpage(.deleted, "action:5")),
++        StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " 💀", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "icona eliminati marchio emoji 💀 Icona eliminati: 💀", destination: .subpage(.deleted, "action:6")),
++        StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " 📌", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "icona eliminati marchio emoji 📌 Icona eliminati: 📌", destination: .subpage(.deleted, "action:7")),
++        StarkgramSearchEntry(titleKey: "custom.iconText", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "testo marchio personalizzato eliminati Testo personalizzato eliminati", destination: .subpage(.deleted, "deletedMarkText")),
++        StarkgramSearchEntry(titleKey: "custom.opacity", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "opacità trasparenza eliminati bolla Trasparenza messaggi eliminati", destination: .subpage(.deleted, "deletedOpacity")),
++        StarkgramSearchEntry(titleKey: "custom.tintColor", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "colore tinta eliminati picker Colore dei messaggi eliminati", destination: .subpage(.deleted, "action:10")),
++        StarkgramSearchEntry(titleKey: "custom.tintHex", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "colore hex codice eliminati Colore eliminati (codice)", destination: .subpage(.deleted, "deletedTintHex")),
++        StarkgramSearchEntry(titleKey: "custom.border", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "bordo contorno eliminati Bordo messaggi eliminati", destination: .subpage(.deleted, "deletedBorder")),
++        StarkgramSearchEntry(titleKey: "mark.color.red", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.borderColor"], keywords: "bordo colore eliminati rosso Colore bordo eliminati: Rosso", destination: .subpage(.deleted, "action:110")),
++        StarkgramSearchEntry(titleKey: "mark.color.gold", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.borderColor"], keywords: "bordo colore eliminati oro Colore bordo eliminati: Oro", destination: .subpage(.deleted, "action:111")),
++        StarkgramSearchEntry(titleKey: "mark.color.blue", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.borderColor"], keywords: "bordo colore eliminati blu Colore bordo eliminati: Blu", destination: .subpage(.deleted, "action:112")),
++        StarkgramSearchEntry(titleKey: "mark.color.purple", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.borderColor"], keywords: "bordo colore eliminati viola Colore bordo eliminati: Viola", destination: .subpage(.deleted, "action:114")),
++        StarkgramSearchEntry(titleKey: "custom.borderWidth", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "bordo spessore eliminati Spessore bordo eliminati", destination: .subpage(.deleted, "deletedBorderWidth")),
++        StarkgramSearchEntry(titleKey: "custom.excludeSecret", sectionKeys: ["category.chat", "custom.deletedTitle", "custom.exclusions"], keywords: "segrete esclusioni mai salvate secret Chat segrete mai salvate", destination: .subpage(.deleted, "exclude.secret")),
++        StarkgramSearchEntry(titleKey: "custom.oldOpacity", sectionKeys: ["category.chat", "custom.editedTitle"], keywords: "opacità trasparenza modificati precedente Trasparenza testo precedente", destination: .subpage(.edited, "editedOpacity")),
++        StarkgramSearchEntry(titleKey: "mark.editedTitle", sectionKeys: ["category.chat", "custom.editedTitle"], keywords: "testo marchio personalizzato modificati Testo personalizzato modificati", destination: .subpage(.edited, "editedMarkText")),
++        StarkgramSearchEntry(titleKey: "menu.stark.markReadGhost", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuStark"], keywords: "menu mostra azione segna come letto in ghost Mostra nel menu: Segna come letto in Ghost", destination: .subpage(.menu, "menu.stark.markReadGhost")),
++        StarkgramSearchEntry(titleKey: "menu.stark.ghostChat", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuStark"], keywords: "menu mostra azione ghost in questa chat Mostra nel menu: Ghost in questa chat", destination: .subpage(.menu, "menu.stark.ghostChat")),
++        StarkgramSearchEntry(titleKey: "menu.stark.autoTranslate", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuStark"], keywords: "menu mostra azione traduzione automatica chat Mostra nel menu: Traduzione automatica chat", destination: .subpage(.menu, "menu.stark.autoTranslate")),
++        StarkgramSearchEntry(titleKey: "menu.stark.hideChat", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuStark"], keywords: "menu mostra azione nascondi chat Mostra nel menu: Nascondi chat", destination: .subpage(.menu, "menu.stark.hideChat")),
++        StarkgramSearchEntry(titleKey: "menu.stark.block", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuStark"], keywords: "menu mostra azione blocca chat Mostra nel menu: Blocca chat", destination: .subpage(.menu, "menu.stark.block")),
++        StarkgramSearchEntry(titleKey: "menu.stark.trackOnline", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuStark"], keywords: "menu mostra azione traccia stato online Mostra nel menu: Traccia stato online", destination: .subpage(.menu, "menu.stark.trackOnline")),
++        StarkgramSearchEntry(titleKey: "menu.stark.copyChatId", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuStark"], keywords: "menu mostra azione copia id chat Mostra nel menu: Copia ID chat", destination: .subpage(.menu, "menu.stark.copyChatId")),
++        StarkgramSearchEntry(titleKey: "menu.stark.selfDestruct", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuStark"], keywords: "menu mostra azione autodistruzione miei messaggi Mostra nel menu: Autodistruzione miei messaggi", destination: .subpage(.menu, "menu.stark.selfDestruct")),
++        StarkgramSearchEntry(titleKey: "menu.tg.search", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuTelegram"], keywords: "menu mostra azione cerca messaggi Mostra nel menu: Cerca messaggi", destination: .subpage(.menu, "menu.tg.search")),
++        StarkgramSearchEntry(titleKey: "menu.tg.mute", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuTelegram"], keywords: "menu mostra azione silenzia/riattiva Mostra nel menu: Silenzia/riattiva", destination: .subpage(.menu, "menu.tg.mute")),
++        StarkgramSearchEntry(titleKey: "menu.tg.select", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuTelegram"], keywords: "menu mostra azione seleziona messaggi Mostra nel menu: Seleziona messaggi", destination: .subpage(.menu, "menu.tg.select")),
++        StarkgramSearchEntry(titleKey: "menu.tg.clear", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuTelegram"], keywords: "menu mostra azione cancella cronologia Mostra nel menu: Cancella cronologia", destination: .subpage(.menu, "menu.tg.clear")),
++        StarkgramSearchEntry(titleKey: "menu.tg.profile", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuTelegram"], keywords: "menu mostra azione apri profilo Mostra nel menu: Apri profilo", destination: .subpage(.menu, "menu.tg.profile")),
++        StarkgramSearchEntry(titleKey: "menu.profile.gift", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione invia un regalo Mostra nel menu: Invia un regalo", destination: .subpage(.menu, "menu.profile.gift")),
++        StarkgramSearchEntry(titleKey: "menu.profile.wallpaper", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione cambia sfondo Mostra nel menu: Cambia sfondo", destination: .subpage(.menu, "menu.profile.wallpaper")),
++        StarkgramSearchEntry(titleKey: "menu.profile.autoDelete", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione autoeliminazione Mostra nel menu: Autoeliminazione", destination: .subpage(.menu, "menu.profile.autoDelete")),
++        StarkgramSearchEntry(titleKey: "menu.profile.translate", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione traduci Mostra nel menu: Traduci", destination: .subpage(.menu, "menu.profile.translate")),
++        StarkgramSearchEntry(titleKey: "menu.profile.block", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione blocca utente Mostra nel menu: Blocca utente", destination: .subpage(.menu, "menu.profile.block")),
++        StarkgramSearchEntry(titleKey: "menu.profile.discussion", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione apri discussione Mostra nel menu: Apri discussione", destination: .subpage(.menu, "menu.profile.discussion")),
++        StarkgramSearchEntry(titleKey: "menu.profile.stats", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione statistiche Mostra nel menu: Statistiche", destination: .subpage(.menu, "menu.profile.stats")),
++        StarkgramSearchEntry(titleKey: "menu.profile.report", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione segnala Mostra nel menu: Segnala", destination: .subpage(.menu, "menu.profile.report")),
++        StarkgramSearchEntry(titleKey: "menu.profile.leave", sectionKeys: ["category.chat", "custom.menuTitle", "custom.menuProfile"], keywords: "menu mostra azione esci dalla chat Mostra nel menu: Esci dalla chat", destination: .subpage(.menu, "menu.profile.leave")),
++        StarkgramSearchEntry(titleKey: "custom.fontImport", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.fontYours"], keywords: "importa font file ttf otf Importa un font tuo", destination: .subpage(.font, "action:30")),
++        StarkgramSearchEntry(titleKey: "custom.fontSystem", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere sistema Font: Sistema", destination: .subpage(.font, "action:20")),
++        StarkgramSearchEntry(title: "Helvetica Neue", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere helvetica neue Font: Helvetica Neue", destination: .subpage(.font, "action:21")),
++        StarkgramSearchEntry(title: "Avenir Next", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere avenir next Font: Avenir Next", destination: .subpage(.font, "action:22")),
++        StarkgramSearchEntry(title: "Georgia", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere georgia Font: Georgia", destination: .subpage(.font, "action:23")),
++        StarkgramSearchEntry(title: "Times New Roman", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere times new roman Font: Times New Roman", destination: .subpage(.font, "action:24")),
++        StarkgramSearchEntry(title: "Trebuchet MS", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere trebuchet ms Font: Trebuchet MS", destination: .subpage(.font, "action:25")),
++        StarkgramSearchEntry(title: "Verdana", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere verdana Font: Verdana", destination: .subpage(.font, "action:26")),
++        StarkgramSearchEntry(title: "Courier New", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere courier new Font: Courier New", destination: .subpage(.font, "action:27")),
++        StarkgramSearchEntry(title: "Menlo", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere menlo Font: Menlo", destination: .subpage(.font, "action:28")),
++        StarkgramSearchEntry(title: "Palatino", sectionKeys: ["category.appearance", "custom.fontTitle", "custom.appearanceFont"], keywords: "font carattere palatino Font: Palatino", destination: .subpage(.font, "action:29")),
++        StarkgramSearchEntry(titleKey: "custom.glassStandard", sectionKeys: ["category.appearance", "custom.glassTitle", "custom.glassStyle"], keywords: "vetro glass bolle stile standard Bolle: Standard", destination: .subpage(.glass, "action:40")),
++        StarkgramSearchEntry(titleKey: "custom.glassLiquid", sectionKeys: ["category.appearance", "custom.glassTitle", "custom.glassStyle"], keywords: "vetro glass bolle stile liquid glass Bolle: Liquid Glass", destination: .subpage(.glass, "action:41")),
++        StarkgramSearchEntry(titleKey: "custom.glassTransparent", sectionKeys: ["category.appearance", "custom.glassTitle", "custom.glassStyle"], keywords: "vetro glass bolle stile vetro trasparente Bolle: Vetro trasparente", destination: .subpage(.glass, "action:42")),
++        StarkgramSearchEntry(titleKey: "custom.glassFrosted", sectionKeys: ["category.appearance", "custom.glassTitle", "custom.glassStyle"], keywords: "vetro glass bolle stile smerigliato Bolle: Smerigliato", destination: .subpage(.glass, "action:43")),
++        StarkgramSearchEntry(titleKey: "custom.glassTransparency", sectionKeys: ["category.appearance", "custom.glassTitle"], keywords: "vetro trasparenza colore bolle slider Trasparenza/colore bolle vetro", destination: .subpage(.glass, "glassValue")),
++        StarkgramSearchEntry(titleKey: "custom.chooseBackground", sectionKeys: ["category.appearance", "custom.glassTitle"], keywords: "sfondo scegli chat Scegli sfondo chat", destination: .subpage(.backgrounds, "")),
++        StarkgramSearchEntry(titleKey: "custom.addBackground", sectionKeys: ["category.appearance", "custom.backgroundsTitle"], keywords: "aggiungi sfondo foto wallpaper Aggiungi uno sfondo tuo", destination: .subpage(.backgrounds, "action:50")),
++        StarkgramSearchEntry(titleKey: "custom.backgrounds", sectionKeys: ["category.appearance", "custom.backgroundsTitle"], keywords: "sfondo salvato usa seleziona Usa uno sfondo salvato", destination: .subpage(.backgrounds, "")),
++        StarkgramSearchEntry(titleKey: "custom.backgroundDelete", sectionKeys: ["category.appearance", "custom.backgroundsTitle"], keywords: "elimina cancella sfondo Elimina uno sfondo salvato", destination: .subpage(.backgrounds, "")),
++        StarkgramSearchEntry(titleKey: "notch.photo", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile photo da foto Badge notch: Da Foto", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.default", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile default predefinito Badge notch: Predefinito", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.mono", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile mono mono Badge notch: Mono", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.silver", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile silver silver Badge notch: Silver", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.carbon", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile carbon carbon Badge notch: Carbon", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.sand", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile sand sand Badge notch: Sand", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.pixel", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile pixel pixel Badge notch: Pixel", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.sky", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile sky sky Badge notch: Sky", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.contour", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile contour contour Badge notch: Contour", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "notch.rose", sectionKeys: ["category.appearance", "custom.notchTitle"], keywords: "notch badge stile rose rose Badge notch: Rose", destination: .subpage(.notch, "notchGrid")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["detail.translator"], keywords: "ripristina reset predefiniti azzera ripristina traduzione Ripristina traduzione", destination: .detail(.translator, "action:200")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["detail.streaks"], keywords: "ripristina reset predefiniti azzera ripristina serie Ripristina serie", destination: .detail(.streaks, "action:200")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["detail.selfDestruct"], keywords: "ripristina reset predefiniti azzera ripristina autodistruzione Ripristina autodistruzione", destination: .detail(.selfDestruct, "action:200")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["detail.gestures"], keywords: "ripristina reset predefiniti azzera ripristina gesti Ripristina gesti", destination: .detail(.gestures, "action:200")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["detail.appearanceTools"], keywords: "ripristina reset predefiniti azzera ripristina dimensioni Ripristina dimensioni", destination: .detail(.appearanceTools, "action:200")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["detail.filters"], keywords: "ripristina reset predefiniti azzera ripristina filtri (cancella tutti) Ripristina filtri (cancella tutti)", destination: .detail(.filters, "action:200")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["detail.ghost"], keywords: "ripristina reset predefiniti azzera ripristina ghost Ripristina Ghost", destination: .detail(.ghost, "action:200")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["detail.audio"], keywords: "ripristina reset predefiniti azzera ripristina sticker audio Ripristina sticker audio", destination: .detail(.audio, "action:200")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["custom.deletedTitle"], keywords: "ripristina reset predefiniti azzera ripristina messaggi eliminati Ripristina messaggi eliminati", destination: .subpage(.deleted, "action:100")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["custom.editedTitle"], keywords: "ripristina reset predefiniti azzera ripristina messaggi modificati Ripristina messaggi modificati", destination: .subpage(.edited, "action:101")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["custom.menuTitle"], keywords: "ripristina reset predefiniti azzera ripristina menu Ripristina menu", destination: .subpage(.menu, "action:12")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["custom.fontTitle"], keywords: "ripristina reset predefiniti azzera ripristina font Ripristina font", destination: .subpage(.font, "action:102")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["custom.glassTitle"], keywords: "ripristina reset predefiniti azzera ripristina vetro Ripristina vetro", destination: .subpage(.glass, "action:103")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["custom.backgroundsTitle"], keywords: "ripristina reset predefiniti azzera togli lo sfondo scelto Togli lo sfondo scelto", destination: .subpage(.backgrounds, "action:104")),
++        StarkgramSearchEntry(titleKey: "detail.reset", sectionKeys: ["custom.notchTitle"], keywords: "ripristina reset predefiniti azzera ripristina badge notch Ripristina badge notch", destination: .subpage(.notch, "action:105")),
++    ]
++    static func results(query: String, strings: StarkgramStrings) -> [(index: Int, entry: StarkgramSearchEntry)] {
++        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
++        if trimmed.isEmpty {
++            return []
++        }
++        var scored: [(score: Int, index: Int, entry: StarkgramSearchEntry)] = []
++        let tokens = starkgramSearchNormalize(trimmed).split(whereSeparator: { $0.isWhitespace })
++        for (index, entry) in self.entries.enumerated() {
++            if starkgramSearchMatches(query: trimmed, haystack: entry.haystack(strings: strings)) {
++                // Title matches first, then partial title, then
++                // section/keyword-only matches; master order inside
++                // each group.
++                let title = starkgramSearchNormalize(entry.displayTitle(strings: strings))
++                let titleHits = tokens.filter { title.contains($0) }.count
++                let score = titleHits == tokens.count ? 0 : (titleHits > 0 ? 1 : 2)
++                scored.append((score, index, entry))
++            }
++        }
++        return scored.sorted(by: { ($0.score, $0.index) < ($1.score, $1.index) }).map { ($0.index, $0.entry) }
++    }
++}
++
++/// Tag used to focus the search field and to scroll a highlighted row
++/// into view on destination screens.
++struct StarkgramHighlightTag: ItemListItemTag, Equatable {
++    let identity: String
++    func isEqual(to other: ItemListItemTag) -> Bool {
++        return (other as? StarkgramHighlightTag)?.identity == self.identity
++    }
++}
++
++private final class StarkgramSearchArguments {
++    let searchUpdated: (String) -> Void
++    let cleared: () -> Void
++    let open: (Int) -> Void
++    init(searchUpdated: @escaping (String) -> Void, cleared: @escaping () -> Void, open: @escaping (Int) -> Void) {
++        self.searchUpdated = searchUpdated
++        self.cleared = cleared
++        self.open = open
++    }
++}
++
++private struct StarkgramSearchEntryRow: ItemListNodeEntry, Equatable {
++    enum Kind: Equatable {
++        case search(String, String, Int)
++        case hint(String)
++        case empty(String)
++        case result(Int, String, String) // master index, title, section
++    }
++    let id: Int32
++    let kind: Kind
++    var section: ItemListSectionId { return 1 }
++    var stableId: Int32 { return self.id }
++    var tag: ItemListItemTag? {
++        if case let .search(_, _, focusCounter) = self.kind {
++            return StarkgramHighlightTag(identity: "starkgram.search.field.\(focusCounter)")
++        }
++        return nil
++    }
++    static func <(lhs: StarkgramSearchEntryRow, rhs: StarkgramSearchEntryRow) -> Bool { return lhs.stableId < rhs.stableId }
++
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        let arguments = arguments as! StarkgramSearchArguments
++        switch self.kind {
++        case let .search(text, placeholder, focusCounter):
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: "🔍"), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .search, clearType: .always, tag: StarkgramHighlightTag(identity: "starkgram.search.field.\(focusCounter)"), sectionId: self.section, textUpdated: { value in arguments.searchUpdated(value) }, action: {}, cleared: { arguments.cleared() })
++        case let .hint(text), let .empty(text):
++            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
++        case let .result(index, title, section):
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: starkgramWrappingTitle(title, presentationData: presentationData), label: section, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.open(index) })
++        }
++    }
++}
++
++/// Fixed magnifier for the navigation bar of every Starkgram menu
++/// screen: always visible while scrolling, opens search over the
++/// whole index from any screen.
++func starkgramSearchNavigationButton(context: AccountContext, presenter: @escaping () -> ViewController?) -> ItemListNavigationButton {
++    return ItemListNavigationButton(content: .icon(.search), style: .regular, enabled: true, action: {
++        presenter()?.push(starkgramSearchController(context: context))
++    })
++}
++
++func starkgramSearchController(context: AccountContext) -> ViewController {
++    let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
++    var refreshCounter = 0
++    var query = ""
++    var focusCounter = 0
++    func bump() {
++        refreshCounter += 1
++        refresh.set(refreshCounter)
++    }
++    weak var weakController: ViewController?
++    let arguments = StarkgramSearchArguments(searchUpdated: { value in
++        query = value
++        bump()
++    }, cleared: {
++        query = ""
++        focusCounter += 1
++        bump()
++    }, open: { index in
++        guard StarkgramSearchIndex.entries.indices.contains(index), let weakController else {
++            return
++        }
++        let entry = StarkgramSearchIndex.entries[index]
++        switch entry.destination {
++        case let .root(highlight):
++            weakController.push(starkgramSettingsController(context: context, category: nil, highlight: highlight))
++        case let .category(category, highlight):
++            weakController.push(starkgramSettingsController(context: context, category: category, highlight: highlight))
++        case let .detail(page, highlight):
++            weakController.push(starkgramDetailController(context: context, page: page, highlight: highlight, onChange: {}))
++        case let .subpage(page, highlight):
++            weakController.push(starkgramSubpageController(context: context, page: page, highlight: highlight))
++        case .streaksList:
++            weakController.push(starkgramStreaksController(context: context))
++        case .audioAlbums:
++            weakController.push(starkgramAudioAlbumsController(context: context))
++        case .savedHistory:
++            weakController.push(starkgramSavedHistoryByChatController(context: context))
++        case .newFilter:
++            weakController.push(starkgramFilterEditorController(context: context, initialPattern: ""))
++        case .audioCreator:
++            starkgramPresentAudioStickerCreator(context: context, presenter: weakController, albumId: nil, peerId: nil) { _ in }
++        }
++    })
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
++    |> deliverOnMainQueue
++    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        var presentationData = presentationData
++        StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
++        let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        // Magnifier on the search screen itself: resets the query and
++        // refocuses the field, so a new search can start immediately
++        // even after closing the keyboard.
++        let resetButton = ItemListNavigationButton(content: .icon(.search), style: .regular, enabled: true, action: {
++            query = ""
++            focusCounter += 1
++            bump()
++        })
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("search.title")), leftNavigationButton: nil, rightNavigationButton: resetButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        // Ids: field 1, hint/empty 2, results 100 + position.
++        // Result rows are all the same kind (disclosure) and their
++        // Equatable kind carries master index/title/section, so a
++        // position reused by another feature is updated in place
++        // with the new title, section and tap action. This is the
++        // opposite of the old bug, where one positional id changed
++        // row kind (category/toggle/header/input).
++        var entries: [StarkgramSearchEntryRow] = [
++            StarkgramSearchEntryRow(id: 1, kind: .search(query, strings.t("search.placeholder"), focusCounter))
++        ]
++        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
++            entries.append(StarkgramSearchEntryRow(id: 2, kind: .hint(strings.t("search.hint"))))
++        } else {
++            let results = StarkgramSearchIndex.results(query: query, strings: strings)
++            if results.isEmpty {
++                entries.append(StarkgramSearchEntryRow(id: 2, kind: .empty(strings.t("search.empty"))))
++            } else {
++                for (position, result) in results.enumerated() {
++                    entries.append(StarkgramSearchEntryRow(id: Int32(100 + position), kind: .result(result.index, result.entry.displayTitle(strings: strings), result.entry.displaySection(strings: strings))))
++                }
++            }
++        }
++        // Focus tag identity changes on every reset so ItemList
++        // reapplies focus; the field node itself keeps a stable tag
++        // for ensure-visible scrolling back to the top.
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, focusItemTag: StarkgramHighlightTag(identity: "starkgram.search.field.\(focusCounter)"), ensureVisibleItemTag: focusCounter > 0 ? StarkgramHighlightTag(identity: "starkgram.search.field.\(focusCounter)") : nil, animateChanges: true)
++        return (controllerState, (listState, arguments))
++    }
++    let controller = ItemListController(context: context, state: signal)
++    weakController = controller
++    return controller
++}
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index 254a732..1beed7a 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -19,9 +19,11 @@ import SwiftSignalKit
+ /// after patch 0040 removed it) is the single Flex+Premium section:
+ /// local presentation only, master switch default OFF, DEMO balances.
+ /// Every other existing setting keeps its category and stored key.
++/// Search lives in StarkgramSearch.swift (spec point 5): fixed
++/// magnifier in the navigation bar, one index over every screen,
++/// these lists are never filtered in place.
+ private final class StarkgramSettingsArguments {
+     let update: (StarkgramSetting, Bool) -> Void
+-    let searchUpdated: (String) -> Void
+     let action: (Int) -> Void
+     let deleteFilter: (Int) -> Void
+     let toggleFilter: (Int, Bool) -> Void
+@@ -31,8 +33,8 @@ private final class StarkgramSettingsArguments {
+     let updateOutline: (Bool, Bool) -> Void
+     let detailSlider: (Int, Int) -> Void
+     let updateFlexInput: (Int, String) -> Void
+-    init(update: @escaping (StarkgramSetting, Bool) -> Void, searchUpdated: @escaping (String) -> Void, action: @escaping (Int) -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, updateMark: @escaping (String, Bool) -> Void, openCategory: @escaping (StarkgramCategory) -> Void, updateOpacity: @escaping (Int, Bool) -> Void, updateOutline: @escaping (Bool, Bool) -> Void, detailSlider: @escaping (Int, Int) -> Void = { _, _ in }, updateFlexInput: @escaping (Int, String) -> Void = { _, _ in }) {
+-        self.update = update; self.searchUpdated = searchUpdated; self.action = action
++    init(update: @escaping (StarkgramSetting, Bool) -> Void, action: @escaping (Int) -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, updateMark: @escaping (String, Bool) -> Void, openCategory: @escaping (StarkgramCategory) -> Void, updateOpacity: @escaping (Int, Bool) -> Void, updateOutline: @escaping (Bool, Bool) -> Void, detailSlider: @escaping (Int, Int) -> Void = { _, _ in }, updateFlexInput: @escaping (Int, String) -> Void = { _, _ in }) {
++        self.update = update; self.action = action
+         self.deleteFilter = deleteFilter; self.toggleFilter = toggleFilter; self.updateMark = updateMark
+         self.openCategory = openCategory; self.updateOpacity = updateOpacity; self.updateOutline = updateOutline
+         self.detailSlider = detailSlider
+@@ -48,7 +50,7 @@ private struct StarkgramSubgroup {
+     let settings: [StarkgramSetting]
+ }
+ 
+-private enum StarkgramCategory: Int32, CaseIterable {
++enum StarkgramCategory: Int32, CaseIterable {
+     case chat, privacy, unlocks, appearance, media, other, hidden, flex
+     var key: String { return "category.\(String(describing: self))" }
+     var descriptionKey: String { return "category.desc.\(String(describing: self))" }
+@@ -112,7 +114,6 @@ private enum StarkgramCategory: Int32, CaseIterable {
+ 
+ private struct StarkgramEntry: ItemListNodeEntry, Equatable {
+     enum Kind: Equatable {
+-        case search(String, String)
+         case header(String)
+         case toggle(StarkgramSetting, String, Bool, Bool)
+         case disclosure(String, String, Int)
+@@ -129,29 +130,39 @@ private struct StarkgramEntry: ItemListNodeEntry, Equatable {
+     let id: Int32
+     let sectionId: ItemListSectionId
+     let kind: Kind
++    /// Search destination identity (setting rawValue, "action:<n>",
++    /// "slider:<n>", "category:<raw>"); highlighted when the screen
++    /// was opened from search pointing at this row.
++    let identity: String?
++    let highlighted: Bool
+     var section: ItemListSectionId { return self.sectionId }
+     var stableId: Int32 { return self.id }
++    var tag: ItemListItemTag? {
++        if self.highlighted, let identity = self.identity {
++            return StarkgramHighlightTag(identity: identity)
++        }
++        return nil
++    }
++    private var titlePrefix: String { return self.highlighted ? "▸ " : "" }
+     static func <(lhs: StarkgramEntry, rhs: StarkgramEntry) -> Bool { return lhs.stableId < rhs.stableId }
+ 
+     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+         let arguments = arguments as! StarkgramSettingsArguments
+         switch self.kind {
+-        case let .search(text, placeholder):
+-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: "🔍"), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.searchUpdated(value) }, action: {})
+         case let .header(text):
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
+         case let .toggle(setting, title, value, enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.update(setting, value) })
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.update(setting, value) })
+         case let .disclosure(title, label, index):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: starkgramWrappingTitle(title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, attributedTitle: starkgramWrappingTitle(self.titlePrefix + title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
+         case let .categoryRow(category, title, label):
+-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, attributedTitle: starkgramWrappingTitle(title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.openCategory(category) })
++            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, attributedTitle: starkgramWrappingTitle(self.titlePrefix + title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.openCategory(category) })
+         case let .opacitySlider(title, preview, percent, isDeleted, outline, colorIndex):
+-            return StarkgramOpacitySliderItem(presentationData: presentationData, title: title, preview: preview, percent: percent, outline: outline, colorIndex: colorIndex, sectionId: self.section, updated: { value in arguments.updateOpacity(value, isDeleted) })
++            return StarkgramOpacitySliderItem(presentationData: presentationData, title: self.titlePrefix + title, preview: preview, percent: percent, outline: outline, colorIndex: colorIndex, sectionId: self.section, updated: { value in arguments.updateOpacity(value, isDeleted) })
+         case let .detailSlider(title, preview, value, minValue, maxValue, code):
+-            return StarkgramOpacitySliderItem(presentationData: presentationData, title: title, preview: preview, percent: value, outline: false, colorIndex: 1, sectionId: self.section, minValue: minValue, maxValue: maxValue, isOpacityPreview: false, updated: { value in arguments.detailSlider(code, value) })
++            return StarkgramOpacitySliderItem(presentationData: presentationData, title: self.titlePrefix + title, preview: preview, percent: value, outline: false, colorIndex: 1, sectionId: self.section, minValue: minValue, maxValue: maxValue, isOpacityPreview: false, updated: { value in arguments.detailSlider(code, value) })
+         case let .outlineToggle(title, value, isDeleted):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.updateOutline(value, isDeleted) })
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.updateOutline(value, isDeleted) })
+         case let .markInput(title, text, placeholder, isDeleted):
+             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.updateMark(value, isDeleted) }, action: {})
+         case let .flexInput(title, text, placeholder, code):
+@@ -174,45 +185,43 @@ private struct StarkgramEntry: ItemListNodeEntry, Equatable {
+ // (ghost/privacy/appearance), 28 export settings JSON,
+ // 29 import settings JSON, 30 reset settings, 31 language note,
+ // 100+ delete filter.
+-private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, query: String, updateCheckInFlight: Bool, category onlyCategory: StarkgramCategory? = nil) -> [StarkgramEntry] {
++private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, updateCheckInFlight: Bool, category onlyCategory: StarkgramCategory? = nil, highlight: String = "") -> [StarkgramEntry] {
+     let accountId = accountPeerId.toInt64()
+     func value(_ s: StarkgramSetting) -> Bool { return StarkgramSettings.bool(accountId: accountId, setting: s) }
+-    let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+-    func matches(_ key: String) -> Bool { return q.isEmpty || strings.searchText(key).contains(q) }
+     var entries: [StarkgramEntry] = []
+     var nextId: Int32 = 1
+-    func append(_ section: ItemListSectionId, _ kind: StarkgramEntry.Kind) {
+-        entries.append(StarkgramEntry(id: nextId, sectionId: section, kind: kind))
++    func append(_ section: ItemListSectionId, _ kind: StarkgramEntry.Kind, identity: String? = nil) {
++        entries.append(StarkgramEntry(id: nextId, sectionId: section, kind: kind, identity: identity, highlighted: identity != nil && identity == highlight))
+         nextId += 1
+     }
+-    append(0, .search(query, strings.t("search.placeholder")))
+     // Root: only the ordered section names, then hidden chats, updates,
+-    // support and info. Search still scans every section.
+-    if onlyCategory == nil && q.isEmpty {
++    // support and info. Search is a separate screen over the full
++    // index (StarkgramSearch.swift); this list is never filtered.
++    if onlyCategory == nil {
+         for category in [StarkgramCategory.chat, .privacy, .unlocks, .appearance, .media, .other, .flex] {
+-            append(1, .categoryRow(category, strings.t(category.key), String(format: strings.t("category.count"), category.featureCount)))
++            append(1, .categoryRow(category, strings.t(category.key), String(format: strings.t("category.count"), category.featureCount)), identity: "category:\(category.rawValue)")
+         }
+-        append(2, .categoryRow(.hidden, strings.t("root.hiddenChats"), ""))
+-        append(2, .disclosure(strings.t("root.updates"), updateCheckInFlight ? strings.t("update.checking") : String(format: strings.t("update.currentBuild"), starkgramCurrentBuildNumber()), 20))
+-        append(2, .disclosure(strings.t("root.support"), "", 23))
+-        append(2, .disclosure(strings.t("root.info"), String(format: strings.t("update.currentBuild"), starkgramCurrentBuildNumber()), 24))
++        append(2, .categoryRow(.hidden, strings.t("root.hiddenChats"), ""), identity: "category:\(StarkgramCategory.hidden.rawValue)")
++        append(2, .disclosure(strings.t("root.updates"), updateCheckInFlight ? strings.t("update.checking") : String(format: strings.t("update.currentBuild"), starkgramCurrentBuildNumber()), 20), identity: "action:20")
++        append(2, .disclosure(strings.t("root.support"), "", 23), identity: "action:23")
++        append(2, .disclosure(strings.t("root.info"), String(format: strings.t("update.currentBuild"), starkgramCurrentBuildNumber()), 24), identity: "action:24")
+         return entries
+     }
+-    var anyMatch = false
+-    for category in StarkgramCategory.allCases where onlyCategory == nil || onlyCategory == category {
++    for category in StarkgramCategory.allCases where onlyCategory == category {
+         let categoryBase = (category.rawValue + 1) * 100
+-        var categoryRows: [(ItemListSectionId, StarkgramEntry.Kind)] = []
+-        func row(_ subgroupIndex: Int, _ kind: StarkgramEntry.Kind) {
+-            categoryRows.append((categoryBase + Int32(subgroupIndex) + 1, kind))
++        var categoryRows: [(ItemListSectionId, StarkgramEntry.Kind, String?)] = []
++        func row(_ subgroupIndex: Int, _ kind: StarkgramEntry.Kind, identity: String? = nil) {
++            categoryRows.append((categoryBase + Int32(subgroupIndex) + 1, kind, identity))
+         }
+         let ghostLocked = value(.lockGhostOptions)
+         for (subgroupIndex, subgroup) in category.subgroups.enumerated() {
+-            var subgroupRows: [(ItemListSectionId, StarkgramEntry.Kind)] = []
+-            func srow(_ kind: StarkgramEntry.Kind) {
+-                subgroupRows.append((categoryBase + Int32(subgroupIndex) + 1, kind))
++            var subgroupRows: [(ItemListSectionId, StarkgramEntry.Kind, String?)] = []
++            func srow(_ kind: StarkgramEntry.Kind, identity: String? = nil) {
++                subgroupRows.append((categoryBase + Int32(subgroupIndex) + 1, kind, identity))
+             }
+             // Audit: complex groups keep only their main simple toggle
+-            // inline; the rest lives on the dedicated page.
++            // inline; the rest lives on the dedicated page (and in the
++            // search index, pointing at that page).
+             let visibleSettings: [StarkgramSetting]
+             switch subgroup.key {
+             case "subgroup.ghost": visibleSettings = [.ghostModeEnabled]
+@@ -221,19 +230,17 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+             case "subgroup.audioStickers": visibleSettings = [.audioStickersEnabled]
+             default: visibleSettings = subgroup.settings
+             }
+-            for setting in visibleSettings where matches(setting.rawValue) || matches(subgroup.key) || matches(category.key) {
++            for setting in visibleSettings {
+                 let enabled = !(category == .privacy && ghostLocked && setting.isGhostSetting && setting != .lockGhostOptions)
+-                srow(.toggle(setting, strings.t(setting.rawValue), value(setting), enabled))
++                srow(.toggle(setting, strings.t(setting.rawValue), value(setting), enabled), identity: setting.rawValue)
+             }
+             func disclosure(_ key: String, _ label: String, _ index: Int) {
+-                if matches(key) || matches(subgroup.key) { srow(.disclosure(strings.t(key), label, index)) }
++                srow(.disclosure(strings.t(key), label, index), identity: "action:\(index)")
+             }
+             switch (category, subgroup.key) {
+             case (.chat, "subgroup.chatMain"):
+                 func toggleRow(_ setting: StarkgramSetting) {
+-                    if matches(setting.rawValue) || matches(subgroup.key) {
+-                        srow(.toggle(setting, strings.t(setting.rawValue), value(setting), true))
+-                    }
++                    srow(.toggle(setting, strings.t(setting.rawValue), value(setting), true), identity: setting.rawValue)
+                 }
+                 toggleRow(.saveDeletedMessages)
+                 disclosure("custom.configureDeleted", "", 40)
+@@ -245,24 +252,11 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 toggleRow(.sendWithEnter)
+                 toggleRow(.showMessageSeconds)
+                 disclosure("custom.customizeMenu", "", 45)
+-                if matches("custom.streaks") || matches(subgroup.key) { srow(.header(strings.t("custom.streaks"))) }
++                srow(.header(strings.t("custom.streaks")))
+                 toggleRow(.streaksEnabled)
+                 disclosure("detail.streaks", strings.t("detail.configure"), 61)
+                 disclosure("detail.selfDestruct", starkgramDurationLabel(seconds: StarkgramSettings.selfDestructSeconds(accountId: accountId), strings: strings), 62)
+                 disclosure("action.savedHistoryByChat", StarkgramHistoryStore.savedMessageCount(accountPeerId: accountPeerId) == 0 ? strings.t("action.empty") : "\(StarkgramHistoryStore.savedMessageCount(accountPeerId: accountPeerId))", 19)
+-            case (.chat, "subgroup.deletedEdited"):
+-                let colorKeys = ["mark.color.red", "mark.color.gold", "mark.color.blue", "mark.color.green", "mark.color.purple"]
+-                if matches("mark.deletedTitle") { srow(.markInput(strings.t("mark.deletedTitle"), StarkgramSettings.deletedMarkText(accountPeerId: accountPeerId, languageCode: strings.languageCode), strings.t("mark.deleted"), true)) }
+-                if matches("mark.deletedOpacity") { srow(.opacitySlider(strings.t("mark.deletedOpacity"), "\(strings.t("mark.preview")): \(StarkgramSettings.deletedMarkText(accountPeerId: accountPeerId, languageCode: strings.languageCode)) • 12:00", StarkgramSettings.deletedOpacityPercent(accountId: accountId), true, StarkgramSettings.deletedOutlineEnabled(accountId: accountId), StarkgramSettings.deletedOutlineColorIndex(accountId: accountId))) }
+-                if matches("mark.deletedOutline") { srow(.outlineToggle(strings.t("mark.deletedOutline"), StarkgramSettings.deletedOutlineEnabled(accountId: accountId), true)) }
+-                disclosure("mark.deletedColor", strings.t(colorKeys[StarkgramSettings.deletedOutlineColorIndex(accountId: accountId)]), 21)
+-                if matches("mark.editedTitle") { srow(.markInput(strings.t("mark.editedTitle"), StarkgramSettings.editedMarkText(accountPeerId: accountPeerId, languageCode: strings.languageCode), strings.t("mark.edited"), false)) }
+-                if matches("mark.editedOpacity") { srow(.opacitySlider(strings.t("mark.editedOpacity"), "\(strings.t("mark.preview")): \(StarkgramSettings.editedMarkText(accountPeerId: accountPeerId, languageCode: strings.languageCode)) • 12:00", StarkgramSettings.editedOpacityPercent(accountId: accountId), false, StarkgramSettings.editedOutlineEnabled(accountId: accountId), StarkgramSettings.editedOutlineColorIndex(accountId: accountId))) }
+-                if matches("mark.editedOutline") { srow(.outlineToggle(strings.t("mark.editedOutline"), StarkgramSettings.editedOutlineEnabled(accountId: accountId), false)) }
+-                disclosure("mark.editedColor", strings.t(colorKeys[StarkgramSettings.editedOutlineColorIndex(accountId: accountId)]), 22)
+-                let saved = StarkgramHistoryStore.savedMessageCount(accountPeerId: accountPeerId)
+-                disclosure("action.savedHistoryByChat", saved == 0 ? strings.t("action.empty") : "\(saved)", 19)
+-                disclosure("action.deleteAllHistory", saved == 0 ? strings.t("action.empty") : "\(saved)", 5)
+             case (.chat, "subgroup.gestures"):
+                 disclosure("detail.gestures", "\(StarkgramSettings.intValue(accountId: accountId, key: "swipeThresholdPercent", defaultValue: 50))%", 63)
+             case (.chat, "subgroup.messages"):
+@@ -283,87 +277,73 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 disclosure("action.audioAlbums", "", 18)
+                 disclosure("detail.audio", strings.t("detail.configure"), 67)
+             case (.media, "subgroup.avatars"):
+-                if matches("footer.animatedAvatars") || matches(subgroup.key) { srow(.footer(strings.t("footer.animatedAvatars"))) }
++                srow(.footer(strings.t("footer.animatedAvatars")))
+             case (.unlocks, "subgroup.viewOnce"):
+-                if matches("footer.reusableViewOnce") || matches(subgroup.key) { srow(.footer(strings.t("footer.reusableViewOnce"))) }
++                srow(.footer(strings.t("footer.reusableViewOnce")))
+             case (.unlocks, "subgroup.folders"):
+-                if matches("footer.unlimitedFolders") || matches(subgroup.key) { srow(.footer(strings.t("footer.unlimitedFolders"))) }
++                srow(.footer(strings.t("footer.unlimitedFolders")))
+             case (.flex, "subgroup.flexPremium"):
+-                if matches("flex.starsBalance") || matches(subgroup.key) { srow(.flexInput(strings.t("flex.starsBalance"), "\(StarkgramSettings.flexStarsBalance(accountId: accountId))", "0", 0)) }
+-                if matches("flex.tonBalance") || matches(subgroup.key) { srow(.flexInput(strings.t("flex.tonBalance"), StarkgramSettings.flexTonBalanceText(accountId: accountId), "0", 1)) }
+-                if matches("flex.emojiStatusText") || matches(subgroup.key) { srow(.flexInput(strings.t("flex.emojiStatusText"), StarkgramSettings.flexEmojiStatusText(accountId: accountId), "🔥", 2)) }
+-                if matches("flex.preview") || matches(subgroup.key) {
+-                    let preview = StarkgramSettings.flexDemoBalanceText(accountId: accountId) ?? "DEMO ⭐️\(StarkgramSettings.flexStarsBalance(accountId: accountId)) • 💎\(StarkgramSettings.flexTonBalanceText(accountId: accountId))"
+-                    srow(.footer("\(strings.t("flex.preview")): \(StarkgramSettings.flexEmojiStatusText(accountId: accountId)) \(preview)"))
+-                }
++                srow(.flexInput(strings.t("flex.starsBalance"), "\(StarkgramSettings.flexStarsBalance(accountId: accountId))", "0", 0), identity: "flex.starsBalance")
++                srow(.flexInput(strings.t("flex.tonBalance"), StarkgramSettings.flexTonBalanceText(accountId: accountId), "0", 1), identity: "flex.tonBalance")
++                srow(.flexInput(strings.t("flex.emojiStatusText"), StarkgramSettings.flexEmojiStatusText(accountId: accountId), "🔥", 2), identity: "flex.emojiStatusText")
++                let preview = StarkgramSettings.flexDemoBalanceText(accountId: accountId) ?? "DEMO ⭐️\(StarkgramSettings.flexStarsBalance(accountId: accountId)) • 💎\(StarkgramSettings.flexTonBalanceText(accountId: accountId))"
++                srow(.footer("\(strings.t("flex.preview")): \(StarkgramSettings.flexEmojiStatusText(accountId: accountId)) \(preview)"), identity: "flex.preview")
+             default:
+                 break
+             }
+             if !subgroupRows.isEmpty {
+-                categoryRows.append((categoryBase + Int32(subgroupIndex) + 1, .header(strings.t(subgroup.key))))
++                categoryRows.append((categoryBase + Int32(subgroupIndex) + 1, .header(strings.t(subgroup.key)), nil))
+                 categoryRows.append(contentsOf: subgroupRows)
+             }
+         }
+         if category == .other {
+             let base = categoryBase + 50
+-            if matches("detail.data") || matches(category.key) {
+-                categoryRows.append((base + 1, .header(strings.t("detail.data"))))
+-                categoryRows.append((base + 1, .disclosure(strings.t("detail.data"), strings.t("detail.configure"), 68)))
+-            }
++            categoryRows.append((base + 1, .header(strings.t("detail.data")), nil))
++            categoryRows.append((base + 1, .disclosure(strings.t("detail.data"), strings.t("detail.configure"), 68), "action:68"))
+         }
+         if category == .hidden {
+             // No hidden-chats vault exists yet: this page only manages the
+             // local hiding that does exist (hidden messages, shadow ban).
+             let hidden = StarkgramSettings.hiddenMessageKeys(accountPeerId: accountPeerId).count
+             let shadow = StarkgramSettings.shadowBannedPeerIds(accountPeerId: accountPeerId).count
+-            if matches("action.restoreHidden") { row(0, .disclosure(strings.t("action.restoreHidden"), hidden == 0 ? strings.t("action.none") : "\(hidden)", 2)) }
+-            if matches("action.clearShadowBan") { row(0, .disclosure(strings.t("action.clearShadowBan"), shadow == 0 ? strings.t("action.empty") : "\(shadow)", 1)) }
++            row(0, .disclosure(strings.t("action.restoreHidden"), hidden == 0 ? strings.t("action.none") : "\(hidden)", 2), identity: "action:2")
++            row(0, .disclosure(strings.t("action.clearShadowBan"), shadow == 0 ? strings.t("action.empty") : "\(shadow)", 1), identity: "action:1")
+         }
+         if !categoryRows.isEmpty {
+-            anyMatch = true
+-            if onlyCategory == nil {
+-                append(categoryBase, .header(strings.t(category.key)))
+-            } else if q.isEmpty {
+-                append(categoryBase, .footer(strings.t(category.descriptionKey)))
+-            }
+-            for (section, kind) in categoryRows {
+-                append(section, kind)
++            append(categoryBase, .footer(strings.t(category.descriptionKey)))
++            for (section, kind, identity) in categoryRows {
++                append(section, kind, identity: identity)
+             }
+-            if q.isEmpty {
+-                var footerText = strings.t("footer.\(String(describing: category))")
+-                if category == .privacy {
+-                    // Live Ghost diagnostics: what is actually suppressed now.
+-                    if value(.ghostModeEnabled) {
+-                        var suppressed: [String] = []
+-                        if !value(.sendReadMessages) { suppressed.append(strings.t("ghost.diag.read")) }
+-                        if !value(.sendReadStories) { suppressed.append(strings.t("ghost.diag.stories")) }
+-                        if !value(.sendOnlinePackets) { suppressed.append(strings.t("ghost.diag.online")) }
+-                        if !value(.sendTypingActivity) { suppressed.append(strings.t("ghost.diag.typing")) }
+-                        if !value(.sendUploadProgress) { suppressed.append(strings.t("ghost.diag.upload")) }
+-                        footerText += "\n" + String(format: strings.t("ghost.diag.on"), suppressed.isEmpty ? strings.t("ghost.diag.none") : suppressed.joined(separator: ", "))
+-                    } else {
+-                        footerText += "\n" + strings.t("ghost.diag.off")
+-                    }
++            var footerText = strings.t("footer.\(String(describing: category))")
++            if category == .privacy {
++                // Live Ghost diagnostics: what is actually suppressed now.
++                if value(.ghostModeEnabled) {
++                    var suppressed: [String] = []
++                    if !value(.sendReadMessages) { suppressed.append(strings.t("ghost.diag.read")) }
++                    if !value(.sendReadStories) { suppressed.append(strings.t("ghost.diag.stories")) }
++                    if !value(.sendOnlinePackets) { suppressed.append(strings.t("ghost.diag.online")) }
++                    if !value(.sendTypingActivity) { suppressed.append(strings.t("ghost.diag.typing")) }
++                    if !value(.sendUploadProgress) { suppressed.append(strings.t("ghost.diag.upload")) }
++                    footerText += "\n" + String(format: strings.t("ghost.diag.on"), suppressed.isEmpty ? strings.t("ghost.diag.none") : suppressed.joined(separator: ", "))
++                } else {
++                    footerText += "\n" + strings.t("ghost.diag.off")
+                 }
+-                append(categoryBase + 99, .footer(footerText))
+             }
++            append(categoryBase + 99, .footer(footerText))
+         }
+     }
+-    if !anyMatch { append(99, .empty(strings.t("search.empty"))) }
+     return entries
+ }
+-
+ public func starkgramSettingsController(context: AccountContext) -> ViewController {
+-    return starkgramSettingsController(context: context, category: nil)
++    return starkgramSettingsController(context: context, category: nil, highlight: "")
+ }
+ 
+-private func starkgramSettingsController(context: AccountContext, category: StarkgramCategory?) -> ViewController {
++func starkgramSettingsController(context: AccountContext, category: StarkgramCategory?, highlight: String) -> ViewController {
+     let accountPeerId = context.account.peerId
+     let accountId = accountPeerId.toInt64()
+     StarkgramSettings.registerOwnAccount(accountId: accountId)
+     let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
+     var refreshCounter = 0
+-    var query = ""
+     var updateCheckInFlight = false
+     func bump() { refreshCounter += 1; refresh.set(refreshCounter) }
+     weak var weakController: ViewController?
+@@ -384,7 +364,7 @@ private func starkgramSettingsController(context: AccountContext, category: Star
+             }).startStandalone()
+         }
+         bump()
+-    }, searchUpdated: { value in query = value; bump() }, action: { index in
++    }, action: { index in
+         switch index {
+         case 0:
+             weakController?.push(starkgramFilterEditorController(context: context, initialPattern: ""))
+@@ -487,7 +467,7 @@ private func starkgramSettingsController(context: AccountContext, category: Star
+     }, updateMark: { value, isDeleted in
+         if isDeleted { StarkgramSettings.setDeletedMarkText(accountId: accountId, value: value) } else { StarkgramSettings.setEditedMarkText(accountId: accountId, value: value) }
+     }, openCategory: { category in
+-        weakController?.push(starkgramSettingsController(context: context, category: category))
++        weakController?.push(starkgramSettingsController(context: context, category: category, highlight: ""))
+     }, updateOpacity: { value, isDeleted in
+         if isDeleted { StarkgramSettings.setDeletedOpacityPercent(accountId: accountId, value: value) } else { StarkgramSettings.setEditedOpacityPercent(accountId: accountId, value: value) }
+     }, updateOutline: { value, isDeleted in
+@@ -519,8 +499,9 @@ private func starkgramSettingsController(context: AccountContext, category: Star
+         StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+         presentationData = presentationData.withUpdated(theme: starkgramAccentTheme(presentationData.theme.withModalBlocksBackground()))
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(category.map { strings.t($0.key) } ?? "Starkgram"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: starkgramEntries(accountPeerId: accountPeerId, strings: strings, query: query, updateCheckInFlight: updateCheckInFlight, category: category), style: .blocks, animateChanges: true)
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(category.map { strings.t($0.key) } ?? "Starkgram"), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let entries = starkgramEntries(accountPeerId: accountPeerId, strings: strings, updateCheckInFlight: updateCheckInFlight, category: category, highlight: highlight)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, ensureVisibleItemTag: highlight.isEmpty ? nil : StarkgramHighlightTag(identity: highlight), initialScrollToItem: starkgramHighlightScrollItem(entries: entries), animateChanges: true)
+         return (controllerState, (listState, arguments))
+     }
+     let controller = ItemListController(context: context, state: signal)
+@@ -896,7 +877,7 @@ private final class StarkgramOpacitySliderItemNode: ListViewItemNode {
+ // No complex editing (lists, numeric values, option sets) is left
+ // inline in a category page or hidden in a cycle-on-tap row.
+ 
+-private enum StarkgramDetailPage: Int {
++enum StarkgramDetailPage: Int {
+     case translator = 60
+     case streaks = 61
+     case selfDestruct = 62
+@@ -922,7 +903,7 @@ private enum StarkgramDetailPage: Int {
+     }
+ }
+ 
+-private func starkgramDetailEntries(context: AccountContext, page: StarkgramDetailPage, strings: StarkgramStrings) -> [StarkgramEntry] {
++private func starkgramDetailEntries(context: AccountContext, page: StarkgramDetailPage, strings: StarkgramStrings, highlight: String = "") -> [StarkgramEntry] {
+     let accountPeerId = context.account.peerId
+     let accountId = accountPeerId.toInt64()
+     func value(_ setting: StarkgramSetting) -> Bool {
+@@ -930,15 +911,15 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+     }
+     var entries: [StarkgramEntry] = []
+     var nextId: Int32 = 1
+-    func append(_ section: ItemListSectionId, _ kind: StarkgramEntry.Kind) {
+-        entries.append(StarkgramEntry(id: nextId, sectionId: section, kind: kind))
++    func append(_ section: ItemListSectionId, _ kind: StarkgramEntry.Kind, identity: String? = nil) {
++        entries.append(StarkgramEntry(id: nextId, sectionId: section, kind: kind, identity: identity, highlighted: identity != nil && identity == highlight))
+         nextId += 1
+     }
+     func toggle(_ section: ItemListSectionId, _ setting: StarkgramSetting, enabled: Bool = true) {
+-        append(section, .toggle(setting, strings.t(setting.rawValue), value(setting), enabled))
++        append(section, .toggle(setting, strings.t(setting.rawValue), value(setting), enabled), identity: setting.rawValue)
+     }
+     func disclosure(_ section: ItemListSectionId, _ key: String, _ label: String, _ index: Int) {
+-        append(section, .disclosure(strings.t(key), label, index))
++        append(section, .disclosure(strings.t(key), label, index), identity: "action:\(index)")
+     }
+     func resetRow(_ section: ItemListSectionId) {
+         disclosure(section, "detail.reset", "", 200)
+@@ -951,12 +932,12 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         append(1, .footer("\(strings.t("detail.preview")): \(strings.t(service == 1 ? "custom.serviceApple" : "custom.serviceTelegram")) • \(language.isEmpty ? strings.t("custom.langDefault") : starkgramLanguageName(language))"))
+         toggle(2, .translatorEnabled)
+         append(3, .header(strings.t("custom.translationService")))
+-        append(3, .disclosure(strings.t("custom.serviceTelegram"), service == 0 ? "✓" : "", 220))
+-        append(3, .disclosure(strings.t("custom.serviceApple"), service == 1 ? "✓" : "", 221))
++        append(3, .disclosure(strings.t("custom.serviceTelegram"), service == 0 ? "✓" : "", 220), identity: "action:220")
++        append(3, .disclosure(strings.t("custom.serviceApple"), service == 1 ? "✓" : "", 221), identity: "action:221")
+         append(4, .header(strings.t("custom.translationLanguage")))
+         let codes = ["", "en", "ar", "zh", "fr", "de", "it", "ja", "ko", "pt", "ru", "es", "uk"]
+         for (index, code) in codes.enumerated() {
+-            append(4, .disclosure(code.isEmpty ? strings.t("custom.langDefault") : starkgramLanguageName(code), language == code ? "✓" : "", 230 + index))
++            append(4, .disclosure(code.isEmpty ? strings.t("custom.langDefault") : starkgramLanguageName(code), language == code ? "✓" : "", 230 + index), identity: "action:\(230 + index)")
+         }
+         resetRow(5)
+         append(5, .footer(strings.t("custom.translationFooter")))
+@@ -973,7 +954,7 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         let current = StarkgramSettings.selfDestructSeconds(accountId: accountId)
+         append(1, .footer("\(strings.t("detail.preview")): \(starkgramDurationLabel(seconds: current, strings: strings))"))
+         for (index, seconds) in StarkgramSettings.selfDestructDurations.enumerated() {
+-            append(2, .disclosure(starkgramDurationLabel(seconds: seconds, strings: strings), current == seconds ? "✓" : "", 210 + index))
++            append(2, .disclosure(starkgramDurationLabel(seconds: seconds, strings: strings), current == seconds ? "✓" : "", 210 + index), identity: "action:\(210 + index)")
+         }
+         resetRow(3)
+         append(3, .footer(strings.t("custom.selfDestructFooter")))
+@@ -981,7 +962,7 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         let threshold = StarkgramSettings.intValue(accountId: accountId, key: "swipeThresholdPercent", defaultValue: 50)
+         append(1, .footer("\(strings.t("detail.preview")): \(strings.t("action.swipeThreshold")) \(threshold)%"))
+         toggle(2, .preventAccidentalSwipes)
+-        append(2, .detailSlider(strings.t("action.swipeThreshold"), "\(threshold)%", threshold, 10, 100, 1))
++        append(2, .detailSlider(strings.t("action.swipeThreshold"), "\(threshold)%", threshold, 10, 100, 1), identity: "slider:1")
+         resetRow(3)
+     case .appearanceTools:
+         let bubble = StarkgramSettings.globalIntValue(key: "bubbleCornerRadius", defaultValue: 0)
+@@ -991,16 +972,16 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         let channel = min(3, max(0, StarkgramSettings.intValue(accountId: accountId, key: "channelBottomButtonMode", defaultValue: 0)))
+         let shot = min(2, max(0, StarkgramSettings.intValue(accountId: accountId, key: "messageShotTheme", defaultValue: 0)))
+         append(1, .footer("\(strings.t("detail.preview")): \(strings.t("action.bubbleRadius")) \(bubble) pt • \(strings.t("action.avatarRadius")) \(avatar < 0 ? strings.t("action.default") : "\(avatar)%") • \(strings.t("action.chatWidth")) \(width)%"))
+-        append(2, .detailSlider(strings.t("action.bubbleRadius"), "\(bubble) pt", bubble, 0, 24, 2))
+-        append(2, .detailSlider(strings.t("action.avatarRadius"), avatar < 0 ? strings.t("action.default") : "\(avatar)%", max(0, avatar), 0, 100, 3))
+-        append(2, .detailSlider(strings.t("action.chatWidth"), "\(width)%", width, 50, 200, 4))
++        append(2, .detailSlider(strings.t("action.bubbleRadius"), "\(bubble) pt", bubble, 0, 24, 2), identity: "slider:2")
++        append(2, .detailSlider(strings.t("action.avatarRadius"), avatar < 0 ? strings.t("action.default") : "\(avatar)%", max(0, avatar), 0, 100, 3), identity: "slider:3")
++        append(2, .detailSlider(strings.t("action.chatWidth"), "\(width)%", width, 50, 200, 4), identity: "slider:4")
+         append(3, .header(strings.t("action.channelButton")))
+         for (index, key) in channelModes.enumerated() {
+-            append(3, .disclosure(strings.t(key), channel == index ? "✓" : "", 250 + index))
++            append(3, .disclosure(strings.t(key), channel == index ? "✓" : "", 250 + index), identity: "action:\(250 + index)")
+         }
+         append(4, .header(strings.t("action.messageShotTheme")))
+         for (index, key) in ["theme.app", "theme.light", "theme.dark"].enumerated() {
+-            append(4, .disclosure(strings.t(key), shot == index ? "✓" : "", 260 + index))
++            append(4, .disclosure(strings.t(key), shot == index ? "✓" : "", 260 + index), identity: "action:\(260 + index)")
+         }
+         resetRow(5)
+     case .filters:
+@@ -1012,7 +993,7 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         append(3, .header(strings.t("subgroup.filters")))
+         for (index, filter) in filters.enumerated() {
+             append(3, .filterRow(index, filter.pattern, filter.enabled))
+-            append(3, .disclosure("\(strings.t("action.deleteFilter")): \(filter.pattern)", "", 100 + index))
++            append(3, .disclosure("\(strings.t("action.deleteFilter")): \(filter.pattern)", "", 100 + index), identity: "action:\(100 + index)")
+         }
+         disclosure(3, "action.newFilter", "", 0)
+         resetRow(4)
+@@ -1051,7 +1032,7 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+     return entries
+ }
+ 
+-private func starkgramDetailController(context: AccountContext, page: StarkgramDetailPage, onChange: @escaping () -> Void) -> ViewController {
++func starkgramDetailController(context: AccountContext, page: StarkgramDetailPage, highlight: String = "", onChange: @escaping () -> Void) -> ViewController {
+     let accountPeerId = context.account.peerId
+     let accountId = accountPeerId.toInt64()
+     let refresh = ValuePromise<Int>(0, ignoreRepeated: false)
+@@ -1115,7 +1096,7 @@ private func starkgramDetailController(context: AccountContext, page: StarkgramD
+         if setting == .translatorEnabled { starkgramApplyTranslatorSetting(context: context, enabled: value) }
+         if setting == .streaksEnabled { StarkgramStreaks.setEnabled(accountPeerId: accountPeerId, enabled: value) }
+         bump()
+-    }, searchUpdated: { _ in }, action: { index in
++    }, action: { index in
+         switch index {
+         case 0:
+             weakController?.push(starkgramFilterEditorController(context: context, initialPattern: ""))
+@@ -1215,8 +1196,9 @@ private func starkgramDetailController(context: AccountContext, page: StarkgramD
+         var presentationData = presentationData
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+         presentationData = presentationData.withUpdated(theme: starkgramAccentTheme(presentationData.theme.withModalBlocksBackground()))
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t(page.titleKey)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: starkgramDetailEntries(context: context, page: page, strings: strings), style: .blocks, animateChanges: true)
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t(page.titleKey)), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let entries = starkgramDetailEntries(context: context, page: page, strings: strings, highlight: highlight)
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, ensureVisibleItemTag: highlight.isEmpty ? nil : StarkgramHighlightTag(identity: highlight), initialScrollToItem: starkgramHighlightScrollItem(entries: entries), animateChanges: true)
+         return (controllerState, (listState, arguments))
+     }
+     let controller = ItemListController(context: context, state: signal)
+@@ -1227,6 +1209,14 @@ private func starkgramDetailController(context: AccountContext, page: StarkgramD
+ /// Starkgram red/gold accents inside Starkgram UI only: accent color,
+ /// section headers and switch tint (no green). The rest of Telegram
+ /// keeps the user's theme.
++/// Scroll target for a row highlighted from search, if present.
++func starkgramHighlightScrollItem(entries: [StarkgramEntry]) -> ListViewScrollToItem? {
++    guard let index = entries.firstIndex(where: { $0.highlighted }) else {
++        return nil
++    }
++    return ListViewScrollToItem(index: index, position: .visible, animated: false, curve: .Default(duration: nil), directionHint: .Down)
++}
++
+ private func starkgramAccentTheme(_ theme: PresentationTheme) -> PresentationTheme {
+     let red = UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0)
+     let gold = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0)
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
+index fd8dd8c..05e4d9b 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
+@@ -81,7 +81,7 @@ public func starkgramStreaksController(context: AccountContext) -> ViewControlle
+         }
+         if rows.isEmpty { entries.append(.footer(strings.t("streaks.empty"))) }
+         entries.append(.footer(strings.t("footer.streaks")))
+-        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("streaks.title")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("streaks.title")), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
+         return (controllerState, (listState, restore))
+     }
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index b5a097d..4917bd8 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -216,7 +216,9 @@ public struct StarkgramStrings {
+         "category.extra": "Extra",
+         "category.data": "Dati e cache",
+         "search.placeholder": "Cerca una funzione",
+-        "search.empty": "Nessuna funzione trovata",
++        "search.title": "Cerca",
++        "search.hint": "Scrivi il nome di una funzione: la cerco in tutte le sezioni Starkgram.",
++        "search.empty": "Nessun risultato",
+         "mark.deleted": "eliminato",
+         "mark.edited": "modificato",
+         "mark.deletedTitle": "Marchio eliminati",
+@@ -843,7 +845,9 @@ public struct StarkgramStrings {
+         "category.extra": "Extras",
+         "category.data": "Data & cache",
+         "search.placeholder": "Search a feature",
+-        "search.empty": "No features found",
++        "search.title": "Search",
++        "search.hint": "Type a feature name: I search every Starkgram section.",
++        "search.empty": "No results",
+         "mark.deleted": "deleted",
+         "mark.edited": "edited",
+         "mark.deletedTitle": "Deleted mark",
+@@ -1444,7 +1448,9 @@ public struct StarkgramStrings {
+         "category.extra": "Дополнительно",
+         "category.data": "Данные и кэш",
+         "search.placeholder": "Найти функцию",
+-        "search.empty": "Функции не найдены",
++        "search.title": "Поиск",
++        "search.hint": "Введите название функции: поиск по всем разделам Starkgram.",
++        "search.empty": "Ничего не найдено",
+         "mark.deleted": "удалено",
+         "mark.edited": "изменено",
+         "mark.deletedTitle": "Метка удалённых",

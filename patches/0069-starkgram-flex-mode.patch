@@ -1,0 +1,549 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index 32205f3..254a732 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -14,10 +14,11 @@ import AsyncDisplayKit
+ import SwiftSignalKit
+ 
+ /// Starkgram settings (patch 0040, Leadgram-style root order):
+-/// Chat, Privacy, Sblocchi, Aspetto, Media, Altro, then hidden chats,
+-/// updates, support and info. No Flex/Premium section. Every existing
+-/// setting is remapped into these categories with subgroups; stored
+-/// StarkgramSetting keys are unchanged, so no value is lost.
++/// Chat, Privacy, Sblocchi, Aspetto, Media, Altro, Flex, then hidden
++/// chats, updates, support and info. Flex (explicitly requested again
++/// after patch 0040 removed it) is the single Flex+Premium section:
++/// local presentation only, master switch default OFF, DEMO balances.
++/// Every other existing setting keeps its category and stored key.
+ private final class StarkgramSettingsArguments {
+     let update: (StarkgramSetting, Bool) -> Void
+     let searchUpdated: (String) -> Void
+@@ -29,11 +30,13 @@ private final class StarkgramSettingsArguments {
+     let updateOpacity: (Int, Bool) -> Void
+     let updateOutline: (Bool, Bool) -> Void
+     let detailSlider: (Int, Int) -> Void
+-    init(update: @escaping (StarkgramSetting, Bool) -> Void, searchUpdated: @escaping (String) -> Void, action: @escaping (Int) -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, updateMark: @escaping (String, Bool) -> Void, openCategory: @escaping (StarkgramCategory) -> Void, updateOpacity: @escaping (Int, Bool) -> Void, updateOutline: @escaping (Bool, Bool) -> Void, detailSlider: @escaping (Int, Int) -> Void = { _, _ in }) {
++    let updateFlexInput: (Int, String) -> Void
++    init(update: @escaping (StarkgramSetting, Bool) -> Void, searchUpdated: @escaping (String) -> Void, action: @escaping (Int) -> Void, deleteFilter: @escaping (Int) -> Void, toggleFilter: @escaping (Int, Bool) -> Void, updateMark: @escaping (String, Bool) -> Void, openCategory: @escaping (StarkgramCategory) -> Void, updateOpacity: @escaping (Int, Bool) -> Void, updateOutline: @escaping (Bool, Bool) -> Void, detailSlider: @escaping (Int, Int) -> Void = { _, _ in }, updateFlexInput: @escaping (Int, String) -> Void = { _, _ in }) {
+         self.update = update; self.searchUpdated = searchUpdated; self.action = action
+         self.deleteFilter = deleteFilter; self.toggleFilter = toggleFilter; self.updateMark = updateMark
+         self.openCategory = openCategory; self.updateOpacity = updateOpacity; self.updateOutline = updateOutline
+         self.detailSlider = detailSlider
++        self.updateFlexInput = updateFlexInput
+     }
+ }
+ 
+@@ -46,7 +49,7 @@ private struct StarkgramSubgroup {
+ }
+ 
+ private enum StarkgramCategory: Int32, CaseIterable {
+-    case chat, privacy, unlocks, appearance, media, other, hidden
++    case chat, privacy, unlocks, appearance, media, other, hidden, flex
+     var key: String { return "category.\(String(describing: self))" }
+     var descriptionKey: String { return "category.desc.\(String(describing: self))" }
+     var subgroups: [StarkgramSubgroup] {
+@@ -67,7 +70,6 @@ private enum StarkgramCategory: Int32, CaseIterable {
+         ]
+         case .unlocks: return [
+             StarkgramSubgroup(key: "subgroup.forwardRestrictions", settings: [.starkForwardEnabled, .hideCopyRestrictions, .liftScreenshotRestrictions]),
+-            StarkgramSubgroup(key: "subgroup.icons", settings: [.unlockPremiumAppIcons]),
+             StarkgramSubgroup(key: "subgroup.viewOnce", settings: [.reusableViewOnceMedia]),
+             StarkgramSubgroup(key: "subgroup.folders", settings: [.unlimitedChatFolders]),
+             StarkgramSubgroup(key: "subgroup.bots", settings: [.webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp]),
+@@ -93,13 +95,17 @@ private enum StarkgramCategory: Int32, CaseIterable {
+             StarkgramSubgroup(key: "subgroup.system", settings: [.disableCrashReporting, .reduceNetworkActivity])
+         ]
+         case .hidden: return []
++        case .flex: return [
++            StarkgramSubgroup(key: "subgroup.flex", settings: [.flexEnabled]),
++            StarkgramSubgroup(key: "subgroup.flexPremium", settings: [.flexPremiumBadge, .flexEmojiStatus, .flexHideOthersPremium, .unlockPremiumAppIcons])
++        ]
+         }
+     }
+     var settings: [StarkgramSetting] {
+         return self.subgroups.flatMap { $0.settings }
+     }
+     var featureCount: Int {
+-        let extra: [StarkgramCategory: Int] = [.chat: 12, .privacy: 2, .appearance: 4, .media: 1, .other: 7, .hidden: 2]
++        let extra: [StarkgramCategory: Int] = [.chat: 12, .privacy: 2, .appearance: 4, .media: 1, .other: 7, .hidden: 2, .flex: 3]
+         return self.settings.count + (extra[self] ?? 0)
+     }
+ }
+@@ -112,6 +118,7 @@ private struct StarkgramEntry: ItemListNodeEntry, Equatable {
+         case disclosure(String, String, Int)
+         case categoryRow(StarkgramCategory, String, String)
+         case markInput(String, String, String, Bool)
++        case flexInput(String, String, String, Int)
+         case opacitySlider(String, String, Int, Bool, Bool, Int)
+         case detailSlider(String, String, Int, Int, Int, Int)
+         case outlineToggle(String, Bool, Bool)
+@@ -147,6 +154,8 @@ private struct StarkgramEntry: ItemListNodeEntry, Equatable {
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.updateOutline(value, isDeleted) })
+         case let .markInput(title, text, placeholder, isDeleted):
+             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.updateMark(value, isDeleted) }, action: {})
++        case let .flexInput(title, text, placeholder, code):
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: code == 0 ? .number : (code == 1 ? .decimal : .regular(capitalization: false, autocorrection: false)), sectionId: self.section, textUpdated: { value in arguments.updateFlexInput(code, value) }, action: {})
+         case let .filterRow(index, pattern, enabled):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: pattern, value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleFilter(index, value) })
+         case let .footer(text), let .empty(text):
+@@ -180,7 +189,7 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+     // Root: only the ordered section names, then hidden chats, updates,
+     // support and info. Search still scans every section.
+     if onlyCategory == nil && q.isEmpty {
+-        for category in [StarkgramCategory.chat, .privacy, .unlocks, .appearance, .media, .other] {
++        for category in [StarkgramCategory.chat, .privacy, .unlocks, .appearance, .media, .other, .flex] {
+             append(1, .categoryRow(category, strings.t(category.key), String(format: strings.t("category.count"), category.featureCount)))
+         }
+         append(2, .categoryRow(.hidden, strings.t("root.hiddenChats"), ""))
+@@ -279,6 +288,14 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 if matches("footer.reusableViewOnce") || matches(subgroup.key) { srow(.footer(strings.t("footer.reusableViewOnce"))) }
+             case (.unlocks, "subgroup.folders"):
+                 if matches("footer.unlimitedFolders") || matches(subgroup.key) { srow(.footer(strings.t("footer.unlimitedFolders"))) }
++            case (.flex, "subgroup.flexPremium"):
++                if matches("flex.starsBalance") || matches(subgroup.key) { srow(.flexInput(strings.t("flex.starsBalance"), "\(StarkgramSettings.flexStarsBalance(accountId: accountId))", "0", 0)) }
++                if matches("flex.tonBalance") || matches(subgroup.key) { srow(.flexInput(strings.t("flex.tonBalance"), StarkgramSettings.flexTonBalanceText(accountId: accountId), "0", 1)) }
++                if matches("flex.emojiStatusText") || matches(subgroup.key) { srow(.flexInput(strings.t("flex.emojiStatusText"), StarkgramSettings.flexEmojiStatusText(accountId: accountId), "🔥", 2)) }
++                if matches("flex.preview") || matches(subgroup.key) {
++                    let preview = StarkgramSettings.flexDemoBalanceText(accountId: accountId) ?? "DEMO ⭐️\(StarkgramSettings.flexStarsBalance(accountId: accountId)) • 💎\(StarkgramSettings.flexTonBalanceText(accountId: accountId))"
++                    srow(.footer("\(strings.t("flex.preview")): \(StarkgramSettings.flexEmojiStatusText(accountId: accountId)) \(preview)"))
++                }
+             default:
+                 break
+             }
+@@ -476,6 +493,23 @@ private func starkgramSettingsController(context: AccountContext, category: Star
+     }, updateOutline: { value, isDeleted in
+         if isDeleted { StarkgramSettings.setDeletedOutlineEnabled(accountId: accountId, value: value) } else { StarkgramSettings.setEditedOutlineEnabled(accountId: accountId, value: value) }
+         bump()
++    }, updateFlexInput: { code, value in
++        // Flex inputs are local DEMO values only; parsing is strict and
++        // clamped in StarkgramSettings, nothing reaches any payment flow.
++        switch code {
++        case 0:
++            let digits = value.filter { $0.isNumber }
++            StarkgramSettings.setFlexStarsBalance(accountId: accountId, value: Int(digits.prefix(9)) ?? 0)
++        case 1:
++            let normalized = value.replacingOccurrences(of: ",", with: ".")
++            let parts = normalized.split(separator: ".", maxSplits: 1).map(String.init)
++            let whole = Int((parts.first ?? "").filter { $0.isNumber }.prefix(6)) ?? 0
++            var fractionText = parts.count > 1 ? String(parts[1].filter { $0.isNumber }.prefix(3)) : ""
++            while fractionText.count < 3 { fractionText += "0" }
++            StarkgramSettings.setFlexTonBalanceMilli(accountId: accountId, value: whole * 1000 + (Int(fractionText) ?? 0))
++        default:
++            StarkgramSettings.setFlexEmojiStatusText(accountId: accountId, value: value)
++        }
+     })
+ 
+     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 4cb8a5d..b5a097d 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -384,6 +384,32 @@ public struct StarkgramStrings {
+         "update.openRelease": "Apri la release",
+         "update.error": "Controllo aggiornamenti non riuscito. Controlla la connessione e riprova.",
+         "update.noReleases": "Nessuna release Starkgram pubblicata trovata.",
++        "category.flex": "Flex",
++        "category.desc.flex": "Premium, Stelle e TON finti, solo su questo iPhone (DEMO).",
++        "subgroup.flex": "Flex (solo locale)",
++        "subgroup.flexPremium": "Premium e saldi finti",
++        "flexEnabled": "Flex (solo estetica, solo locale)",
++        "flexPremiumBadge": "Badge Premium finto (DEMO)",
++        "flexEmojiStatus": "Emoji di stato finta (DEMO)",
++        "flexHideOthersPremium": "Nascondi stati Premium altrui",
++        "flex.starsBalance": "Saldo Stelle finto (DEMO)",
++        "flex.tonBalance": "Saldo TON finto (DEMO)",
++        "flex.emojiStatusText": "Emoji di stato finta",
++        "flex.preview": "Anteprima DEMO",
++        "footer.flex": "Flex è solo estetica locale: badge, emoji e saldi finti si vedono solo su questo iPhone, con etichetta DEMO nelle schermate Stelle e regalo. Niente viene inviato al server, nessuna transazione viene inventata e nei pagamenti, regali e prelievi vale sempre il saldo reale.",
++        "category.flex": "Flex",
++        "category.desc.flex": "Fake Premium, Stars and TON, only on this iPhone (DEMO).",
++        "subgroup.flex": "Flex (local only)",
++        "subgroup.flexPremium": "Fake Premium and balances",
++        "flexEnabled": "Flex (cosmetic, local only)",
++        "flexPremiumBadge": "Fake Premium badge (DEMO)",
++        "flexEmojiStatus": "Fake emoji status (DEMO)",
++        "flexHideOthersPremium": "Hide other users’ Premium status",
++        "flex.starsBalance": "Fake Stars balance (DEMO)",
++        "flex.tonBalance": "Fake TON balance (DEMO)",
++        "flex.emojiStatusText": "Fake emoji status",
++        "flex.preview": "DEMO preview",
++        "footer.flex": "Flex is local cosmetics only: the fake badge, emoji and balances are visible only on this iPhone, labelled DEMO on the Stars and gift screens. Nothing is sent to the server, no transaction is invented, and payments, gifts and withdrawals always use the real balance.",
+         "category.privacy": "Privacy",
+         "category.unlocks": "Sblocchi",
+         "category.other": "Altro",
+@@ -1586,6 +1612,19 @@ public struct StarkgramStrings {
+         "update.openRelease": "Открыть релиз",
+         "update.error": "Не удалось проверить обновления. Проверьте соединение и попробуйте снова.",
+         "update.noReleases": "Опубликованных релизов Starkgram не найдено.",
++        "category.flex": "Flex",
++        "category.desc.flex": "Фейковые Premium, Stars и TON, только на этом iPhone (DEMO).",
++        "subgroup.flex": "Flex (только локально)",
++        "subgroup.flexPremium": "Фейковые Premium и балансы",
++        "flexEnabled": "Flex (только оформление, локально)",
++        "flexPremiumBadge": "Фейковый значок Premium (DEMO)",
++        "flexEmojiStatus": "Фейковый эмодзи-статус (DEMO)",
++        "flexHideOthersPremium": "Скрывать Premium-статус других",
++        "flex.starsBalance": "Фейковый баланс Stars (DEMO)",
++        "flex.tonBalance": "Фейковый баланс TON (DEMO)",
++        "flex.emojiStatusText": "Фейковый эмодзи-статус",
++        "flex.preview": "Предпросмотр DEMO",
++        "footer.flex": "Flex — только локальное оформление: фейковые значок, эмодзи и балансы видны только на этом iPhone, с пометкой DEMO на экранах Stars и подарков. Ничего не отправляется на сервер, транзакции не выдумываются, а платежи, подарки и вывод всегда используют реальный баланс.",
+         "category.privacy": "Приватность",
+         "category.unlocks": "Разблокировки",
+         "category.other": "Другое",
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index 6e1a6c8..944441b 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -251,6 +251,14 @@ public enum StarkgramSetting: String, CaseIterable {
+     case anonymousStoryViewing
+     case anonymousStorySaving
+     case anonymousStoryScreenshot
++    // Flex (local presentation only, default OFF): fake Premium badge /
++    // emoji status and fake Stars/TON balances shown with a DEMO label.
++    // Dedicated flex* keys; never sent to the server, never used by
++    // payment, gift, withdrawal or purchase flows (real balances only).
++    case flexEnabled
++    case flexPremiumBadge
++    case flexEmojiStatus
++    case flexHideOthersPremium
+ 
+     public var defaultValue: Bool {
+         switch self {
+@@ -263,7 +271,7 @@ public enum StarkgramSetting: String, CaseIterable {
+              .channelBackgroundClippingFix, .giftsRearrangeGapFix,
+              .giftsRegularVisualFix,
+              .animatedAvatarsEnabled, .unlimitedChatFolders,
+-             .reusableViewOnceMedia:
++             .reusableViewOnceMedia, .flexPremiumBadge, .flexEmojiStatus:
+             return true
+         case .ghostModeEnabled, .useGlobalGhostMode, .markReadAfterAction,
+              // Ghost sends default OFF: enabling Ghost Mode alone must
+@@ -310,7 +318,8 @@ public enum StarkgramSetting: String, CaseIterable {
+              .formatToolbarEnabled, .audioStickersEnabled,
+              .profileBadgeEnabled, .profileBadgeOthersEnabled,
+              .badgeBioMarkerEnabled, .sendWithEnter, .deletedTintEnabled,
+-             .chatListBackgroundInChats, .notchBadgeEnabled:
++             .chatListBackgroundInChats, .notchBadgeEnabled,
++             .flexEnabled, .flexHideOthersPremium:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+              .starkForwardEnabled, .hideCopyRestrictions, .translatorEnabled,
+@@ -468,7 +477,7 @@ public enum StarkgramSettings {
+             // covering view exists before any account context.
+             defaults.set(value, forKey: "starkgram.global.streamerMode")
+         }
+-        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled, .sendWithEnter, .showStarkMenuButton, .streakShowInChatList, .streakShowInChatHeader, .streakShowInProfile, .chatListBackgroundInChats, .notchBadgeEnabled, .deletedTintEnabled, .animatedAvatarsEnabled, .unlimitedChatFolders, .reusableViewOnceMedia].contains(setting) {
++        if [.hideStoryRings, .squareAvatars, .hideUnreadBadges, .disableCrashReporting, .hideOthersPremium, .recentStickers100, .hideContactsTab, .hideCallsTab, .hideNewsTab, .hideComposeButton, .materialSwitches, .customFontEnabled, .reduceNetworkActivity, .onlyOwnEmojiStickers, .hideTabBadges, .hideChatRowBadges, .webViewFullHeight, .webViewWide, .webViewAndroidSpoof, .autoOpenBotWebApp, .newYearMode, .newYearCountdown, .lunarNewYearCountdown, .nowruzCountdown, .streaksEnabled, .localTranscriptionEnabled, .preventAccidentalSwipes, .channelBackgroundClippingFix, .giftsRearrangeGapFix, .giftsRegularVisualFix, .signInQrEnabled, .signInCountryFlagEnabled, .signInSmoothTransitions, .audioStickersEnabled, .sendWithEnter, .showStarkMenuButton, .streakShowInChatList, .streakShowInChatHeader, .streakShowInProfile, .chatListBackgroundInChats, .notchBadgeEnabled, .deletedTintEnabled, .animatedAvatarsEnabled, .unlimitedChatFolders, .reusableViewOnceMedia, .flexEnabled, .flexPremiumBadge, .flexEmojiStatus, .flexHideOthersPremium].contains(setting) {
+             // Avatar rendering has no reliable account id: mirror globally.
+             defaults.set(value, forKey: "starkgram.global.\(setting.rawValue)")
+         }
+@@ -1063,7 +1072,7 @@ public enum StarkgramSettings {
+             defaults.removeObject(forKey: "starkgram.0.\(setting.rawValue)")
+             defaults.removeObject(forKey: "starkgram.global.\(setting.rawValue)")
+         }
+-        for key in ["bubbleCornerRadius", "avatarCornerRadiusPercent", "chatWidthPercent", "channelBottomButtonMode", "messageShotTheme", "swipeThresholdPercent", "deletedOpacityPercent", "editedOpacityPercent", "deletedOutlineEnabled", "editedOutlineEnabled", "deletedOutlineColorIndex", "editedOutlineColorIndex", "deletedIconPreset", "deletedTintHex", "deletedBorderWidth", "translationService", "translationTargetLanguage", "selfDestructSeconds", "fontPreset", "glassStyle", "glassValuePercent", "selectedBackground", "notchBadgeVariant"] {
++        for key in ["bubbleCornerRadius", "avatarCornerRadiusPercent", "chatWidthPercent", "channelBottomButtonMode", "messageShotTheme", "swipeThresholdPercent", "deletedOpacityPercent", "editedOpacityPercent", "deletedOutlineEnabled", "editedOutlineEnabled", "deletedOutlineColorIndex", "editedOutlineColorIndex", "deletedIconPreset", "deletedTintHex", "deletedBorderWidth", "translationService", "translationTargetLanguage", "selfDestructSeconds", "fontPreset", "glassStyle", "glassValuePercent", "selectedBackground", "notchBadgeVariant", "flexStarsBalance", "flexTonBalanceMilli", "flexEmojiStatusText"] {
+             defaults.removeObject(forKey: "starkgram.\(accountId).\(key)")
+             defaults.removeObject(forKey: "starkgram.global.\(key)")
+         }
+@@ -1073,7 +1082,7 @@ public enum StarkgramSettings {
+     /// JSON of the current toggle values (known keys only on import).
+     public static func exportSettingsJSON(accountId: Int64) -> String {
+         var values: [String: Bool] = [:]
+-        for setting in StarkgramSetting.allCases where setting != .localPremium && setting != .hideOthersPremium {
++        for setting in StarkgramSetting.allCases where setting != .localPremium && setting != .hideOthersPremium && !setting.rawValue.hasPrefix("flex") {
+             values[setting.rawValue] = bool(accountId: accountId, setting: setting)
+         }
+         let object: [String: Any] = ["starkgramSettings": 1, "values": values]
+@@ -1094,7 +1103,7 @@ public enum StarkgramSettings {
+             return 0
+         }
+         var applied = 0
+-        for setting in StarkgramSetting.allCases where setting != .localPremium && setting != .hideOthersPremium {
++        for setting in StarkgramSetting.allCases where setting != .localPremium && setting != .hideOthersPremium && !setting.rawValue.hasPrefix("flex") {
+             if let value = values[setting.rawValue] as? Bool {
+                 setBool(accountId: accountId, setting: setting, value: value)
+                 applied += 1
+@@ -1103,6 +1112,68 @@ public enum StarkgramSettings {
+         return applied
+     }
+ 
++    // MARK: - Flex (local presentation only)
++
++    /// Master Flex switch (default OFF, persisted per account). When off,
++    /// every Flex surface below renders exactly like stock Telegram.
++    public static func flexIsEnabled(accountId: Int64) -> Bool {
++        return bool(accountId: accountId, setting: .flexEnabled)
++    }
++
++    /// Fake Stars balance for DEMO display only (0...999,999,999).
++    /// Payment/gift/withdrawal code must never read this value.
++    public static func flexStarsBalance(accountId: Int64) -> Int {
++        return min(999_999_999, max(0, intValue(accountId: accountId, key: "flexStarsBalance", defaultValue: 0)))
++    }
++    public static func setFlexStarsBalance(accountId: Int64, value: Int) {
++        setIntValue(accountId: accountId, key: "flexStarsBalance", value: min(999_999_999, max(0, value)))
++    }
++
++    /// Fake TON balance in milli-TON (3 decimals) for DEMO display only.
++    public static func flexTonBalanceMilli(accountId: Int64) -> Int {
++        return min(999_999_999, max(0, intValue(accountId: accountId, key: "flexTonBalanceMilli", defaultValue: 0)))
++    }
++    public static func setFlexTonBalanceMilli(accountId: Int64, value: Int) {
++        setIntValue(accountId: accountId, key: "flexTonBalanceMilli", value: min(999_999_999, max(0, value)))
++    }
++    public static func flexTonBalanceText(accountId: Int64) -> String {
++        let milli = flexTonBalanceMilli(accountId: accountId)
++        let whole = milli / 1000
++        let fraction = milli % 1000
++        if fraction == 0 {
++            return "\(whole)"
++        }
++        var fractionText = String(format: "%03d", fraction)
++        while fractionText.hasSuffix("0") {
++            fractionText.removeLast()
++        }
++        return "\(whole).\(fractionText)"
++    }
++
++    /// Fake emoji status (a single unicode emoji, local text only; no
++    /// custom-emoji file id is invented and nothing is uploaded).
++    public static func flexEmojiStatusText(accountId: Int64) -> String {
++        let value = stringValue(accountId: accountId, key: "flexEmojiStatusText", defaultValue: "")
++            .trimmingCharacters(in: .whitespacesAndNewlines)
++        return value.isEmpty ? "🔥" : String(value.prefix(8))
++    }
++    public static func setFlexEmojiStatusText(accountId: Int64, value: String) {
++        setStringValue(accountId: accountId, key: "flexEmojiStatusText", value: String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8)))
++    }
++
++    /// One-line DEMO balance for Stars/gift display screens, or nil when
++    /// Flex is off. Display only: callers keep showing the real balance
++    /// untouched next to it, and payment flows do not call this at all.
++    public static func flexDemoBalanceText(accountId: Int64) -> String? {
++        guard flexIsEnabled(accountId: accountId) else {
++            return nil
++        }
++        let formatter = NumberFormatter()
++        formatter.numberStyle = .decimal
++        let stars = formatter.string(from: NSNumber(value: flexStarsBalance(accountId: accountId))) ?? "\(flexStarsBalance(accountId: accountId))"
++        return "DEMO ⭐️\(stars) • 💎\(flexTonBalanceText(accountId: accountId))"
++    }
++
+     // MARK: - Repeat send (patch 0027, transient, never persisted)
+ 
+     /// How many copies the next send should make (1...999). Set from
+diff --git a/submodules/TelegramCore/Sources/Utils/PeerUtils.swift b/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
+index 21c1195..dfa1a15 100644
+--- a/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
++++ b/submodules/TelegramCore/Sources/Utils/PeerUtils.swift
+@@ -251,12 +251,15 @@ public extension Peer {
+             if StarkgramSettings.bool(accountId: user.id.toInt64(), setting: .localPremium) {
+                 return true
+             }
+-            // Starkgram: hide other users' Premium status locally, never the
+-            // own account's (registered when Starkgram settings are used).
++            // Starkgram Flex: hide other users' Premium status locally,
++            // never the own account's (registered when Starkgram settings
++            // are used). Only while Flex is on; the legacy
++            // hideOthersPremium key stays force-disabled.
+             if StarkgramSettings.isOwnAccount(peerId: user.id) {
+                 return user.flags.contains(.isPremium)
+             }
+-            return user.flags.contains(.isPremium) && !StarkgramSettings.globalBool(setting: .hideOthersPremium)
++            let flexHidesOthers = StarkgramSettings.globalBool(setting: .flexEnabled) && StarkgramSettings.globalBool(setting: .flexHideOthersPremium)
++            return user.flags.contains(.isPremium) && !flexHidesOthers
+         default:
+             return false
+         }
+diff --git a/submodules/TelegramUI/Components/Gifts/GiftStoreScreen/Sources/BalanceComponent.swift b/submodules/TelegramUI/Components/Gifts/GiftStoreScreen/Sources/BalanceComponent.swift
+index 7e1e496..8545301 100644
+--- a/submodules/TelegramUI/Components/Gifts/GiftStoreScreen/Sources/BalanceComponent.swift
++++ b/submodules/TelegramUI/Components/Gifts/GiftStoreScreen/Sources/BalanceComponent.swift
+@@ -103,6 +103,13 @@ final class BalanceComponent: Component {
+             } else {
+                 rawString = presentationData.strings.Stars_Purchase_Balance + "\n" + starsBalanceString
+             }
++            // Starkgram Flex: extra DEMO line, display only. The real
++            // balance above is untouched and gift purchase flows keep
++            // checking/spending the real balance.
++            let flexDemo = StarkgramSettings.flexDemoBalanceText(accountId: component.context.account.peerId.toInt64())
++            if let flexDemo {
++                rawString += "\n" + flexDemo
++            }
+             
+             let attributedText = parseMarkdownIntoAttributedString(
+                 rawString,
+@@ -137,7 +144,7 @@ final class BalanceComponent: Component {
+                         placeholderColor: .white,
+                         text: .plain(attributedText),
+                         horizontalAlignment: .right,
+-                        maximumNumberOfLines: 2,
++                        maximumNumberOfLines: flexDemo == nil ? 2 : 3,
+                         lineSpacing: 0.1,
+                         displaysAsynchronously: false
+                     )
+@@ -147,7 +154,7 @@ final class BalanceComponent: Component {
+             )
+             
+             let inset: CGFloat = 12.0
+-            let size = CGSize(width: textSize.width + inset * 2.0, height: 44.0)
++            let size = CGSize(width: textSize.width + inset * 2.0, height: flexDemo == nil ? 44.0 : 58.0)
+                         
+             if let textView = self.text.view {
+                 if textView.superview == nil {
+diff --git a/submodules/TelegramUI/Components/Gifts/GiftStoreScreen/Sources/GiftStoreScreen.swift b/submodules/TelegramUI/Components/Gifts/GiftStoreScreen/Sources/GiftStoreScreen.swift
+index 69a0b44..dbbdacf 100644
+--- a/submodules/TelegramUI/Components/Gifts/GiftStoreScreen/Sources/GiftStoreScreen.swift
++++ b/submodules/TelegramUI/Components/Gifts/GiftStoreScreen/Sources/GiftStoreScreen.swift
+@@ -1500,7 +1500,7 @@ final class GiftStoreScreenComponent: Component {
+                 }
+                 balanceView.frame = balanceFrame
+ 
+-                let balanceBackgroundFrame = CGRect(origin: CGPoint(x: availableSize.width - environment.safeInsets.right - environment.navigationBarTrailingButtonsInset - 16.0 - balanceSize.width, y: environment.navigationHeight - 60.0 + 2.0 + floor((60.0 - 44.0) * 0.5)), size: balanceSize)
++                let balanceBackgroundFrame = CGRect(origin: CGPoint(x: availableSize.width - environment.safeInsets.right - environment.navigationBarTrailingButtonsInset - 16.0 - balanceSize.width, y: environment.navigationHeight - 60.0 + 2.0 + floor((60.0 - balanceSize.height) * 0.5)), size: balanceSize)
+                 
+                 transition.setFrame(view: self.balanceBackgroundView, frame: balanceBackgroundFrame)
+                 self.balanceBackgroundView.update(size: balanceBackgroundFrame.size, cornerRadius: balanceBackgroundFrame.height * 0.5, isDark: environment.theme.overallDarkAppearance, tintColor: .init(kind: .panel), isInteractive: true, transition: transition)
+diff --git a/submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem/Sources/AccountPeerContextItem.swift b/submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem/Sources/AccountPeerContextItem.swift
+index d252f02..c3230b7 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem/Sources/AccountPeerContextItem.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem/Sources/AccountPeerContextItem.swift
+@@ -101,13 +101,23 @@ private final class AccountPeerContextItemNode: ASDisplayNode, ContextMenuCustom
+         self.avatarNode.setPeer(context: self.item.context, account: self.item.account, theme: self.presentationData.theme, peer: self.item.peer)
+         
+         var iconContent: EmojiStatusComponent.Content?
+-        if case let .user(user) = self.item.peer {
++        // Starkgram Flex: own account row shows the fake emoji status /
++        // Premium badge locally while Flex is on (presentation only).
++        let flexAccountId = self.item.account.peerId.toInt64()
++        if self.item.peer.id == self.item.account.peerId && StarkgramSettings.flexIsEnabled(accountId: flexAccountId) {
++            if StarkgramSettings.bool(accountId: flexAccountId, setting: .flexEmojiStatus) {
++                iconContent = .text(color: self.presentationData.theme.list.itemAccentColor, string: StarkgramSettings.flexEmojiStatusText(accountId: flexAccountId))
++            } else if StarkgramSettings.bool(accountId: flexAccountId, setting: .flexPremiumBadge) {
++                iconContent = .premium(color: self.presentationData.theme.list.itemAccentColor)
++            }
++        }
++        if iconContent == nil, case let .user(user) = self.item.peer {
+             if let emojiStatus = user.emojiStatus {
+                 iconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 28.0, height: 28.0), placeholderColor: self.presentationData.theme.list.mediaPlaceholderColor, themeColor: self.presentationData.theme.list.itemAccentColor, loopMode: .forever)
+             } else if user.isPremium {
+                 iconContent = .premium(color: self.presentationData.theme.list.itemAccentColor)
+             }
+-        } else if case let .channel(channel) = self.item.peer {
++        } else if iconContent == nil, case let .channel(channel) = self.item.peer {
+             if let emojiStatus = channel.emojiStatus {
+                 iconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 28.0, height: 28.0), placeholderColor: self.presentationData.theme.list.mediaPlaceholderColor, themeColor: self.presentationData.theme.list.itemAccentColor, loopMode: .forever)
+             }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+index 0af2a43..3b2a25f 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift
+@@ -582,6 +582,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         case fake
+         case scam
+         case emojiStatus(PeerEmojiStatus)
++        case flexEmoji(String)
+     }
+     
+     private var currentCredibilityIcon: CredibilityIcon?
+@@ -712,6 +713,15 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+         var verifiedIcon: CredibilityIcon = .none
+         var statusIcon: CredibilityIcon = .none
+         if let peer {
++            // Starkgram Flex (local presentation only): on the own
++            // profile/settings header, a fake Premium badge and/or fake
++            // emoji status replace the real ones while Flex is on.
++            // The peer model, cache and server state are untouched.
++            let flexAccountId = self.context.account.peerId.toInt64()
++            let flexOwnHeader = peer.id == self.context.account.peerId && (self.isSettings || self.isMyProfile) && StarkgramSettings.flexIsEnabled(accountId: flexAccountId)
++            if flexOwnHeader && StarkgramSettings.bool(accountId: flexAccountId, setting: .flexEmojiStatus) {
++                statusIcon = .flexEmoji(StarkgramSettings.flexEmojiStatusText(accountId: flexAccountId))
++            }
+             if peer.id == self.context.account.peerId && !self.isSettings && !self.isMyProfile {
+                 credibilityIcon = .none
+             } else if peer.isFake {
+@@ -719,7 +729,16 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+             } else if peer.isScam {
+                 credibilityIcon = .scam
+             } else if let emojiStatus = peer.emojiStatus {
+-                statusIcon = .emojiStatus(emojiStatus)
++                if case .flexEmoji = statusIcon {
++                    // Flex fake emoji status wins locally on own header.
++                } else {
++                    statusIcon = .emojiStatus(emojiStatus)
++                }
++                if flexOwnHeader && StarkgramSettings.bool(accountId: flexAccountId, setting: .flexPremiumBadge) && !premiumConfiguration.isPremiumDisabled {
++                    credibilityIcon = .premium
++                }
++            } else if flexOwnHeader && StarkgramSettings.bool(accountId: flexAccountId, setting: .flexPremiumBadge) && !premiumConfiguration.isPremiumDisabled {
++                credibilityIcon = .premium
+             } else if peer.isPremium && !premiumConfiguration.isPremiumDisabled && (peer.id != self.context.account.peerId || self.isSettings || self.isMyProfile) {
+                 credibilityIcon = .premium
+             } else {
+@@ -1028,6 +1047,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+                 currentEmojiStatus = emojiStatus
+                 emojiRegularStatusContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: presentationData.theme.list.mediaPlaceholderColor, themeColor: navigationContentsAccentColor, loopMode: .forever)
+                 emojiExpandedStatusContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: navigationContentsAccentColor, themeColor: navigationContentsAccentColor, loopMode: .forever)
++            case let .flexEmoji(emoji):
++                emojiRegularStatusContent = .text(color: navigationContentsAccentColor, string: emoji)
++                emojiExpandedStatusContent = emojiRegularStatusContent
+             }
+             
+             let iconSize = self.titleCredibilityIconView.update(
+@@ -1097,6 +1119,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+                     particleColor = UIColor.white
+                     uniqueGiftSlug = slug
+                 }
++            case let .flexEmoji(emoji):
++                emojiRegularStatusContent = .text(color: navigationContentsAccentColor, string: emoji)
++                emojiExpandedStatusContent = emojiRegularStatusContent
+             default:
+                 emojiRegularStatusContent = .none
+                 emojiExpandedStatusContent = .none
+@@ -1195,6 +1220,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+             case let .emojiStatus(emojiStatus):
+                 emojiRegularStatusContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: presentationData.theme.list.mediaPlaceholderColor, themeColor: navigationContentsAccentColor, loopMode: .forever)
+                 emojiExpandedStatusContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 80.0, height: 80.0), placeholderColor: navigationContentsAccentColor, themeColor: navigationContentsAccentColor, loopMode: .forever)
++            case let .flexEmoji(emoji):
++                emojiRegularStatusContent = .text(color: navigationContentsAccentColor, string: emoji)
++                emojiExpandedStatusContent = emojiRegularStatusContent
+             default:
+                 emojiRegularStatusContent = .none
+                 emojiExpandedStatusContent = .none
+@@ -1455,7 +1483,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
+             titleAccessibilityText += ", \(presentationData.strings.Message_FakeAccount)"
+         case .scam:
+             titleAccessibilityText += ", \(presentationData.strings.Message_ScamAccount)"
+-        case .none, .emojiStatus:
++        case .none, .emojiStatus, .flexEmoji:
+             break
+         }
+         
+diff --git a/submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsScreen.swift b/submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsScreen.swift
+index 8bc9fd9..8365488 100644
+--- a/submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsScreen.swift
++++ b/submodules/TelegramUI/Components/Stars/StarsTransactionsScreen/Sources/StarsTransactionsScreen.swift
+@@ -559,7 +559,7 @@ final class StarsTransactionsScreenComponent: Component {
+             }
+             
+             let titleString: String
+-            let descriptionString: String
++            var descriptionString: String
+             if component.starsContext.ton {
+                 titleString = environment.strings.Stars_Ton_Title
+                 descriptionString = environment.strings.Stars_Ton_Description
+@@ -567,6 +567,12 @@ final class StarsTransactionsScreenComponent: Component {
+                 titleString = environment.strings.Stars_Intro_Title
+                 descriptionString = environment.strings.Stars_Intro_Description
+             }
++            // Starkgram Flex: DEMO fake balance, display only. The real
++            // balance above and every buy/gift/withdraw flow keep using
++            // the real Stars/TON state; no transaction is invented.
++            if let flexDemo = StarkgramSettings.flexDemoBalanceText(accountId: component.context.account.peerId.toInt64()) {
++                descriptionString += "\n" + flexDemo
++            }
+                        
+             let titleSize = self.titleView.update(
+                 transition: .immediate,

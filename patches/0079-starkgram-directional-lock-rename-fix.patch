@@ -1,0 +1,12 @@
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+@@ -86,7 +86,7 @@ public final class StarkgramFormatToolbarView: UIView {
+         self.closeButton.disablesInteractiveTransitionGestureRecognizerNow = { true }
+ 
+         self.scrollView.showsHorizontalScrollIndicator = false
+-        self.scrollView.directionalLockEnabled = true
++        self.scrollView.isDirectionalLockEnabled = true
+         self.scrollView.alwaysBounceHorizontal = true
+         self.scrollView.delaysContentTouches = false
+         self.scrollView.canCancelContentTouches = true

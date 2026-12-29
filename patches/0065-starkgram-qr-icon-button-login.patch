@@ -1,0 +1,79 @@
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+index f22bae8..414fe29 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -33,6 +33,17 @@ private final class PhoneAndCountryNode: ASDisplayNode {
+     var preferredCountryIdForCode: [String: String] = [:]
+     
+     var hasCountry = false
++
++    // Patch 0065: reserved space at the right of the number row for the
++    // QR sign-in icon button, so digits/cursor never run under it and
++    // taps on the number never hit the button.
++    var trailingAccessoryInset: CGFloat = 0.0 {
++        didSet {
++            if self.trailingAccessoryInset != oldValue {
++                self.setNeedsLayout()
++            }
++        }
++    }
+     
+     init(strings: PresentationStrings, theme: PresentationTheme) {
+         self.strings = strings
+@@ -248,14 +259,14 @@ private final class PhoneAndCountryNode: ASDisplayNode {
+         let inset: CGFloat = 24.0
+         
+         self.countryButton.frame = CGRect(origin: CGPoint(), size: CGSize(width: size.width, height: 67.0))
+-        self.phoneBackground.frame = CGRect(origin: CGPoint(x: 0.0, y: size.height - 57.0), size: CGSize(width: size.width - inset, height: 57.0))
++        self.phoneBackground.frame = CGRect(origin: CGPoint(x: 0.0, y: size.height - 57.0), size: CGSize(width: size.width - inset - self.trailingAccessoryInset, height: 57.0))
+         
+         if let image = self.countryButtonArrow.image {
+             self.countryButtonArrow.frame = CGRect(origin: CGPoint(x: size.width - image.size.width - 24.0 - 3.0, y: 16.0 + UIScreenPixel), size: image.size)
+         }
+         
+         let countryCodeFrame = CGRect(origin: CGPoint(x: 18.0, y: size.height - 58.0), size: CGSize(width: 71.0, height: 57.0))
+-        let numberFrame = CGRect(origin: CGPoint(x: 107.0, y: size.height - 58.0), size: CGSize(width: size.width - 96.0 - 8.0 - 24.0, height: 57.0))
++        let numberFrame = CGRect(origin: CGPoint(x: 107.0, y: size.height - 58.0), size: CGSize(width: size.width - 96.0 - 8.0 - 24.0 - self.trailingAccessoryInset, height: 57.0))
+         let placeholderFrame = numberFrame.offsetBy(dx: 0.0, dy: 17.0 - UIScreenPixel)
+         
+         let phoneInputFrame = countryCodeFrame.union(numberFrame)
+@@ -464,8 +475,14 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         self.addSubnode(self.contactSyncNode)
+         self.addSubnode(self.proceedNode)
+         if StarkgramSettings.globalBool(setting: .signInQrEnabled), self.account != nil {
+-            self.qrButtonNode.setTitle(StarkgramStrings(languageCode: self.strings.primaryComponent.languageCode).t("signIn.qr"), with: Font.regular(17.0), with: self.theme.list.itemAccentColor, for: [])
++            // Patch 0065: QR sign-in is an icon button at the far right of
++            // the number row, under the country chevron. No text link over
++            // the phone field.
++            let qrIcon = UIImage(systemName: "qrcode", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24.0, weight: .medium))?.withTintColor(UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0), renderingMode: .alwaysOriginal)
++            self.qrButtonNode.setImage(qrIcon, for: [])
++            self.qrButtonNode.accessibilityLabel = StarkgramStrings(languageCode: self.strings.primaryComponent.languageCode).t("signIn.qr")
+             self.qrButtonNode.addTarget(self, action: #selector(self.debugQrTap(_:)), forControlEvents: .touchUpInside)
++            self.phoneAndCountryNode.trailingAccessoryInset = 56.0
+             self.addSubnode(self.qrButtonNode)
+         }
+         // QR overlay, hidden until the QR link is tapped. Added last so
+@@ -725,7 +742,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         }
+         
+         transition.updateFrame(node: self.proceedNode, frame: buttonFrame)
+-        self.qrButtonNode.frame = CGRect(origin: CGPoint(x: buttonFrame.minX, y: buttonFrame.minY - 48.0), size: CGSize(width: buttonFrame.width, height: 40.0))
++        // Patch 0065: 44pt QR icon button at the far right of the number
++        // row, centered under the country chevron and clear of the field
++        // (trailingAccessoryInset reserves the space). Framed after
++        // layoutAuthorizationItems below, once the phone row has its frame.
+         self.lastLayoutSize = layout.size
+         self.lastLayoutTopInset = insets.top
+         self.lastLayoutBottomInset = insets.bottom
+@@ -736,6 +756,11 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         self.animationNode.updateLayout(size: animationSize)
+         
+         let _ = layoutAuthorizationItems(bounds: CGRect(origin: CGPoint(x: bandMinX, y: insets.top), size: CGSize(width: bandWidth, height: layout.size.height - insets.top - insets.bottom - additionalBottomInset)), items: items, transition: transition, failIfDoesNotFit: false)
++
++        if self.qrButtonNode.supernode != nil {
++            let phoneFrame = self.phoneAndCountryNode.frame
++            self.qrButtonNode.frame = CGRect(origin: CGPoint(x: phoneFrame.maxX - 52.0, y: phoneFrame.minY + 64.0), size: CGSize(width: 44.0, height: 44.0))
++        }
+         
+         transition.updateFrame(node: self.managedAnimationNode, frame: self.starkgramLoginNode.frame)
+         

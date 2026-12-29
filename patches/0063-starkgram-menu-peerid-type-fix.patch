@@ -1,0 +1,12 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+@@ -932,7 +932,7 @@ extension ChatControllerImpl {
+         })
+     }
+ 
+-    private func presentStarkgramMenuDropdown(peerId: PeerId, isMuted: Bool, isTranslationOn: Bool, strings: StarkgramStrings, visible: (String) -> Bool) {
++    private func presentStarkgramMenuDropdown(peerId: EnginePeer.Id, isMuted: Bool, isTranslationOn: Bool, strings: StarkgramStrings, visible: (String) -> Bool) {
+         let context = self.context
+         let accountPeerId = context.account.peerId
+         let accountId = accountPeerId.toInt64()

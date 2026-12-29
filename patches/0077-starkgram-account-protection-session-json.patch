@@ -1,0 +1,1611 @@
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
+index 9f9d886..a858156 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift
+@@ -189,6 +189,14 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
+         self.controllerNode.checkPhone = { [weak self] in
+             self?.nextPressed()
+         }
++        self.controllerNode.signInOptionsPressed = { [weak self] sourceRect in
++            guard let self else {
++                return
++            }
++            starkgramPresentSignInOptions(presenter: self, sharedContext: self.sharedContext, languageCode: self.presentationData.strings.primaryComponent.languageCode, sourceRect: sourceRect, showQrCode: { [weak self] in
++                self?.controllerNode.showQrOverlay()
++            })
++        }
+         
+         if let account = self.account {
+             loadServerCountryCodes(accountManager: sharedContext.accountManager, engine: TelegramEngineUnauthorized(account: account), completion: { [weak self] in
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+index 414fe29..48882a2 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -387,6 +387,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+     
+     var selectCountryCode: (() -> Void)?
+     var checkPhone: (() -> Void)?
++    // Patch 0077: QR icon tap opens "Sessione JSON" / "Codice QR".
++    var signInOptionsPressed: ((CGRect) -> Void)?
+     
+     var inProgress: Bool = false {
+         didSet {
+@@ -474,14 +476,18 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         self.addSubnode(self.phoneAndCountryNode)
+         self.addSubnode(self.contactSyncNode)
+         self.addSubnode(self.proceedNode)
+-        if StarkgramSettings.globalBool(setting: .signInQrEnabled), self.account != nil {
+-            // Patch 0065: QR sign-in is an icon button at the far right of
+-            // the number row, under the country chevron. No text link over
+-            // the phone field.
++        if self.account != nil {
++            // Patch 0065/0077: QR icon button at the far right of the
++            // number row, under the country chevron. No text link over
++            // the phone field, and the reserved trailing inset keeps
++            // number taps editing the number. Tap opens the choice
++            // between JSON session import and the QR flow; it stays
++            // available even if QR sign-in is disabled in settings,
++            // because JSON restore is the account-recovery path.
+             let qrIcon = UIImage(systemName: "qrcode", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24.0, weight: .medium))?.withTintColor(UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0), renderingMode: .alwaysOriginal)
+             self.qrButtonNode.setImage(qrIcon, for: [])
+-            self.qrButtonNode.accessibilityLabel = StarkgramStrings(languageCode: self.strings.primaryComponent.languageCode).t("signIn.qr")
+-            self.qrButtonNode.addTarget(self, action: #selector(self.debugQrTap(_:)), forControlEvents: .touchUpInside)
++            self.qrButtonNode.accessibilityLabel = StarkgramStrings(languageCode: self.strings.primaryComponent.languageCode).t("signIn.options")
++            self.qrButtonNode.addTarget(self, action: #selector(self.signInOptionsTap(_:)), forControlEvents: .touchUpInside)
+             self.phoneAndCountryNode.trailingAccessoryInset = 56.0
+             self.addSubnode(self.qrButtonNode)
+         }
+@@ -574,7 +580,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         self.titleNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugTap(_:))))
+         self.qrDimNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.qrCloseTap(_:))))
+         #if DEBUG && false
+-        self.noticeNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugQrTap(_:))))
++        self.noticeNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.signInOptionsTap(_:))))
+         #endif
+     }
+     
+@@ -803,11 +809,22 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         }
+     }
+     
+-    @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {
++    @objc private func signInOptionsTap(_ recognizer: UITapGestureRecognizer) {
+         if self.qrOverlayVisible {
+             self.hideQrOverlay()
+             return
+         }
++        if let signInOptionsPressed = self.signInOptionsPressed {
++            signInOptionsPressed(self.qrButtonNode.frame)
++        } else {
++            self.showQrOverlay()
++        }
++    }
++
++    func showQrOverlay() {
++        if self.qrOverlayVisible {
++            return
++        }
+         self.qrOverlayVisible = true
+         if self.qrNode == nil {
+             let qrNode = ASImageNode()
+diff --git a/submodules/AuthorizationUI/Sources/StarkgramSessionImportUI.swift b/submodules/AuthorizationUI/Sources/StarkgramSessionImportUI.swift
+new file mode 100644
+index 0000000..4fe033a
+--- /dev/null
++++ b/submodules/AuthorizationUI/Sources/StarkgramSessionImportUI.swift
+@@ -0,0 +1,178 @@
++import Foundation
++import UIKit
++import UniformTypeIdentifiers
++import LocalAuthentication
++import TelegramCore
++import AccountContext
++import SwiftSignalKit
++
++/// Starkgram login session import (patch 0077).
++///
++/// The QR icon on the phone-entry screen opens exactly two choices:
++/// "Sessione JSON" (this file) or "Codice QR" (the existing QR
++/// overlay). Importing a valid encrypted JSON session restores the
++/// account records and finishes sign-in without an SMS code. A
++/// plaintext compatibility JSON is accepted only after an explicit
++/// destructive confirmation. Nothing is uploaded anywhere.
++private final class StarkgramLoginSessionPickerDelegate: NSObject, UIDocumentPickerDelegate {
++    var retainedSelf: StarkgramLoginSessionPickerDelegate?
++    let onPick: (URL) -> Void
++
++    init(onPick: @escaping (URL) -> Void) {
++        self.onPick = onPick
++    }
++
++    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
++        defer { retainedSelf = nil }
++        if let url = urls.first {
++            onPick(url)
++        }
++    }
++
++    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
++        retainedSelf = nil
++    }
++}
++
++private func starkgramLoginAlert(presenter: UIViewController?, title: String, message: String, strings: StarkgramStrings, completion: (() -> Void)? = nil) {
++    guard let presenter else {
++        completion?()
++        return
++    }
++    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
++    alert.addAction(UIAlertAction(title: strings.t("vault.ok"), style: .default) { _ in
++        completion?()
++    })
++    presenter.present(alert, animated: true)
++}
++
++private func starkgramLoginBiometricGate(strings: StarkgramStrings, completion: @escaping (Bool) -> Void) {
++    let context = LAContext()
++    var error: NSError?
++    // Face ID/Touch ID where available, with device-passcode fallback.
++    // If the device has neither enrolled, the file password remains
++    // the protection and import is not blocked.
++    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
++        completion(true)
++        return
++    }
++    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: strings.t("vault.biometricReason")) { success, _ in
++        DispatchQueue.main.async {
++            completion(success)
++        }
++    }
++}
++
++private func starkgramLoginRestore(entries: [StarkgramVaultEntry], presenter: UIViewController?, sharedContext: SharedAccountContext, strings: StarkgramStrings) {
++    starkgramLoginAlert(presenter: presenter, title: strings.t("signIn.sessionJson"), message: strings.t("vault.loginImportDone"), strings: strings) {
++        starkgramLoginBiometricGate(strings: strings) { confirmed in
++            guard confirmed else {
++                starkgramLoginAlert(presenter: presenter, title: strings.t("signIn.sessionJson"), message: strings.t("vault.biometricFailed"), strings: strings)
++                return
++            }
++            // Creates/updates records, selects the first imported
++            // account and removes the pending phone-login auth, so a
++            // still-valid session opens directly with no SMS code.
++            let _ = StarkgramAccountVault.restoreEntries(entries, accountManager: sharedContext.accountManager, makeCurrent: true, removeCurrentAuth: true).start()
++        }
++    }
++}
++
++private func starkgramLoginPasswordPrompt(presenter: UIViewController?, strings: StarkgramStrings, completion: @escaping (String?) -> Void) {
++    guard let presenter else {
++        completion(nil)
++        return
++    }
++    let alert = UIAlertController(title: strings.t("signIn.sessionJson"), message: strings.t("vault.importWarning"), preferredStyle: .alert)
++    alert.addTextField { field in
++        field.isSecureTextEntry = true
++        field.placeholder = strings.t("vault.passwordPlaceholder")
++        field.autocapitalizationType = .none
++        field.autocorrectionType = .no
++    }
++    alert.addAction(UIAlertAction(title: strings.t("vault.cancel"), style: .cancel) { _ in
++        completion(nil)
++    })
++    alert.addAction(UIAlertAction(title: strings.t("vault.continue"), style: .default) { _ in
++        completion(alert.textFields?.first?.text)
++    })
++    presenter.present(alert, animated: true)
++}
++
++private func starkgramLoginImportFile(url: URL, presenter: UIViewController?, sharedContext: SharedAccountContext, strings: StarkgramStrings) {
++    let accessing = url.startAccessingSecurityScopedResource()
++    defer {
++        if accessing {
++            url.stopAccessingSecurityScopedResource()
++        }
++    }
++    let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
++    guard fileSize > 0, fileSize <= 5 * 1024 * 1024, let data = try? Data(contentsOf: url) else {
++        starkgramLoginAlert(presenter: presenter, title: strings.t("signIn.sessionJson"), message: strings.t("vault.failed"), strings: strings)
++        return
++    }
++    let inspection: StarkgramAccountVault.ImportInspection
++    do {
++        inspection = try StarkgramAccountVault.inspectImportData(data)
++    } catch {
++        starkgramLoginAlert(presenter: presenter, title: strings.t("signIn.sessionJson"), message: strings.t("vault.badPassword"), strings: strings)
++        return
++    }
++    switch inspection {
++    case .encrypted:
++        starkgramLoginPasswordPrompt(presenter: presenter, strings: strings) { password in
++            guard let password, !password.isEmpty else {
++                return
++            }
++            DispatchQueue.global(qos: .userInitiated).async {
++                let entries = try? StarkgramAccountVault.importData(data, password: password)
++                DispatchQueue.main.async {
++                    guard let entries, !entries.isEmpty else {
++                        starkgramLoginAlert(presenter: presenter, title: strings.t("signIn.sessionJson"), message: strings.t("vault.badPassword"), strings: strings)
++                        return
++                    }
++                    starkgramLoginRestore(entries: entries, presenter: presenter, sharedContext: sharedContext, strings: strings)
++                }
++            }
++        }
++    case let .plaintext(entries):
++        guard let presenter else {
++            return
++        }
++        let alert = UIAlertController(title: strings.t("vault.plaintextTitle"), message: strings.t("vault.plaintextWarning"), preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: strings.t("vault.cancel"), style: .cancel))
++        alert.addAction(UIAlertAction(title: strings.t("vault.plaintextConfirm"), style: .destructive) { _ in
++            starkgramLoginRestore(entries: entries, presenter: presenter, sharedContext: sharedContext, strings: strings)
++        })
++        presenter.present(alert, animated: true)
++    }
++}
++
++func starkgramPresentSignInOptions(presenter: UIViewController, sharedContext: SharedAccountContext, languageCode: String, sourceRect: CGRect, showQrCode: @escaping () -> Void) {
++    let strings = StarkgramStrings(languageCode: languageCode)
++    presenter.view.endEditing(true)
++    let sheet = UIAlertController(title: strings.t("signIn.options"), message: nil, preferredStyle: .actionSheet)
++    sheet.addAction(UIAlertAction(title: strings.t("signIn.sessionJson"), style: .default) { [weak presenter] _ in
++        guard let presenter else {
++            return
++        }
++        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .data], asCopy: true)
++        let delegate = StarkgramLoginSessionPickerDelegate(onPick: { url in
++            starkgramLoginImportFile(url: url, presenter: presenter, sharedContext: sharedContext, strings: strings)
++        })
++        delegate.retainedSelf = delegate
++        picker.delegate = delegate
++        picker.allowsMultipleSelection = false
++        presenter.present(picker, animated: true)
++    })
++    sheet.addAction(UIAlertAction(title: strings.t("signIn.qrCode"), style: .default) { _ in
++        showQrCode()
++    })
++    sheet.addAction(UIAlertAction(title: strings.t("vault.cancel"), style: .cancel))
++    if let popover = sheet.popoverPresentationController {
++        popover.sourceView = presenter.view
++        popover.sourceRect = sourceRect
++        popover.permittedArrowDirections = [.up, .down]
++    }
++    presenter.present(sheet, animated: true)
++}
+diff --git a/submodules/Postbox/Sources/SqliteValueBox.swift b/submodules/Postbox/Sources/SqliteValueBox.swift
+index 7dd9fef..86413f6 100644
+--- a/submodules/Postbox/Sources/SqliteValueBox.swift
++++ b/submodules/Postbox/Sources/SqliteValueBox.swift
+@@ -298,9 +298,62 @@ public final class SqliteValueBox: ValueBox {
+         return failures >= self.openFailureWipeThreshold
+     }
+ 
++    /// Starkgram account protection (patch 0077): corruption recovery
++    /// must not be an irreversible wipe. The database set is moved
++    /// (same volume, no copy) into a timestamped quarantine directory
++    /// beside it, so the session/metadata can still be recovered
++    /// manually or by a future build. Retention is bounded: newest
++    /// two generations, or only the newest when the database is
++    /// large. If the move itself fails, fall back to deletion so
++    /// recovery can still proceed.
+     static func removeDatabaseFiles(databasePath: String) {
+-        for suffix in ["", "-shm", "-wal", "-open-failures"] {
+-            let _ = try? FileManager.default.removeItem(atPath: databasePath + suffix)
++        let fileManager = FileManager.default
++        let databaseUrl = URL(fileURLWithPath: databasePath)
++        guard fileManager.fileExists(atPath: databasePath) else {
++            for suffix in ["-shm", "-wal", "-open-failures"] {
++                let _ = try? fileManager.removeItem(atPath: databasePath + suffix)
++            }
++            return
++        }
++        let stamp = Int(Date().timeIntervalSince1970)
++        let quarantineUrl = databaseUrl.deletingLastPathComponent()
++            .appendingPathComponent("\(databaseUrl.lastPathComponent).quarantine-\(stamp)-\(arc4random())", isDirectory: true)
++        do {
++            try fileManager.createDirectory(at: quarantineUrl, withIntermediateDirectories: true, attributes: nil)
++            for suffix in ["", "-shm", "-wal", "-open-failures"] {
++                let source = databasePath + suffix
++                if fileManager.fileExists(atPath: source) {
++                    try fileManager.moveItem(atPath: source, toPath: quarantineUrl.appendingPathComponent(databaseUrl.lastPathComponent + suffix).path)
++                }
++            }
++            postboxLog("Database quarantined at \(quarantineUrl.path)")
++            pruneQuarantinedDatabases(databasePath: databasePath)
++        } catch {
++            postboxLog("Database quarantine failed, deleting instead: \(error)")
++            let _ = try? fileManager.removeItem(at: quarantineUrl)
++            for suffix in ["", "-shm", "-wal", "-open-failures"] {
++                let _ = try? fileManager.removeItem(atPath: databasePath + suffix)
++            }
++        }
++    }
++
++    private static func pruneQuarantinedDatabases(databasePath: String) {
++        let fileManager = FileManager.default
++        let databaseUrl = URL(fileURLWithPath: databasePath)
++        let parentUrl = databaseUrl.deletingLastPathComponent()
++        let prefix = databaseUrl.lastPathComponent + ".quarantine-"
++        let generations = ((try? fileManager.contentsOfDirectory(at: parentUrl, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey])) ?? [])
++            .filter { $0.lastPathComponent.hasPrefix(prefix) }
++            .sorted { $0.lastPathComponent > $1.lastPathComponent }
++        func generationSize(_ url: URL) -> Int64 {
++            let files = (try? fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: [.fileSizeKey])) ?? []
++            return files.reduce(Int64(0)) { total, file in
++                total + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
++            }
++        }
++        let keepCount = generations.first.map { generationSize($0) > 512 * 1024 * 1024 ? 1 : 2 } ?? 2
++        for stale in generations.dropFirst(keepCount) {
++            let _ = try? fileManager.removeItem(at: stale)
+         }
+     }
+ 
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramAccountVaultUI.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramAccountVaultUI.swift
+new file mode 100644
+index 0000000..3f21b79
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramAccountVaultUI.swift
+@@ -0,0 +1,235 @@
++import Foundation
++import UIKit
++import UniformTypeIdentifiers
++import TelegramCore
++import AccountContext
++import Display
++import LocalAuthentication
++import SwiftSignalKit
++
++/// Starkgram account protection UI (patch 0077): password-encrypted
++/// session export/import and signing-certificate expiry. The export
++/// file is a full session: whoever has file + password can restore
++/// the account without SMS code or 2FA, so the password prompt says
++/// so plainly and nothing is ever uploaded anywhere.
++private final class StarkgramVaultPickerDelegate: NSObject, UIDocumentPickerDelegate {
++    var retainedSelf: StarkgramVaultPickerDelegate?
++    let onPick: (URL) -> Void
++    let onCancel: () -> Void
++
++    init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) {
++        self.onPick = onPick
++        self.onCancel = onCancel
++    }
++
++    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
++        defer { retainedSelf = nil }
++        if let url = urls.first {
++            onPick(url)
++        } else {
++            onCancel()
++        }
++    }
++
++    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
++        retainedSelf = nil
++        onCancel()
++    }
++}
++
++private func starkgramVaultAlert(presenter: UIViewController?, title: String, message: String, strings: StarkgramStrings) {
++    guard let presenter else {
++        return
++    }
++    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
++    alert.addAction(UIAlertAction(title: strings.t("vault.ok"), style: .default))
++    presenter.present(alert, animated: true)
++}
++
++private func starkgramVaultPasswordPrompt(presenter: UIViewController?, title: String, message: String, strings: StarkgramStrings, completion: @escaping (String?) -> Void) {
++    guard let presenter else {
++        completion(nil)
++        return
++    }
++    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
++    alert.addTextField { field in
++        field.isSecureTextEntry = true
++        field.placeholder = strings.t("vault.passwordPlaceholder")
++        field.autocapitalizationType = .none
++        field.autocorrectionType = .no
++    }
++    alert.addAction(UIAlertAction(title: strings.t("vault.cancel"), style: .cancel) { _ in
++        completion(nil)
++    })
++    alert.addAction(UIAlertAction(title: strings.t("vault.continue"), style: .default) { _ in
++        completion(alert.textFields?.first?.text)
++    })
++    presenter.present(alert, animated: true)
++}
++
++private func starkgramVaultBiometricGate(strings: StarkgramStrings, completion: @escaping (Bool) -> Void) {
++    let context = LAContext()
++    var error: NSError?
++    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
++        completion(true)
++        return
++    }
++    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: strings.t("vault.biometricReason")) { success, _ in
++        DispatchQueue.main.async {
++            completion(success)
++        }
++    }
++}
++
++private func starkgramVaultRestore(entries: [StarkgramVaultEntry], context: AccountContext, presenter: ViewController?, strings: StarkgramStrings) {
++    starkgramVaultBiometricGate(strings: strings) { confirmed in
++        guard confirmed else {
++            starkgramVaultAlert(presenter: presenter, title: strings.t("action.importSession"), message: strings.t("vault.biometricFailed"), strings: strings)
++            return
++        }
++        let _ = StarkgramAccountVault.restoreEntries(entries, accountManager: context.sharedContext.accountManager, makeCurrent: false, removeCurrentAuth: false).start(next: { result in
++            DispatchQueue.main.async {
++                let restored = result.added + result.updated
++                starkgramVaultAlert(presenter: presenter, title: strings.t("action.importSession"), message: restored > 0 ? String(format: strings.t("vault.importDone"), restored) : strings.t("vault.importAlready"), strings: strings)
++            }
++        })
++    }
++}
++
++func starkgramExportSessionBackup(context: AccountContext, presenter: ViewController?) {
++    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    guard !StarkgramAccountVault.loadEntries().isEmpty else {
++        starkgramVaultAlert(presenter: presenter, title: strings.t("action.exportSession"), message: strings.t("vault.empty"), strings: strings)
++        return
++    }
++    starkgramVaultBiometricGate(strings: strings) { confirmed in
++        guard confirmed else {
++            starkgramVaultAlert(presenter: presenter, title: strings.t("action.exportSession"), message: strings.t("vault.biometricFailed"), strings: strings)
++            return
++        }
++        starkgramExportSessionBackupConfirmed(presenter: presenter, strings: strings)
++    }
++}
++
++private func starkgramExportSessionBackupConfirmed(presenter: ViewController?, strings: StarkgramStrings) {
++    starkgramVaultPasswordPrompt(presenter: presenter, title: strings.t("action.exportSession"), message: strings.t("vault.exportWarning"), strings: strings) { password in
++        guard let password, password.count >= 8 else {
++            if password != nil {
++                starkgramVaultAlert(presenter: presenter, title: strings.t("action.exportSession"), message: strings.t("vault.passwordShort"), strings: strings)
++            }
++            return
++        }
++        // Confirm once: a typo here makes the only copy useless.
++        starkgramVaultPasswordPrompt(presenter: presenter, title: strings.t("action.exportSession"), message: strings.t("vault.passwordConfirm"), strings: strings) { confirmation in
++            guard confirmation == password else {
++                if confirmation != nil {
++                    starkgramVaultAlert(presenter: presenter, title: strings.t("action.exportSession"), message: strings.t("vault.passwordMismatch"), strings: strings)
++                }
++                return
++            }
++            DispatchQueue.global(qos: .userInitiated).async {
++                let data = try? StarkgramAccountVault.exportData(password: password)
++                DispatchQueue.main.async {
++                    guard let data else {
++                        starkgramVaultAlert(presenter: presenter, title: strings.t("action.exportSession"), message: strings.t("vault.failed"), strings: strings)
++                        return
++                    }
++                    let formatter = DateFormatter()
++                    formatter.dateFormat = "yyyyMMdd-HHmm"
++                    let fileName = "starkgram-session-backup-\(formatter.string(from: Date())).json"
++                    let tempUrl = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
++                    do {
++                        try data.write(to: tempUrl, options: [.atomic])
++                    } catch {
++                        starkgramVaultAlert(presenter: presenter, title: strings.t("action.exportSession"), message: strings.t("vault.failed"), strings: strings)
++                        return
++                    }
++                    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "starkgram.vaultLastExport")
++                    let picker = UIDocumentPickerViewController(forExporting: [tempUrl], asCopy: true)
++                    let delegate = StarkgramVaultPickerDelegate(onPick: { _ in
++                        try? FileManager.default.removeItem(at: tempUrl)
++                    }, onCancel: {
++                        try? FileManager.default.removeItem(at: tempUrl)
++                    })
++                    delegate.retainedSelf = delegate
++                    picker.delegate = delegate
++                    presenter?.present(picker, animated: true)
++                }
++            }
++        }
++    }
++}
++
++func starkgramImportSessionBackup(context: AccountContext, presenter: ViewController?) {
++    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .data], asCopy: true)
++    let delegate = StarkgramVaultPickerDelegate(onPick: { url in
++        let accessing = url.startAccessingSecurityScopedResource()
++        let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
++        let data = fileSize > 0 && fileSize <= 5 * 1024 * 1024 ? try? Data(contentsOf: url) : nil
++        if accessing {
++            url.stopAccessingSecurityScopedResource()
++        }
++        guard let data else {
++            starkgramVaultAlert(presenter: presenter, title: strings.t("action.importSession"), message: strings.t("vault.failed"), strings: strings)
++            return
++        }
++        let inspection: StarkgramAccountVault.ImportInspection
++        do {
++            inspection = try StarkgramAccountVault.inspectImportData(data)
++        } catch {
++            starkgramVaultAlert(presenter: presenter, title: strings.t("action.importSession"), message: strings.t("vault.badPassword"), strings: strings)
++            return
++        }
++        switch inspection {
++        case .encrypted:
++            starkgramVaultPasswordPrompt(presenter: presenter, title: strings.t("action.importSession"), message: strings.t("vault.importWarning"), strings: strings) { password in
++                guard let password, !password.isEmpty else {
++                    return
++                }
++                DispatchQueue.global(qos: .userInitiated).async {
++                    let entries = try? StarkgramAccountVault.importData(data, password: password)
++                    DispatchQueue.main.async {
++                        guard let entries, !entries.isEmpty else {
++                            starkgramVaultAlert(presenter: presenter, title: strings.t("action.importSession"), message: strings.t("vault.badPassword"), strings: strings)
++                            return
++                        }
++                        starkgramVaultRestore(entries: entries, context: context, presenter: presenter, strings: strings)
++                    }
++                }
++            }
++        case let .plaintext(entries):
++            guard let presenter else {
++                return
++            }
++            let alert = UIAlertController(title: strings.t("vault.plaintextTitle"), message: strings.t("vault.plaintextWarning"), preferredStyle: .alert)
++            alert.addAction(UIAlertAction(title: strings.t("vault.cancel"), style: .cancel))
++            alert.addAction(UIAlertAction(title: strings.t("vault.plaintextConfirm"), style: .destructive) { _ in
++                starkgramVaultRestore(entries: entries, context: context, presenter: presenter, strings: strings)
++            })
++            presenter.present(alert, animated: true)
++        }
++    }, onCancel: {})
++    delegate.retainedSelf = delegate
++    picker.delegate = delegate
++    picker.allowsMultipleSelection = false
++    presenter?.present(picker, animated: true)
++}
++
++func starkgramShowCertificateExpiry(context: AccountContext, presenter: ViewController?) {
++    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
++    let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
++    let message: String
++    if let expiration = StarkgramAccountVault.provisioningExpirationDate() {
++        let days = Int(expiration.timeIntervalSinceNow / 86400.0)
++        let formatter = DateFormatter()
++        formatter.dateStyle = .medium
++        formatter.timeStyle = .short
++        message = String(format: strings.t("vault.certExpiryBody"), formatter.string(from: expiration), max(0, days))
++    } else {
++        message = strings.t("vault.certExpiryNone")
++    }
++    starkgramVaultAlert(presenter: presenter, title: strings.t("action.certExpiry"), message: message, strings: strings)
++}
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+index 92f5194..7047ed3 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+@@ -323,6 +323,9 @@ enum StarkgramSearchIndex {
+         StarkgramSearchEntry(titleKey: "action.language", sectionKeys: ["category.other", "subgroup.dataBackup"], keywords: "lingua italiano inglese russo language Lingua di Starkgram Lingua Starkgram", destination: .category(.other, "action:31"))),
+         StarkgramSearchEntry(titleKey: "action.exportSettings", sectionKeys: ["category.other", "subgroup.dataBackup"], keywords: "esporta backup copia json impostazioni Copia le impostazioni (backup) Esporta impostazioni JSON (copia)", destination: .category(.other, "action:28"))),
+         StarkgramSearchEntry(titleKey: "action.importSettings", sectionKeys: ["category.other", "subgroup.dataBackup"], keywords: "importa ripristina incolla json backup Incolla le impostazioni (ripristino) Importa impostazioni JSON (incolla)", destination: .category(.other, "action:29"))),
++        StarkgramSearchEntry(titleKey: "action.exportSession", sectionKeys: ["category.other", "subgroup.dataBackup"], keywords: "esporta sessione json account backup cifrato password certificato export session", destination: .category(.other, "action:82"))),
++        StarkgramSearchEntry(titleKey: "action.importSession", sectionKeys: ["category.other", "subgroup.dataBackup"], keywords: "importa sessione json account backup ripristina login senza sms import session", destination: .category(.other, "action:83"))),
++        StarkgramSearchEntry(titleKey: "action.certExpiry", sectionKeys: ["category.other", "subgroup.dataBackup"], keywords: "scadenza certificato firma sette giorni rinnovo sideload certificate expiry", destination: .category(.other, "action:84"))),
+         StarkgramSearchEntry(titleKey: "action.resetSettings", sectionKeys: ["category.other", "subgroup.dataBackup"], keywords: "reset ripristina predefiniti azzera Ripristina tutte le impostazioni Ripristina impostazioni Starkgram", destination: .category(.other, "action:30"))),
+         StarkgramSearchEntry(titleKey: "custom.icon", titleSuffix: " 🗑", sectionKeys: ["category.chat", "subgroup.deleted"], keywords: "icona eliminati marchio emoji 🗑 Icona eliminati: 🗑 Icona eliminati icona marchio preset", destination: .subpage(.deleted, "action:109"))),
+         StarkgramSearchEntry(titleKey: "custom.iconText", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "testo marchio personalizzato eliminati Testo personalizzato eliminati Testo/emoji personalizzata", destination: .subpage(.deleted, "deletedMarkText")),
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index 7f9f81d..726f891 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -394,6 +394,9 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 disclosure("action.language", strings.languageCode.uppercased(), 31)
+                 describedDisclosure("action.exportSettings", 28)
+                 describedDisclosure("action.importSettings", 29)
++                describedDisclosure("action.exportSession", 82)
++                describedDisclosure("action.importSession", 83)
++                describedDisclosure("action.certExpiry", 84)
+                 describedDisclosure("action.resetSettings", 30)
+             case (.other, "subgroup.updatesInfo"):
+                 disclosure("root.updates", updateCheckInFlight ? strings.t("update.checking") : String(format: strings.t("update.currentBuild"), starkgramCurrentBuildNumber()), 20)
+@@ -542,6 +545,12 @@ func starkgramSettingsController(context: AccountContext, category: StarkgramCat
+             starkgramConfirmReset(context: context, accountId: accountId, presenter: weakController, completion: bump)
+         case 31:
+             starkgramShowMessage(context: context, presenter: weakController, key: "action.languageNote")
++        case 82:
++            starkgramExportSessionBackup(context: context, presenter: weakController)
++        case 83:
++            starkgramImportSessionBackup(context: context, presenter: weakController)
++        case 84:
++            starkgramShowCertificateExpiry(context: context, presenter: weakController)
+         case 21:
+             StarkgramSettings.setDeletedOutlineColorIndex(accountId: accountId, value: (StarkgramSettings.deletedOutlineColorIndex(accountId: accountId) + 1) % 5); bump()
+         case 22:
+@@ -1218,6 +1227,9 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         disclosure(3, "action.language", strings.languageCode.uppercased(), 31)
+         disclosure(3, "action.exportSettings", "", 28)
+         disclosure(3, "action.importSettings", "", 29)
++        disclosure(3, "action.exportSession", "", 82)
++        disclosure(3, "action.importSession", "", 83)
++        disclosure(3, "action.certExpiry", "", 84)
+         disclosure(3, "action.resetSettings", "", 30)
+     }
+     return entries
+@@ -1309,6 +1321,12 @@ func starkgramDetailController(context: AccountContext, page: StarkgramDetailPag
+             starkgramConfirmReset(context: context, accountId: accountId, presenter: weakController, completion: bump)
+         case 31:
+             starkgramShowMessage(context: context, presenter: weakController, key: "action.languageNote")
++        case 82:
++            starkgramExportSessionBackup(context: context, presenter: weakController)
++        case 83:
++            starkgramImportSessionBackup(context: context, presenter: weakController)
++        case 84:
++            starkgramShowCertificateExpiry(context: context, presenter: weakController)
+         case 51:
+             if let weakController {
+                 starkgramPresentAudioStickerCreator(context: context, presenter: weakController, albumId: nil, peerId: nil) { _ in
+diff --git a/submodules/TelegramCore/Sources/Account/AccountManager.swift b/submodules/TelegramCore/Sources/Account/AccountManager.swift
+index 289c1d4..ee91614 100644
+--- a/submodules/TelegramCore/Sources/Account/AccountManager.swift
++++ b/submodules/TelegramCore/Sources/Account/AccountManager.swift
+@@ -376,6 +376,16 @@ public func currentAccount(allocateIfNotExists: Bool, networkArguments: NetworkI
+ public func logoutFromAccount(id: AccountRecordId, accountManager: AccountManager<TelegramAccountManagerTypes>, alreadyLoggedOutRemotely: Bool) -> Signal<Void, NoError> {
+     Logger.shared.log("AccountManager", "logoutFromAccount \(id)")
+     return accountManager.transaction { transaction -> Void in
++        // Starkgram account protection (patch 0077): an explicit or
++        // remote logout must never be resurrected from the Keychain
++        // vault on the next launch.
++        for record in transaction.getRecords() where record.id == id {
++            for attribute in record.attributes {
++                if case let .backupData(backupData) = attribute, let data = backupData.data {
++                    StarkgramAccountVault.remove(peerId: data.peerId)
++                }
++            }
++        }
+         transaction.updateRecord(id, { current in
+             if alreadyLoggedOutRemotely {
+                 return nil
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramAccountVault.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramAccountVault.swift
+new file mode 100644
+index 0000000..05fff65
+--- /dev/null
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramAccountVault.swift
+@@ -0,0 +1,644 @@
++import Foundation
++import Security
++import CryptoKit
++import CommonCrypto
++import SwiftSignalKit
++
++/// Starkgram account protection (patch 0077).
++///
++/// Why: Starkgram is sideloaded. The free signing certificate expires
++/// every 7 days; if the user deletes the app (or must delete it to
++/// change signing identity) iOS wipes the app-group container, which
++/// holds the whole session (telegram-data, accounts-metadata,
++/// per-account Postbox, .tempkey). There is no iCloud backup of that
++/// container (isExcludedFromBackup, iCloud entitlement off).
++///
++/// What survives a delete with the SAME signing identity + bundle id
++/// is the iOS Keychain. So the minimal restorable session
++/// (AccountBackupData: master datacenter auth key + additional keys,
++/// a few hundred bytes per account) is mirrored into the Keychain on
++/// every authorized launch, and restored automatically when the app
++/// starts with no account records. Upstream already knows how to
++/// re-seed an authorized account from AccountBackupData
++/// (Account.swift accountWithId), so restore needs no engine changes.
++///
++/// For a signing-identity / bundle-id change the Keychain is not
++/// reachable either: the same payload can be exported to a
++/// password-encrypted file (PBKDF2-HMAC-SHA256 + AES-GCM) that the
++/// user keeps in Files/iCloud Drive and imports after reinstalling.
++/// The exported file IS a full session: file + password = account
++/// access without SMS code or 2FA. Never store it in plain text,
++/// never send it anywhere automatically. No server, no telemetry.
++public struct StarkgramVaultEntry: Codable, Equatable {
++    public var sortIndex: Int32
++    public var isTestingEnvironment: Bool
++    public var backupData: AccountBackupData
++    public var updatedAt: Double
++
++    public init(sortIndex: Int32, isTestingEnvironment: Bool, backupData: AccountBackupData, updatedAt: Double) {
++        self.sortIndex = sortIndex
++        self.isTestingEnvironment = isTestingEnvironment
++        self.backupData = backupData
++        self.updatedAt = updatedAt
++    }
++}
++
++public enum StarkgramAccountVault {
++    private static let service = "starkgram.account-vault"
++    private static let account = "v1"
++    private static let lock = NSLock()
++
++    // MARK: - Keychain mirror (survives delete, same signing identity)
++
++    public static func loadEntries() -> [StarkgramVaultEntry] {
++        lock.lock()
++        defer { lock.unlock() }
++        return loadEntriesLocked()
++    }
++
++    private static func loadEntriesLocked() -> [StarkgramVaultEntry] {
++        let query: [String: Any] = [
++            kSecClass as String: kSecClassGenericPassword,
++            kSecAttrService as String: service,
++            kSecAttrAccount as String: account,
++            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
++            kSecReturnData as String: true,
++            kSecMatchLimit as String: kSecMatchLimitOne
++        ]
++        var item: CFTypeRef?
++        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
++              let data = item as? Data,
++              let entries = try? JSONDecoder().decode([StarkgramVaultEntry].self, from: data) else {
++            return []
++        }
++        return entries
++    }
++
++    /// Insert/replace the entry for this peer. Called whenever upstream
++    /// refreshes AccountBackupData for an authorized account.
++    public static func upsert(backupData: AccountBackupData, sortIndex: Int32, isTestingEnvironment: Bool) {
++        lock.lock()
++        defer { lock.unlock() }
++        var entries = loadEntriesLocked()
++        var entry = StarkgramVaultEntry(sortIndex: sortIndex, isTestingEnvironment: isTestingEnvironment, backupData: backupData, updatedAt: Date().timeIntervalSince1970)
++        if let index = entries.firstIndex(where: { $0.backupData.peerId == backupData.peerId && $0.isTestingEnvironment == isTestingEnvironment }) {
++            if sortIndex == 0 {
++                entry.sortIndex = entries[index].sortIndex
++            }
++            if entries[index].backupData == backupData && entries[index].sortIndex == entry.sortIndex {
++                return
++            }
++            entries[index] = entry
++        } else {
++            entries.append(entry)
++        }
++        saveEntriesLocked(entries)
++    }
++
++    /// Explicit logout must not resurrect the account on next launch:
++    /// drop the vault entry for the peer being logged out.
++    public static func remove(peerId: Int64) {
++        lock.lock()
++        let entries = loadEntriesLocked().filter { $0.backupData.peerId != peerId }
++        if entries.isEmpty {
++            let query: [String: Any] = [
++                kSecClass as String: kSecClassGenericPassword,
++                kSecAttrService as String: service,
++                kSecAttrAccount as String: account,
++                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
++            ]
++            SecItemDelete(query as CFDictionary)
++        } else {
++            saveEntriesLocked(entries)
++        }
++        lock.unlock()
++        // Logout also refreshes the rotating local copies, so a stale
++        // copy can never resurrect the logged-out account.
++        if let rootPath = UserDefaults.standard.string(forKey: localRootPathKey) {
++            if entries.isEmpty {
++                deleteLocalBackups(rootPath: rootPath)
++            } else {
++                rotateLocalBackup(rootPath: rootPath, force: true)
++            }
++        }
++    }
++
++    public static func replaceAll(entries: [StarkgramVaultEntry]) {
++        lock.lock()
++        defer { lock.unlock() }
++        saveEntriesLocked(entries)
++    }
++
++    private static func saveEntriesLocked(_ entries: [StarkgramVaultEntry]) {
++        guard let data = try? JSONEncoder().encode(entries) else {
++            return
++        }
++        let baseQuery: [String: Any] = [
++            kSecClass as String: kSecClassGenericPassword,
++            kSecAttrService as String: service,
++            kSecAttrAccount as String: account,
++            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
++        ]
++        SecItemDelete(baseQuery as CFDictionary)
++        // First try iCloud Keychain sync (survives even a new device /
++        // new signing identity on the same Apple ID when the
++        // entitlement allows it); fall back to device-only.
++        var syncAttributes = baseQuery
++        syncAttributes[kSecAttrSynchronizable as String] = true
++        syncAttributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
++        syncAttributes[kSecValueData as String] = data
++        if SecItemAdd(syncAttributes as CFDictionary, nil) == errSecSuccess {
++            return
++        }
++        var localAttributes = baseQuery
++        localAttributes[kSecAttrSynchronizable as String] = false
++        localAttributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
++        localAttributes[kSecValueData as String] = data
++        SecItemAdd(localAttributes as CFDictionary, nil)
++    }
++
++    // MARK: - Password-encrypted export / import (signing change)
++
++    /// Versioned JSON session file. The default (and only export
++    /// Starkgram creates) is encrypted: PBKDF2-HMAC-SHA256 derives an
++    /// AES-GCM key from the user password. `magic`/`version` are kept
++    /// for compatibility with the first 0077 envelope; `format` and
++    /// `encryption` make the file self-describing for future importers.
++    private struct ExportEnvelope: Codable {
++        var magic: String
++        var format: String?
++        var version: Int
++        var encryption: String?
++        var iterations: Int
++        var salt: Data
++        var sealed: Data
++        var exportedAt: Double
++        var accountCount: Int
++    }
++
++    private struct PlaintextEnvelope: Codable {
++        var magic: String?
++        var format: String?
++        var version: Int?
++        var encrypted: Bool?
++        var entries: [StarkgramVaultEntry]?
++        var accounts: [StarkgramVaultEntry]?
++    }
++
++    public enum ImportInspection {
++        case encrypted(accountCount: Int)
++        case plaintext([StarkgramVaultEntry])
++    }
++
++    public struct RestoreResult {
++        public var added: Int
++        public var updated: Int
++        public var alreadyPresent: Int
++
++        public init(added: Int, updated: Int, alreadyPresent: Int) {
++            self.added = added
++            self.updated = updated
++            self.alreadyPresent = alreadyPresent
++        }
++    }
++
++    public enum VaultError: Error {
++        case empty
++        case badPasswordOrFile
++        case cryptoFailed
++    }
++
++    public static func exportData(password: String) throws -> Data {
++        let entries = loadEntries()
++        guard !entries.isEmpty else {
++            throw VaultError.empty
++        }
++        let plaintext = try JSONEncoder().encode(entries)
++        var salt = Data(count: 16)
++        let saltStatus = salt.withUnsafeMutableBytes { buffer in
++            SecRandomCopyBytes(kSecRandomDefault, 16, buffer.baseAddress!)
++        }
++        guard saltStatus == errSecSuccess else {
++            throw VaultError.cryptoFailed
++        }
++        let iterations = 600_000
++        let key = try deriveKey(password: password, salt: salt, iterations: iterations)
++        let sealedBox = try AES.GCM.seal(plaintext, using: key)
++        guard let combined = sealedBox.combined else {
++            throw VaultError.cryptoFailed
++        }
++        let envelope = ExportEnvelope(magic: "starkgram-session-backup", format: "starkgram-session-json", version: 1, encryption: "PBKDF2-HMAC-SHA256+AES-GCM", iterations: iterations, salt: salt, sealed: combined, exportedAt: Date().timeIntervalSince1970, accountCount: entries.count)
++        let encoder = JSONEncoder()
++        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
++        return try encoder.encode(envelope)
++    }
++
++    /// Classify a session JSON file without importing it. Plaintext
++    /// compatibility formats are parsed and validated here, but the UI
++    /// must still obtain an explicit user confirmation before calling
++    /// restore: a plaintext file is a complete, unprotected session.
++    public static func inspectImportData(_ data: Data) throws -> ImportInspection {
++        if let envelope = try? JSONDecoder().decode(ExportEnvelope.self, from: data),
++           envelope.magic == "starkgram-session-backup", envelope.version == 1 {
++            guard (100_000 ... 2_000_000).contains(envelope.iterations),
++                  (16 ... 64).contains(envelope.salt.count),
++                  !envelope.sealed.isEmpty,
++                  (1 ... 20).contains(envelope.accountCount),
++                  envelope.exportedAt.isFinite, envelope.exportedAt >= 0 else {
++                throw VaultError.badPasswordOrFile
++            }
++            return .encrypted(accountCount: envelope.accountCount)
++        }
++        return .plaintext(try decodePlaintextEntries(data))
++    }
++
++    public static func importData(_ data: Data, password: String) throws -> [StarkgramVaultEntry] {
++        guard let envelope = try? JSONDecoder().decode(ExportEnvelope.self, from: data),
++              envelope.magic == "starkgram-session-backup", envelope.version == 1,
++              (100_000 ... 2_000_000).contains(envelope.iterations),
++              (16 ... 64).contains(envelope.salt.count),
++              !envelope.sealed.isEmpty,
++              (1 ... 20).contains(envelope.accountCount) else {
++            throw VaultError.badPasswordOrFile
++        }
++        let key = try deriveKey(password: password, salt: envelope.salt, iterations: envelope.iterations)
++        do {
++            let sealedBox = try AES.GCM.SealedBox(combined: envelope.sealed)
++            let plaintext = try AES.GCM.open(sealedBox, using: key)
++            let entries = try JSONDecoder().decode([StarkgramVaultEntry].self, from: plaintext)
++            let validated = try validatedEntries(entries)
++            guard validated.count == envelope.accountCount else {
++                throw VaultError.badPasswordOrFile
++            }
++            return validated
++        } catch let error as VaultError {
++            throw error
++        } catch {
++            throw VaultError.badPasswordOrFile
++        }
++    }
++
++    private static func decodePlaintextEntries(_ data: Data) throws -> [StarkgramVaultEntry] {
++        let decoder = JSONDecoder()
++        if let entries = try? decoder.decode([StarkgramVaultEntry].self, from: data) {
++            return try validatedEntries(entries)
++        }
++        if let envelope = try? decoder.decode(PlaintextEnvelope.self, from: data),
++           envelope.encrypted != true,
++           envelope.version == nil || envelope.version == 1,
++           let entries = envelope.entries ?? envelope.accounts {
++            return try validatedEntries(entries)
++        }
++        if let entry = try? decoder.decode(StarkgramVaultEntry.self, from: data) {
++            return try validatedEntries([entry])
++        }
++        if let backupData = try? decoder.decode(AccountBackupData.self, from: data) {
++            return try validatedEntries([StarkgramVaultEntry(sortIndex: 0, isTestingEnvironment: false, backupData: backupData, updatedAt: 0)])
++        }
++        throw VaultError.badPasswordOrFile
++    }
++
++    /// Structural validation before any record is created. This is
++    /// also a crash guard: accountWithId force-unwraps the MTProto
++    /// auth-info initializer, so malformed keys must never reach it.
++    /// Telegram auth keys are 256 bytes; datacenter ids are small.
++    public static func validatedEntries(_ entries: [StarkgramVaultEntry]) throws -> [StarkgramVaultEntry] {
++        guard (1 ... 20).contains(entries.count) else {
++            throw entries.isEmpty ? VaultError.empty : VaultError.badPasswordOrFile
++        }
++        var seen = Set<String>()
++        for entry in entries {
++            let backup = entry.backupData
++            guard entry.updatedAt.isFinite, entry.updatedAt >= 0,
++                  backup.peerId > 0,
++                  (1 ... 10).contains(backup.masterDatacenterId),
++                  backup.masterDatacenterKey.count == 256,
++                  backup.masterDatacenterKeyId != 0,
++                  backup.additionalDatacenterKeys.count <= 10,
++                  (backup.notificationEncryptionKeyId == nil) == (backup.notificationEncryptionKey == nil) else {
++                throw VaultError.badPasswordOrFile
++            }
++            if let notificationKeyId = backup.notificationEncryptionKeyId,
++               let notificationKey = backup.notificationEncryptionKey {
++                guard !notificationKeyId.isEmpty, notificationKeyId.count <= 1024,
++                      !notificationKey.isEmpty, notificationKey.count <= 1024 else {
++                    throw VaultError.badPasswordOrFile
++                }
++            }
++            for (datacenterId, datacenterKey) in backup.additionalDatacenterKeys {
++                guard datacenterId == datacenterKey.id,
++                      datacenterId != backup.masterDatacenterId,
++                      (1 ... 10).contains(datacenterId),
++                      datacenterKey.key.count == 256,
++                      datacenterKey.keyId != 0 else {
++                    throw VaultError.badPasswordOrFile
++                }
++            }
++            let identity = "\(backup.peerId):\(entry.isTestingEnvironment)"
++            guard seen.insert(identity).inserted else {
++                throw VaultError.badPasswordOrFile
++            }
++        }
++        return entries.sorted { lhs, rhs in
++            if lhs.sortIndex != rhs.sortIndex {
++                return lhs.sortIndex < rhs.sortIndex
++            }
++            return lhs.backupData.peerId < rhs.backupData.peerId
++        }
++    }
++
++    /// Merge imported sessions into the Keychain vault and account
++    /// records. Existing accounts are never logged out or deleted; a
++    /// matching record only receives the imported backup attribute
++    /// (useful if its Postbox state was lost). On the login screen
++    /// `makeCurrent` + `removeCurrentAuth` finish sign-in without an
++    /// SMS code when the imported session is still valid server-side.
++    public static func restoreEntries(_ importedEntries: [StarkgramVaultEntry], accountManager: AccountManager<TelegramAccountManagerTypes>, makeCurrent: Bool, removeCurrentAuth: Bool) -> Signal<RestoreResult, NoError> {
++        let entries = (try? validatedEntries(importedEntries)) ?? []
++        guard !entries.isEmpty else {
++            return .single(RestoreResult(added: 0, updated: 0, alreadyPresent: 0))
++        }
++        var merged = loadEntries()
++        for entry in entries {
++            if let index = merged.firstIndex(where: { $0.backupData.peerId == entry.backupData.peerId && $0.isTestingEnvironment == entry.isTestingEnvironment }) {
++                merged[index] = entry
++            } else {
++                merged.append(entry)
++            }
++        }
++        replaceAll(entries: merged)
++        return accountManager.transaction { transaction -> RestoreResult in
++            var existing: [String: AccountRecordId] = [:]
++            for record in transaction.getRecords() {
++                let isTestingEnvironment = record.attributes.contains { attribute in
++                    if case let .environment(environment) = attribute, case .test = environment.environment {
++                        return true
++                    }
++                    return false
++                }
++                for attribute in record.attributes {
++                    if case let .backupData(backupData) = attribute, let data = backupData.data {
++                        existing["\(data.peerId):\(isTestingEnvironment)"] = record.id
++                    }
++                }
++            }
++            var result = RestoreResult(added: 0, updated: 0, alreadyPresent: 0)
++            var selectedId: AccountRecordId?
++            for entry in entries {
++                let identity = "\(entry.backupData.peerId):\(entry.isTestingEnvironment)"
++                if let recordId = existing[identity] {
++                    var changed = false
++                    transaction.updateRecord(recordId) { current in
++                        guard let current else {
++                            return nil
++                        }
++                        var attributes = current.attributes.filter { attribute in
++                            if case .backupData = attribute {
++                                return false
++                            }
++                            if case .loggedOut = attribute {
++                                return false
++                            }
++                            return true
++                        }
++                        let newAttribute = TelegramAccountRecordAttribute.backupData(AccountBackupDataAttribute(data: entry.backupData))
++                        if !current.attributes.contains(newAttribute) || current.attributes.contains(where: { attribute in
++                            if case .loggedOut = attribute {
++                                return true
++                            }
++                            return false
++                        }) {
++                            changed = true
++                        }
++                        attributes.append(newAttribute)
++                        return AccountRecord(id: current.id, attributes: attributes, temporarySessionId: current.temporarySessionId)
++                    }
++                    if changed {
++                        result.updated += 1
++                    } else {
++                        result.alreadyPresent += 1
++                    }
++                    if selectedId == nil {
++                        selectedId = recordId
++                    }
++                } else {
++                    var attributes: [TelegramAccountRecordAttribute] = [
++                        .backupData(AccountBackupDataAttribute(data: entry.backupData)),
++                        .sortOrder(AccountSortOrderAttribute(order: entry.sortIndex))
++                    ]
++                    if entry.isTestingEnvironment {
++                        attributes.append(.environment(AccountEnvironmentAttribute(environment: .test)))
++                    }
++                    let recordId = transaction.createRecord(attributes)
++                    existing[identity] = recordId
++                    result.added += 1
++                    if selectedId == nil {
++                        selectedId = recordId
++                    }
++                }
++            }
++            if makeCurrent, let selectedId {
++                transaction.setCurrentId(selectedId)
++            }
++            if removeCurrentAuth {
++                transaction.removeAuth()
++            }
++            return result
++        }
++    }
++
++    private static func deriveKey(password: String, salt: Data, iterations: Int) throws -> SymmetricKey {
++        var derived = Data(count: 32)
++        let status = derived.withUnsafeMutableBytes { derivedBuffer in
++            salt.withUnsafeBytes { saltBuffer in
++                CCKeyDerivationPBKDF(
++                    CCPBKDFAlgorithm(kCCPBKDF2),
++                    password, password.utf8.count,
++                    saltBuffer.bindMemory(to: UInt8.self).baseAddress, salt.count,
++                    CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
++                    UInt32(iterations),
++                    derivedBuffer.bindMemory(to: UInt8.self).baseAddress, 32
++                )
++            }
++        }
++        guard status == kCCSuccess else {
++            throw VaultError.cryptoFailed
++        }
++        return SymmetricKey(data: derived)
++    }
++
++
++    // MARK: - Rotating encrypted local copies (every 4 days / on change)
++
++    private static let localKeyService = "starkgram.account-vault.local-key"
++    private static let lastRotationKey = "starkgram.vaultLastRotation"
++    private static let lastRotationHashKey = "starkgram.vaultLastRotationHash"
++    private static let localRootPathKey = "starkgram.vaultRootPath"
++
++    private static func localBackupKey() -> SymmetricKey? {
++        let query: [String: Any] = [
++            kSecClass as String: kSecClassGenericPassword,
++            kSecAttrService as String: localKeyService,
++            kSecAttrAccount as String: account,
++            kSecReturnData as String: true,
++            kSecMatchLimit as String: kSecMatchLimitOne
++        ]
++        var item: CFTypeRef?
++        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data, data.count == 32 {
++            return SymmetricKey(data: data)
++        }
++        var keyData = Data(count: 32)
++        let status = keyData.withUnsafeMutableBytes { buffer in
++            SecRandomCopyBytes(kSecRandomDefault, 32, buffer.baseAddress!)
++        }
++        guard status == errSecSuccess else {
++            return nil
++        }
++        var attributes = query
++        attributes[kSecReturnData as String] = nil
++        attributes[kSecMatchLimit as String] = nil
++        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
++        attributes[kSecValueData as String] = keyData
++        guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else {
++            return nil
++        }
++        return SymmetricKey(data: keyData)
++    }
++
++    /// Encrypted rotating copies inside telegram-data/starkgram-vault
++    /// (inside the container: they protect against database/metadata
++    /// corruption and crash loops, NOT against deleting the app --
++    /// that is what the Keychain mirror and the exported file are
++    /// for). Written when the session set changes (login, logout,
++    /// account switch/add) and at least every 4 days. Each copy is
++    /// AES-GCM sealed with a Keychain-held key and verified by
++    /// decrypting it back and comparing the SHA-256 of the payload
++    /// before it counts as a generation. Keeps the newest 3.
++    public static func rotateLocalBackup(rootPath: String, force: Bool = false) {
++        UserDefaults.standard.set(rootPath, forKey: localRootPathKey)
++        let entries = loadEntries()
++        guard !entries.isEmpty, let plaintext = try? JSONEncoder().encode(entries), let key = localBackupKey() else {
++            return
++        }
++        let digest = SHA256.hash(data: plaintext).map { String(format: "%02x", $0) }.joined()
++        let defaults = UserDefaults.standard
++        let lastRotation = defaults.double(forKey: lastRotationKey)
++        let changed = defaults.string(forKey: lastRotationHashKey) != digest
++        let fourDays: Double = 4 * 24 * 3600
++        guard force || changed || Date().timeIntervalSince1970 - lastRotation >= fourDays else {
++            return
++        }
++        guard let sealedBox = try? AES.GCM.seal(plaintext, using: key), let combined = sealedBox.combined else {
++            return
++        }
++        // Integrity: decrypt back and compare hash before writing.
++        guard let verifyBox = try? AES.GCM.SealedBox(combined: combined),
++              let verified = try? AES.GCM.open(verifyBox, using: key),
++              SHA256.hash(data: verified).map({ String(format: "%02x", $0) }).joined() == digest else {
++            return
++        }
++        let directory = URL(fileURLWithPath: rootPath).appendingPathComponent("starkgram-vault", isDirectory: true)
++        do {
++            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
++            let stamp = Int(Date().timeIntervalSince1970)
++            let destination = directory.appendingPathComponent("vault-\(stamp).bin")
++            try combined.write(to: destination, options: [.atomic])
++            let files = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
++                .filter { $0.lastPathComponent.hasPrefix("vault-") && $0.pathExtension == "bin" }
++                .sorted { $0.lastPathComponent > $1.lastPathComponent }
++            for stale in files.dropFirst(3) {
++                try? FileManager.default.removeItem(at: stale)
++            }
++            defaults.set(Date().timeIntervalSince1970, forKey: lastRotationKey)
++            defaults.set(digest, forKey: lastRotationHashKey)
++        } catch {
++            return
++        }
++    }
++
++    private static func deleteLocalBackups(rootPath: String) {
++        let directory = URL(fileURLWithPath: rootPath).appendingPathComponent("starkgram-vault", isDirectory: true)
++        let files = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
++            .filter { $0.lastPathComponent.hasPrefix("vault-") && $0.pathExtension == "bin" }
++        for file in files {
++            try? FileManager.default.removeItem(at: file)
++        }
++        UserDefaults.standard.removeObject(forKey: lastRotationHashKey)
++    }
++
++    /// Newest local copy that decrypts and verifies, if any.
++    public static func loadLocalBackup(rootPath: String) -> [StarkgramVaultEntry]? {
++        guard let key = localBackupKey() else {
++            return nil
++        }
++        let directory = URL(fileURLWithPath: rootPath).appendingPathComponent("starkgram-vault", isDirectory: true)
++        let files = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
++            .filter { $0.lastPathComponent.hasPrefix("vault-") && $0.pathExtension == "bin" }
++            .sorted { $0.lastPathComponent > $1.lastPathComponent }
++        for file in files {
++            guard let combined = try? Data(contentsOf: file),
++                  let sealedBox = try? AES.GCM.SealedBox(combined: combined),
++                  let plaintext = try? AES.GCM.open(sealedBox, using: key),
++                  let entries = try? JSONDecoder().decode([StarkgramVaultEntry].self, from: plaintext),
++                  !entries.isEmpty else {
++                continue
++            }
++            return entries
++        }
++        return nil
++    }
++
++    // MARK: - Signing certificate expiry (7-day free certificates)
++
++    /// ExpirationDate from the embedded provisioning profile, if any.
++    /// App Store / TestFlight builds have none and return nil.
++    public static func provisioningExpirationDate() -> Date? {
++        guard let path = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"),
++              let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
++              let text = String(data: data, encoding: .isoLatin1),
++              let start = text.range(of: "<?xml"),
++              let end = text.range(of: "</plist>") else {
++            return nil
++        }
++        let plistText = String(text[start.lowerBound ..< end.upperBound])
++        guard let plistData = plistText.data(using: .utf8),
++              let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] else {
++            return nil
++        }
++        return plist["ExpirationDate"] as? Date
++    }
++
++    // MARK: - Crash-loop safe mode (never wipes anything)
++
++    private static let launchStreakKey = "starkgram.launchStreak"
++    private static let launchStreakDateKey = "starkgram.launchStreakDate"
++
++    /// Call once at launch. Returns true when the previous launches
++    /// never reached a stable state: Starkgram extras (badge, scroll
++    /// swizzle, managers) must stay off for this launch and the user
++    /// gets a recovery alert instead of a black-screen loop.
++    public static func noteLaunchAndCheckSafeMode() -> Bool {
++        let defaults = UserDefaults.standard
++        let now = Date().timeIntervalSince1970
++        let last = defaults.double(forKey: launchStreakDateKey)
++        var streak = defaults.integer(forKey: launchStreakKey)
++        if now - last > 3600 {
++            streak = 0
++        }
++        streak += 1
++        defaults.set(streak, forKey: launchStreakKey)
++        defaults.set(now, forKey: launchStreakDateKey)
++        return streak >= 3
++    }
++
++    /// Call once the authorized UI is on screen and stable.
++    public static func noteStableLaunch() {
++        let defaults = UserDefaults.standard
++        defaults.set(0, forKey: launchStreakKey)
++        defaults.set(Date().timeIntervalSince1970, forKey: launchStreakDateKey)
++    }
++
++    public static var safeModeActive: Bool {
++        return UserDefaults.standard.integer(forKey: launchStreakKey) >= 3
++    }
++}
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index dd28b6c..fc5e87e 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -25,6 +25,9 @@ public struct StarkgramStrings {
+         "signIn.qrTitle": "Accedi con codice QR",
+         "signIn.qrInstructions": "Apri Telegram su un altro dispositivo, vai in Impostazioni → Dispositivi → Collega dispositivo desktop e inquadra questo codice.",
+         "signIn.qrUsePhone": "Usa il numero di telefono",
++        "signIn.options": "Altri modi per accedere",
++        "signIn.sessionJson": "Sessione JSON",
++        "signIn.qrCode": "Codice QR",
+         "streaks.title": "Streak",
+         "streaks.today": "Scrivi oggi",
+         "streaks.restore": "Ripristina",
+@@ -851,6 +854,39 @@ public struct StarkgramStrings {
+         "desc.action.presetPrivacy": "Ghost più streamer e righe Premium nascoste. Non è un backup.",
+         "desc.action.presetAppearance": "Nasconde annunci, canali simili e anelli storie. Non è un backup.",
+         "desc.action.exportSettings": "Copia tutte le impostazioni Starkgram negli appunti.",
++        "action.exportSession": "Esporta sessione JSON (cifrata)",
++        "desc.action.exportSession": "Salva gli account in un file JSON cifrato con password: serve se cancelli l'app o cambi certificato.",
++        "action.importSession": "Importa sessione JSON",
++        "desc.action.importSession": "Ripristina gli account da un file JSON di sessione, senza codice SMS.",
++        "action.certExpiry": "Scadenza certificato firma",
++        "desc.action.certExpiry": "Quando scade la firma di questa installazione (certificati gratuiti: 7 giorni).",
++        "vault.ok": "OK",
++        "vault.cancel": "Annulla",
++        "vault.continue": "Continua",
++        "vault.passwordPlaceholder": "Password del backup",
++        "vault.exportWarning": "Questo file è la tua sessione completa: chi ha file e password entra nel tuo account senza codice né password in due passaggi. Salvalo in File/iCloud Drive e non condividerlo. Password di almeno 8 caratteri.",
++        "vault.passwordConfirm": "Ripeti la password per conferma.",
++        "vault.passwordShort": "Password troppo corta: almeno 8 caratteri.",
++        "vault.passwordMismatch": "Le password non coincidono. Riprova.",
++        "vault.importWarning": "Inserisci la password del backup. Gli account già presenti non vengono toccati.",
++        "vault.empty": "Nessuna sessione da esportare ancora. Riprova dopo aver aperto l'app con l'account collegato.",
++        "vault.failed": "Operazione non riuscita. Riprova.",
++        "vault.badPassword": "Password sbagliata o file non valido.",
++        "vault.importDone": "Account ripristinati: %d. Chiudi e riapri l'app se non compaiono subito.",
++        "vault.importAlready": "Gli account del backup sono già presenti in questa installazione.",
++        "vault.certExpiryBody": "La firma di questa installazione scade il %@ (circa %d giorni). Rinnova con lo stesso certificato e installa sopra senza cancellare l'app: account e dati restano. Se cancelli l'app, la sessione si ripristina dal backup automatico solo con la stessa firma: esporta anche il backup sessione per sicurezza.",
++        "vault.certExpiryNone": "Nessun profilo di provisioning in questa installazione (build App Store/TestFlight o firma senza scadenza rilevabile).",
++        "vault.plaintextTitle": "File sessione non cifrato",
++        "vault.plaintextWarning": "Questo JSON contiene la sessione in chiaro: chiunque abbia il file può entrare nell'account senza codice SMS né password in due passaggi. Importalo solo se lo hai creato tu e lo hai conservato in un posto sicuro. Continuare?",
++        "vault.plaintextConfirm": "Importa comunque",
++        "vault.biometricReason": "Conferma per proteggere la sessione Starkgram",
++        "vault.biometricFailed": "Conferma Face ID/Touch ID non riuscita. Operazione annullata.",
++        "vault.loginImportDone": "Sessione importata. Se è ancora valida, l'account si apre senza codice SMS.",
++        "vault.certReminder2d": "Il certificato di firma scade tra 2 giorni: rinnova e installa sopra senza cancellare l'app, così non perdi l'account.",
++        "vault.certReminder1d": "Il certificato di firma scade domani: rinnova e installa sopra senza cancellare l'app, così non perdi l'account.",
++        "vault.certReminder12h": "Il certificato di firma scade tra meno di 12 ore: rinnova e installa sopra senza cancellare l'app, così non perdi l'account.",
++        "vault.safeModeTitle": "Modalità sicura Starkgram",
++        "vault.safeModeBody": "L'app si è chiusa più volte all'avvio, quindi per questa apertura le funzioni extra Starkgram sono spente. Account e sessioni non sono stati cancellati. Esporta subito la sessione JSON da Starkgram → Altro → Dati e backup, poi riapri l'app.",
+         "desc.action.importSettings": "Ripristina le impostazioni da un backup copiato.",
+         "desc.action.resetSettings": "Tutti gli interruttori tornano come all'inizio.",
+         "desc.root.support": "Apri la pagina per segnalare problemi.",
+@@ -900,6 +936,9 @@ public struct StarkgramStrings {
+         "signIn.qrTitle": "Log in with QR code",
+         "signIn.qrInstructions": "Open Telegram on another device, go to Settings → Devices → Link Desktop Device and scan this code.",
+         "signIn.qrUsePhone": "Use phone number",
++        "signIn.options": "Other sign-in options",
++        "signIn.sessionJson": "JSON session",
++        "signIn.qrCode": "QR code",
+         "streaks.title": "Streaks",
+         "streaks.today": "Message today",
+         "streaks.restore": "Restore",
+@@ -1725,6 +1764,39 @@ public struct StarkgramStrings {
+         "desc.action.presetPrivacy": "Ghost plus streamer and hidden Premium rows. Not a backup.",
+         "desc.action.presetAppearance": "Hides ads, similar channels and story rings. Not a backup.",
+         "desc.action.exportSettings": "Copies all Starkgram settings to the clipboard.",
++        "action.exportSession": "Export JSON session (encrypted)",
++        "desc.action.exportSession": "Save your accounts to a password-encrypted JSON file: needed if you delete the app or change certificate.",
++        "action.importSession": "Import JSON session",
++        "desc.action.importSession": "Restore accounts from a JSON session file, without an SMS code.",
++        "action.certExpiry": "Signing certificate expiry",
++        "desc.action.certExpiry": "When this install's signature expires (free certificates: 7 days).",
++        "vault.ok": "OK",
++        "vault.cancel": "Cancel",
++        "vault.continue": "Continue",
++        "vault.passwordPlaceholder": "Backup password",
++        "vault.exportWarning": "This file is your full session: whoever has the file and password can enter your account without a code or two-step password. Save it in Files/iCloud Drive and never share it. Password: at least 8 characters.",
++        "vault.passwordConfirm": "Repeat the password to confirm.",
++        "vault.passwordShort": "Password too short: at least 8 characters.",
++        "vault.passwordMismatch": "Passwords do not match. Try again.",
++        "vault.importWarning": "Enter the backup password. Accounts already present are not touched.",
++        "vault.empty": "No session to export yet. Try again after opening the app with the account signed in.",
++        "vault.failed": "Operation failed. Try again.",
++        "vault.badPassword": "Wrong password or invalid file.",
++        "vault.importDone": "Accounts restored: %d. Close and reopen the app if they do not appear right away.",
++        "vault.importAlready": "The backup accounts are already present in this install.",
++        "vault.certExpiryBody": "This install's signature expires on %@ (about %d days). Renew with the same certificate and install over without deleting the app: accounts and data stay. If you delete the app, the session restores from the automatic backup only with the same signature: also export the session backup to be safe.",
++        "vault.certExpiryNone": "No provisioning profile in this install (App Store/TestFlight build or signature without a detectable expiry).",
++        "vault.plaintextTitle": "Unencrypted session file",
++        "vault.plaintextWarning": "This JSON contains the session in plain text: anyone with the file can enter the account without an SMS code or two-step password. Import it only if you created it and kept it somewhere safe. Continue?",
++        "vault.plaintextConfirm": "Import anyway",
++        "vault.biometricReason": "Confirm to protect your Starkgram session",
++        "vault.biometricFailed": "Face ID/Touch ID confirmation failed. Operation cancelled.",
++        "vault.loginImportDone": "Session imported. If it is still valid, the account opens without an SMS code.",
++        "vault.certReminder2d": "The signing certificate expires in 2 days: renew and install over without deleting the app so you do not lose the account.",
++        "vault.certReminder1d": "The signing certificate expires tomorrow: renew and install over without deleting the app so you do not lose the account.",
++        "vault.certReminder12h": "The signing certificate expires in less than 12 hours: renew and install over without deleting the app so you do not lose the account.",
++        "vault.safeModeTitle": "Starkgram safe mode",
++        "vault.safeModeBody": "The app closed repeatedly at launch, so Starkgram extras are off for this launch. Accounts and sessions were not deleted. Export the JSON session now from Starkgram → Other → Data and backup, then reopen the app.",
+         "desc.action.importSettings": "Restores settings from a copied backup.",
+         "desc.action.resetSettings": "All switches go back to how they started.",
+         "desc.root.support": "Open the page to report problems.",
+@@ -1775,6 +1847,9 @@ public struct StarkgramStrings {
+         "signIn.qrTitle": "Войти по QR-коду",
+         "signIn.qrInstructions": "Откройте Telegram на другом устройстве, перейдите в Настройки → Устройства → Подключить устройство и отсканируйте этот код.",
+         "signIn.qrUsePhone": "Использовать номер телефона",
++        "signIn.options": "Другие способы входа",
++        "signIn.sessionJson": "Сессия JSON",
++        "signIn.qrCode": "QR-код",
+         "streaks.title": "Серии",
+         "streaks.today": "Написать сегодня",
+         "streaks.restore": "Восстановить",
+@@ -2601,6 +2676,39 @@ public struct StarkgramStrings {
+         "desc.action.presetPrivacy": "Ghost, стример и скрытые строки Premium. Не резервная копия.",
+         "desc.action.presetAppearance": "Скрывает рекламу, похожие каналы и кольца историй. Не резервная копия.",
+         "desc.action.exportSettings": "Копирует все настройки Starkgram в буфер обмена.",
++        "action.exportSession": "Экспорт сессии JSON (шифрование)",
++        "desc.action.exportSession": "Сохраняет аккаунты в JSON-файл, зашифрованный паролем: нужен при удалении приложения или смене сертификата.",
++        "action.importSession": "Импорт сессии JSON",
++        "desc.action.importSession": "Восстанавливает аккаунты из JSON-файла сессии без SMS-кода.",
++        "action.certExpiry": "Срок действия сертификата подписи",
++        "desc.action.certExpiry": "Когда истекает подпись этой установки (бесплатные сертификаты: 7 дней).",
++        "vault.ok": "OK",
++        "vault.cancel": "Отмена",
++        "vault.continue": "Продолжить",
++        "vault.passwordPlaceholder": "Пароль резервной копии",
++        "vault.exportWarning": "Этот файл — ваша полная сессия: у кого есть файл и пароль, тот войдёт в аккаунт без кода и двухэтапного пароля. Сохраните в Файлы/iCloud Drive и никому не отправляйте. Пароль: минимум 8 символов.",
++        "vault.passwordConfirm": "Повторите пароль для подтверждения.",
++        "vault.passwordShort": "Пароль слишком короткий: минимум 8 символов.",
++        "vault.passwordMismatch": "Пароли не совпадают. Попробуйте ещё раз.",
++        "vault.importWarning": "Введите пароль резервной копии. Уже существующие аккаунты не затрагиваются.",
++        "vault.empty": "Пока нет сессии для экспорта. Попробуйте после открытия приложения с подключённым аккаунтом.",
++        "vault.failed": "Операция не удалась. Попробуйте ещё раз.",
++        "vault.badPassword": "Неверный пароль или повреждённый файл.",
++        "vault.importDone": "Восстановлено аккаунтов: %d. Закройте и снова откройте приложение, если они не появились сразу.",
++        "vault.importAlready": "Аккаунты из резервной копии уже есть в этой установке.",
++        "vault.certExpiryBody": "Подпись этой установки истекает %@ (примерно %d дн.). Продлите тем же сертификатом и установите поверх, не удаляя приложение: аккаунты и данные сохранятся. Если удалить приложение, сессия восстановится из автоматической копии только с той же подписью: для надёжности экспортируйте также резервную копию сессии.",
++        "vault.certExpiryNone": "В этой установке нет профиля provisioning (сборка App Store/TestFlight или подпись без определяемого срока).",
++        "vault.plaintextTitle": "Незашифрованный файл сессии",
++        "vault.plaintextWarning": "Этот JSON содержит сессию в открытом виде: любой, у кого есть файл, войдёт в аккаунт без SMS-кода и двухэтапного пароля. Импортируйте только если создали его сами и хранили в безопасном месте. Продолжить?",
++        "vault.plaintextConfirm": "Всё равно импортировать",
++        "vault.biometricReason": "Подтвердите для защиты сессии Starkgram",
++        "vault.biometricFailed": "Подтверждение Face ID/Touch ID не удалось. Операция отменена.",
++        "vault.loginImportDone": "Сессия импортирована. Если она ещё действительна, аккаунт откроется без SMS-кода.",
++        "vault.certReminder2d": "Сертификат подписи истекает через 2 дня: продлите и установите поверх, не удаляя приложение, чтобы не потерять аккаунт.",
++        "vault.certReminder1d": "Сертификат подписи истекает завтра: продлите и установите поверх, не удаляя приложение, чтобы не потерять аккаунт.",
++        "vault.certReminder12h": "Сертификат подписи истекает менее чем через 12 часов: продлите и установите поверх, не удаляя приложение, чтобы не потерять аккаунт.",
++        "vault.safeModeTitle": "Безопасный режим Starkgram",
++        "vault.safeModeBody": "Приложение несколько раз закрывалось при запуске, поэтому в этот раз дополнительные функции Starkgram отключены. Аккаунты и сессии не удалены. Сразу экспортируйте сессию JSON в Starkgram → Другое → Данные и резервные копии, затем снова откройте приложение.",
+         "desc.action.importSettings": "Восстанавливает настройки из скопированной резервной копии.",
+         "desc.action.resetSettings": "Все переключатели возвращаются к исходным.",
+         "desc.root.support": "Открыть страницу для сообщений о проблемах.",
+diff --git a/submodules/TelegramUI/Sources/AppDelegate.swift b/submodules/TelegramUI/Sources/AppDelegate.swift
+index b082159..610e540 100644
+--- a/submodules/TelegramUI/Sources/AppDelegate.swift
++++ b/submodules/TelegramUI/Sources/AppDelegate.swift
+@@ -344,6 +344,31 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         testIsLaunched = true
+         // Starkgram: migrate pre-rename settings/folders before any read.
+         StarkgramLegacyMigration.migrateIfNeeded()
++        // Starkgram account protection (patch 0077): count launches
++        // that never reached a stable UI. At 3, safe mode keeps
++        // Starkgram extras off for this launch; nothing is wiped.
++        let _ = StarkgramAccountVault.noteLaunchAndCheckSafeMode()
++        // Starkgram account protection (patch 0077): free signing
++        // certificates expire in 7 days. Remind before expiry so the
++        // user re-signs/installs over instead of deleting the app
++        // (deleting wipes the session container).
++        if let starkgramCertExpiry = StarkgramAccountVault.provisioningExpirationDate(), starkgramCertExpiry.timeIntervalSinceNow > 0 {
++            let center = UNUserNotificationCenter.current()
++            let strings = StarkgramStrings(languageCode: Locale.preferredLanguages.first ?? "en")
++            for (identifier, secondsBefore, bodyKey) in [("2d", 2.0 * 86400.0, "vault.certReminder2d"), ("1d", 86400.0, "vault.certReminder1d"), ("12h", 12.0 * 3600.0, "vault.certReminder12h")] {
++                let fireDate = starkgramCertExpiry.addingTimeInterval(-secondsBefore)
++                guard fireDate.timeIntervalSinceNow > 60 else {
++                    continue
++                }
++                let content = UNMutableNotificationContent()
++                content.title = "Starkgram"
++                content.body = strings.t(bodyKey)
++                content.sound = .default
++                let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
++                let request = UNNotificationRequest(identifier: "starkgram-cert-expiry-\(identifier)", content: content, trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
++                center.add(request, withCompletionHandler: nil)
++            }
++        }
+         // Starkgram: crash reporting can be disabled locally.
+         if !StarkgramSettings.globalBool(setting: .disableCrashReporting) {
+             CrashReportCollector.shared.start()
+@@ -1067,6 +1092,46 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
+         })
+         self.accountManager = accountManager
+ 
++        // Starkgram account protection (patch 0077): if the container
++        // was wiped (app deleted + reinstalled with the same signing
++        // identity, metadata corruption) but the Keychain vault still
++        // holds sessions, recreate the account records from it. The
++        // upstream backupData path re-seeds the authorized session
++        // into the fresh Postbox: no SMS code needed. Never runs when
++        // records or an in-progress auth already exist, and explicit
++        // logout removes the vault entry, so this cannot resurrect a
++        // deliberately logged-out account.
++        var starkgramVaultEntries = StarkgramAccountVault.loadEntries()
++        if starkgramVaultEntries.isEmpty {
++            // Keychain unreachable (signing change) but container
++            // survived: fall back to the newest verified local copy.
++            starkgramVaultEntries = StarkgramAccountVault.loadLocalBackup(rootPath: rootPath) ?? []
++        }
++        if !starkgramVaultEntries.isEmpty {
++            let _ = accountManager.transaction { transaction -> Void in
++                guard transaction.getRecords().isEmpty, transaction.getCurrentAuth() == nil else {
++                    return
++                }
++                var firstId: AccountRecordId?
++                for entry in starkgramVaultEntries.sorted(by: { $0.sortIndex < $1.sortIndex }) {
++                    var attributes: [TelegramAccountRecordAttribute] = [
++                        .backupData(AccountBackupDataAttribute(data: entry.backupData)),
++                        .sortOrder(AccountSortOrderAttribute(order: entry.sortIndex))
++                    ]
++                    if entry.isTestingEnvironment {
++                        attributes.append(.environment(AccountEnvironmentAttribute(environment: .test)))
++                    }
++                    let recordId = transaction.createRecord(attributes)
++                    if firstId == nil {
++                        firstId = recordId
++                    }
++                }
++                if let firstId = firstId {
++                    transaction.setCurrentId(firstId)
++                }
++            }.start()
++        }
++
+         telegramUIDeclareEncodables()
+         initializeAccountManagement()
+ 
+diff --git a/submodules/TelegramUI/Sources/SharedAccountContext.swift b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+index 41c4562..630d8f8 100644
+--- a/submodules/TelegramUI/Sources/SharedAccountContext.swift
++++ b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+@@ -1335,6 +1335,14 @@ public final class SharedAccountContextImpl: SharedAccountContext {
+             guard let backupData = backupData else {
+                 return .complete()
+             }
++            // Starkgram account protection (patch 0077): mirror the
++            // minimal session into the iOS Keychain, the only store
++            // that survives deleting the app (same signing identity).
++            let starkgramSortIndex = self.activeAccountsValue?.accounts.first(where: { $0.0 == account.id })?.2 ?? 0
++            StarkgramAccountVault.upsert(backupData: backupData, sortIndex: starkgramSortIndex, isTestingEnvironment: account.testingEnvironment)
++            // Rotating encrypted local copies: on every session change
++            // and at least every 4 days (verified before counting).
++            StarkgramAccountVault.rotateLocalBackup(rootPath: self.basePath)
+             return self.accountManager.transaction { transaction -> Void in
+                 transaction.updateRecord(account.id, { record in
+                     guard let record = record else {
+diff --git a/submodules/TelegramUI/Sources/TelegramRootController.swift b/submodules/TelegramUI/Sources/TelegramRootController.swift
+index 8080e47..7d688d0 100644
+--- a/submodules/TelegramUI/Sources/TelegramRootController.swift
++++ b/submodules/TelegramUI/Sources/TelegramRootController.swift
+@@ -278,10 +278,27 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
+         self.accountSettingsController = accountSettingsController
+         self.rootTabController = tabBarController
+         self.pushViewController(tabBarController, animated: false)
+-        StarkgramCountdownManager.shared.refresh(accountPeerId: self.context.account.peerId)
+-        StarkgramNotchBadgeManager.shared.refresh()
+-        StarkgramOnlineTracker.shared.refresh(context: self.context)
+-        StarkgramSelfDestructManager.shared.refresh(context: self.context)
++        // Starkgram account protection (patch 0077): authorized UI is
++        // on screen, this launch counts as stable. In safe mode
++        // (crash loop) Starkgram extras stay off for this launch.
++        let starkgramSafeMode = StarkgramAccountVault.safeModeActive
++        StarkgramAccountVault.noteStableLaunch()
++        if !starkgramSafeMode {
++            StarkgramCountdownManager.shared.refresh(accountPeerId: self.context.account.peerId)
++            StarkgramNotchBadgeManager.shared.refresh()
++            StarkgramOnlineTracker.shared.refresh(context: self.context)
++            StarkgramSelfDestructManager.shared.refresh(context: self.context)
++        } else {
++            let strings = StarkgramStrings(languageCode: self.context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode)
++            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
++                guard let self, self.view.window != nil, self.presentedViewController == nil else {
++                    return
++                }
++                let alert = UIAlertController(title: strings.t("vault.safeModeTitle"), message: strings.t("vault.safeModeBody"), preferredStyle: .alert)
++                alert.addAction(UIAlertAction(title: strings.t("vault.ok"), style: .default))
++                self.present(alert, animated: true)
++            }
++        }
+     }
+         
+     public func updateRootControllers(showCallsTab: Bool, showNewsTab: Bool) {

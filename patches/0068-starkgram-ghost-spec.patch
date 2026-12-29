@@ -1,0 +1,847 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index 7c07718..32205f3 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -987,7 +987,7 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         append(1, .footer(strings.t("footer.privacy")))
+         toggle(2, .ghostModeEnabled)
+         toggle(2, .useGlobalGhostMode, enabled: !locked)
+-        for setting in [StarkgramSetting.sendReadMessages, .sendReadStories, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory] {
++        for setting in [StarkgramSetting.sendReadMessages, .sendReadStories, .anonymousStoryViewing, .anonymousStorySaving, .anonymousStoryScreenshot, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory] {
+             toggle(3, setting, enabled: !locked)
+         }
+         toggle(4, .lockGhostOptions)
+@@ -1064,7 +1064,7 @@ private func starkgramDetailController(context: AccountContext, page: StarkgramD
+                 StarkgramSettings.setBool(accountId: accountId, setting: setting, value: setting.defaultValue)
+             }
+         case .ghost:
+-            for setting in [StarkgramSetting.ghostModeEnabled, .useGlobalGhostMode, .sendReadMessages, .sendReadStories, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory, .lockGhostOptions, .streamerMode] {
++            for setting in [StarkgramSetting.ghostModeEnabled, .useGlobalGhostMode, .sendReadMessages, .sendReadStories, .anonymousStoryViewing, .anonymousStorySaving, .anonymousStoryScreenshot, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory, .lockGhostOptions, .streamerMode] {
+                 StarkgramSettings.setBool(accountId: accountId, setting: setting, value: setting.defaultValue)
+             }
+         case .audio:
+diff --git a/submodules/TelegramCore/Sources/PendingMessages/StandaloneSendMessage.swift b/submodules/TelegramCore/Sources/PendingMessages/StandaloneSendMessage.swift
+index cbd41a9..1566156 100644
+--- a/submodules/TelegramCore/Sources/PendingMessages/StandaloneSendMessage.swift
++++ b/submodules/TelegramCore/Sources/PendingMessages/StandaloneSendMessage.swift
+@@ -493,7 +493,28 @@ private func sendUploadedMessageContent(
+             if uniqueId == 0 {
+                 uniqueId = Int64.random(in: Int64.min ... Int64.max)
+             }
+-            
++
++            // Starkgram Ghost scheduling: this standalone path (share
++            // extension, quick share) bypassed PendingMessageManager, so
++            // Ghost sends went out immediately. Same rules as there:
++            // after upload, server time, never Saved Messages/suggested
++            // posts/screenshot notifications.
++            if StarkgramSettings.shouldSendSilent(accountPeerId: accountPeerId) {
++                flags |= Int32(1 << 5)
++            }
++            let ghostSchedulableContent: Bool
++            switch content.content {
++            case .text, .media, .forward, .chatContextResult, .richMessage:
++                ghostSchedulableContent = true
++            case .secretMedia, .messageScreenshot:
++                ghostSchedulableContent = false
++            }
++            if scheduleTime == nil, suggestedPost == nil, ghostSchedulableContent,
++               let ghostDate = StarkgramSettings.ghostScheduleDate(accountPeerId: accountPeerId, peerId: peerId, serverTime: network.globalTime) {
++                flags |= Int32(1 << 10)
++                scheduleTime = ghostDate
++            }
++
+             if case .forward = content.content {
+             } else {
+                 flags |= (1 << 7)
+@@ -788,6 +809,17 @@ private func sendUploadedGroupedMessageContent(
+             flags |= Int32(1 << 15)
+         }
+ 
++        // Starkgram Ghost scheduling for standalone albums, as in
++        // sendUploadedMessageContent above.
++        if StarkgramSettings.shouldSendSilent(accountPeerId: accountPeerId) {
++            flags |= Int32(1 << 5)
++        }
++        if scheduleTime == nil,
++           let ghostDate = StarkgramSettings.ghostScheduleDate(accountPeerId: accountPeerId, peerId: peerId, serverTime: network.globalTime) {
++            flags |= Int32(1 << 10)
++            scheduleTime = ghostDate
++        }
++
+         var sendAsInputPeer: Api.InputPeer?
+         if let sendAsPeerId = sendAsPeerId, let sendAsPeer = transaction.getPeer(sendAsPeerId), let inputPeer = apiInputPeerOrSelf(sendAsPeer, accountPeerId: accountPeerId) {
+             sendAsInputPeer = inputPeer
+@@ -943,7 +975,18 @@ private func sendMessageContent(account: Account, peerId: PeerId, attributes: [M
+             if let _ = messageEntities {
+                 flags |= Int32(1 << 3)
+             }
+-            
++
++            // Starkgram Ghost scheduling (Siri intent path), as in
++            // sendUploadedMessageContent above.
++            if StarkgramSettings.shouldSendSilent(accountPeerId: account.peerId) {
++                flags |= Int32(1 << 5)
++            }
++            if scheduleTime == nil, suggestedPost == nil,
++               let ghostDate = StarkgramSettings.ghostScheduleDate(accountPeerId: account.peerId, peerId: peerId, serverTime: account.network.globalTime) {
++                flags |= Int32(1 << 10)
++                scheduleTime = ghostDate
++            }
++
+             var sendAsInputPeer: Api.InputPeer?
+             if let sendAsPeerId = sendAsPeerId, let sendAsPeer = transaction.getPeer(sendAsPeerId), let inputPeer = apiInputPeerOrSelf(sendAsPeer, accountPeerId: account.peerId) {
+                 sendAsInputPeer = inputPeer
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 6799071..4cb8a5d 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -610,6 +610,8 @@ public struct StarkgramStrings {
+         "chatmenu.selfDestructOff": "Autodistruzione disattivata",
+         "chatmenu.archived": "Chat archiviata",
+         "chatmenu.markedRead": "Segnata come letta solo qui",
++        "chatmenu.markReadManual": "Segna come letto (invia ora)",
++        "chatmenu.markedReadSent": "Conferma di lettura inviata",
+         "chatmenu.translateOn": "Traduzione intera chat attiva (gratuita)",
+         "chatmenu.translateOff": "Traduzione intera chat disattivata",
+         "chatmenu.translateFailed": "Telegram ha rifiutato la traduzione di questa chat (limite o Premium richiesto dal server). I messaggi restano in originale; riprova più tardi.",
+@@ -1209,6 +1211,8 @@ public struct StarkgramStrings {
+         "chatmenu.selfDestructOff": "Self-destruct off",
+         "chatmenu.archived": "Chat archived",
+         "chatmenu.markedRead": "Marked read only here",
++        "chatmenu.markReadManual": "Mark as read (send now)",
++        "chatmenu.markedReadSent": "Read receipt sent",
+         "chatmenu.translateOn": "Перевод всего чата включён (бесплатно)",
+         "chatmenu.translateOff": "Перевод всего чата выключен",
+         "chatmenu.translateFailed": "Telegram отклонил перевод этого чата (лимит сервера или нужен Premium). Сообщения остались на исходном языке; попробуйте позже.",
+@@ -1808,6 +1812,8 @@ public struct StarkgramStrings {
+         "chatmenu.selfDestructOff": "Self-destruct off",
+         "chatmenu.archived": "Chat archived",
+         "chatmenu.markedRead": "Marked read only here",
++        "chatmenu.markReadManual": "Mark as read (send now)",
++        "chatmenu.markedReadSent": "Read receipt sent",
+         "chatmenu.translateOn": "Whole-chat translation on (free)",
+         "chatmenu.translateOff": "Whole-chat translation off",
+         "chatmenu.translateFailed": "Telegram refused to translate this chat (server limit or Premium required). Messages stay in the original language; try again later.",
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index fbf1af6..6e1a6c8 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -345,6 +345,55 @@ public enum StarkgramSettings {
+         return UserDefaults.standard
+     }
+ 
++    /// App-group defaults shared with the extensions (Share, Siri intents,
++    /// notification actions). Ghost settings are mirrored here on every
++    /// write from the main app and read as a fallback in extension
++    /// processes, where `UserDefaults.standard` is the extension's own
++    /// container and never sees the app's values. The main app's bundle id
++    /// names the group directly; an extension's id is the app's plus one
++    /// component, which is stripped (the same derivation the extensions
++    /// themselves use for the app group).
++    private static let sharedDefaults: UserDefaults? = {
++        guard let bundleId = Bundle.main.bundleIdentifier else {
++            return nil
++        }
++        if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(bundleId)") != nil {
++            return UserDefaults(suiteName: "group.\(bundleId)")
++        }
++        guard let lastDot = bundleId.range(of: ".", options: [.backwards]) else {
++            return nil
++        }
++        let baseBundleId = String(bundleId[..<lastDot.lowerBound])
++        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(baseBundleId)") != nil else {
++            return nil
++        }
++        return UserDefaults(suiteName: "group.\(baseBundleId)")
++    }()
++
++    /// Stored bool for `key`: the app's own defaults first, then the
++    /// app-group mirror (the only copy an extension can see). Nil when
++    /// neither holds a value, so callers apply the setting's default.
++    private static func storedBool(forKey key: String) -> Bool? {
++        if defaults.object(forKey: key) != nil {
++            let value = defaults.bool(forKey: key)
++            // Backfill the app-group mirror for values written before it
++            // existed (in an extension `defaults` holds no app values, so
++            // this only ever copies the main app's own settings out).
++            if let sharedDefaults, sharedDefaults.object(forKey: key) == nil {
++                sharedDefaults.set(value, forKey: key)
++            }
++            return value
++        }
++        if let sharedDefaults, sharedDefaults.object(forKey: key) != nil {
++            return sharedDefaults.bool(forKey: key)
++        }
++        return nil
++    }
++
++    private static func mirrorToSharedDefaults(_ value: Any, forKey key: String) {
++        sharedDefaults?.set(value, forKey: key)
++    }
++
+     private static func storageKey(accountId: Int64, setting: StarkgramSetting) -> String {
+         let effectiveAccountId: Int64
+         if setting.isGhostSetting && bool(accountId: accountId, setting: .useGlobalGhostMode) {
+@@ -364,13 +413,10 @@ public enum StarkgramSettings {
+         }
+         if setting == .useGlobalGhostMode {
+             let key = "starkgram.\(accountId).\(setting.rawValue)"
+-            if defaults.object(forKey: key) == nil {
+-                return setting.defaultValue
+-            }
+-            return defaults.bool(forKey: key)
++            return storedBool(forKey: key) ?? setting.defaultValue
+         }
+         let key = storageKey(accountId: accountId, setting: setting)
+-        if defaults.object(forKey: key) == nil {
++        if storedBool(forKey: key) == nil {
+             // Migration: blocked-users category is the inverse of the
+             // legacy "do not keep from blocked users" toggle.
+             if setting == .saveHistoryBlockedUsers {
+@@ -381,7 +427,7 @@ public enum StarkgramSettings {
+             }
+             return setting.defaultValue
+         }
+-        return defaults.bool(forKey: key)
++        return storedBool(forKey: key) ?? setting.defaultValue
+     }
+ 
+     public static func setBool(accountId: Int64, setting: StarkgramSetting, value: Bool) {
+@@ -396,20 +442,25 @@ public enum StarkgramSettings {
+                 snapshot.append((ghostSetting, bool(accountId: accountId, setting: ghostSetting)))
+             }
+             defaults.set(value, forKey: "starkgram.\(accountId).\(setting.rawValue)")
++            mirrorToSharedDefaults(value, forKey: "starkgram.\(accountId).\(setting.rawValue)")
+             for (ghostSetting, ghostValue) in snapshot {
+-                defaults.set(ghostValue, forKey: storageKey(accountId: accountId, setting: ghostSetting))
++                let ghostKey = storageKey(accountId: accountId, setting: ghostSetting)
++                defaults.set(ghostValue, forKey: ghostKey)
++                mirrorToSharedDefaults(ghostValue, forKey: ghostKey)
+             }
+             bumpUIVersion()
+             return
+         }
+         let wasGhostEnabled = setting == .ghostModeEnabled && bool(accountId: accountId, setting: .ghostModeEnabled)
+         defaults.set(value, forKey: storageKey(accountId: accountId, setting: setting))
++        mirrorToSharedDefaults(value, forKey: storageKey(accountId: accountId, setting: setting))
+         if setting == .ghostModeEnabled && value && !wasGhostEnabled && !bool(accountId: accountId, setting: .lockGhostOptions) {
+             // Turning Ghost Mode on means: send nothing. Force every
+             // Ghost send toggle off (visible in the UI, re-enable any
+             // individually afterwards). Locked options are left alone.
+             for sendSetting in [StarkgramSetting.sendReadMessages, .sendReadStories, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress] {
+                 defaults.set(false, forKey: storageKey(accountId: accountId, setting: sendSetting))
++                mirrorToSharedDefaults(false, forKey: storageKey(accountId: accountId, setting: sendSetting))
+             }
+         }
+         if setting == .streamerMode {
+@@ -467,10 +518,27 @@ public enum StarkgramSettings {
+         markReadAllowanceLock.unlock()
+     }
+ 
++    private static var manualMarkReadAllowanceUntil: [String: TimeInterval] = [:]
++
++    /// Explicit "Segna come letto" (manual send): the user asked for this
++    /// chat's read receipt to go out despite Ghost / ghost-chat /
++    /// local-only-read. Short peer-scoped window so the queued read push
++    /// (and only that chat's) is allowed; nothing is persisted, so Ghost
++    /// is fully back in force once the window lapses.
++    public static func allowManualMarkRead(accountPeerId: PeerId, peerId: PeerId) {
++        markReadAllowanceLock.lock()
++        manualMarkReadAllowanceUntil["\(accountPeerId.toInt64()):\(peerId.toInt64())"] = Date().timeIntervalSince1970 + 60.0
++        markReadAllowanceLock.unlock()
++    }
++
+     public static func suppressReadMessages(accountPeerId: PeerId, peerId: PeerId? = nil) -> Bool {
+         markReadAllowanceLock.lock()
+         let allowance = markReadAllowanceUntil[accountPeerId.toInt64()] ?? 0
++        let manualAllowance = peerId.flatMap { manualMarkReadAllowanceUntil["\(accountPeerId.toInt64()):\($0.toInt64())"] } ?? 0
+         markReadAllowanceLock.unlock()
++        if manualAllowance > Date().timeIntervalSince1970 {
++            return false
++        }
+         if allowance > Date().timeIntervalSince1970 {
+             return false
+         }
+@@ -512,6 +580,13 @@ public enum StarkgramSettings {
+         return anonymousStoryViewingEnabled(accountPeerId: accountPeerId)
+     }
+ 
++    /// Story reactions reveal the viewer, so they are disabled whenever
++    /// story viewing is anonymous (Ghost with story receipts off, or the
++    /// anonymous-viewing/saving toggles).
++    public static func suppressStoryReactions(accountPeerId: PeerId) -> Bool {
++        return suppressReadStories(accountPeerId: accountPeerId)
++    }
++
+     public static func suppressOnlinePackets(accountPeerId: PeerId) -> Bool {
+         return suppresses(accountPeerId: accountPeerId, sendSetting: .sendOnlinePackets)
+     }
+@@ -545,6 +620,19 @@ public enum StarkgramSettings {
+         return 12
+     }
+ 
++    /// The Ghost `schedule_date` for a send to `peerId`: server time
++    /// (`Network.globalTime`, never the device clock, which may be off by
++    /// more than the delay) plus the Ghost delay. Nil when Ghost
++    /// scheduling is off, and for Saved Messages, which needs no trick.
++    /// Callers compute this only after any media upload has completed, so
++    /// a long upload does not eat the delay.
++    public static func ghostScheduleDate(accountPeerId: PeerId, peerId: PeerId, serverTime: TimeInterval) -> Int32? {
++        guard peerId != accountPeerId, let delay = ghostScheduledDelay(accountPeerId: accountPeerId) else {
++            return nil
++        }
++        return Int32(serverTime) + delay
++    }
++
+     // MARK: - Anti-recall records
+ 
+     private static func recordKey(accountId: Int64, kind: String) -> String {
+@@ -1084,10 +1172,15 @@ public enum StarkgramSettings {
+ 
+     // Per-peer sets (ghost chat, self-destruct, tracked online).
+     private static func peerSet(accountPeerId: PeerId, key: String) -> Set<Int64> {
+-        return Set((defaults.array(forKey: "starkgram.\(accountPeerId.toInt64()).\(key)") as? [NSNumber] ?? []).map { $0.int64Value })
++        let storageKey = "starkgram.\(accountPeerId.toInt64()).\(key)"
++        let stored = defaults.array(forKey: storageKey) ?? sharedDefaults?.array(forKey: storageKey)
++        return Set((stored as? [NSNumber] ?? []).map { $0.int64Value })
+     }
+     private static func setPeerSet(accountPeerId: PeerId, key: String, values: Set<Int64>) {
+-        defaults.set(Array(values).map { NSNumber(value: $0) }, forKey: "starkgram.\(accountPeerId.toInt64()).\(key)")
++        let storageKey = "starkgram.\(accountPeerId.toInt64()).\(key)"
++        let stored = Array(values).map { NSNumber(value: $0) }
++        defaults.set(stored, forKey: storageKey)
++        mirrorToSharedDefaults(stored, forKey: storageKey)
+         bumpUIVersion()
+     }
+     public static func isGhostChat(accountPeerId: PeerId, peerId: PeerId) -> Bool {
+@@ -1135,17 +1228,19 @@ public enum StarkgramSettings {
+     /// report the chat as read, which is true by then.
+     public static func setLocalOnlyRead(accountPeerId: PeerId, peerIds: [PeerId], days: Int = 30) {
+         let key = "starkgram.\(accountPeerId.toInt64()).localOnlyReadUntil"
+-        var dict = defaults.dictionary(forKey: key) as? [String: NSNumber] ?? [:]
++        var dict = (defaults.dictionary(forKey: key) ?? sharedDefaults?.dictionary(forKey: key)) as? [String: NSNumber] ?? [:]
+         let until = Date().timeIntervalSince1970 + TimeInterval(days * 86400)
+         for peerId in peerIds {
+             dict["\(peerId.toInt64())"] = NSNumber(value: until)
+         }
+         defaults.set(dict, forKey: key)
++        mirrorToSharedDefaults(dict, forKey: key)
+         bumpUIVersion()
+     }
+     public static func localOnlyReadUntil(accountPeerId: PeerId, peerId: PeerId) -> TimeInterval {
+         let key = "starkgram.\(accountPeerId.toInt64()).localOnlyReadUntil"
+-        return (defaults.dictionary(forKey: key) as? [String: NSNumber])?["\(peerId.toInt64())"]?.doubleValue ?? 0
++        let dict = defaults.dictionary(forKey: key) ?? sharedDefaults?.dictionary(forKey: key)
++        return (dict as? [String: NSNumber])?["\(peerId.toInt64())"]?.doubleValue ?? 0
+     }
+ 
+     /// Self-destruct delay for own messages, seconds. 0 = off globally
+diff --git a/submodules/TelegramCore/Sources/State/AccountViewTracker.swift b/submodules/TelegramCore/Sources/State/AccountViewTracker.swift
+index 22a5128..37678c3 100644
+--- a/submodules/TelegramCore/Sources/State/AccountViewTracker.swift
++++ b/submodules/TelegramCore/Sources/State/AccountViewTracker.swift
+@@ -1022,6 +1022,12 @@ public final class AccountViewTracker {
+                     self.nextSeenLiveLocationDisposableId += 1
+                     
+                     if let account = self.account {
++                        // Starkgram Ghost Mode: seen-live-location goes out
++                        // as `readMessageContents`; suppress it like every
++                        // other read receipt.
++                        if StarkgramSettings.suppressReadMessages(accountPeerId: account.peerId, peerId: peerId) {
++                            continue
++                        }
+                         let signal = (account.postbox.transaction { transaction -> Signal<Void, NoError> in
+                             if let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) {
+                                 let request: Signal<Bool, MTRpcError>
+diff --git a/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift b/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
+index 3983fc4..2b1b528 100644
+--- a/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
++++ b/submodules/TelegramCore/Sources/State/ApplyUpdateMessage.swift
+@@ -164,7 +164,7 @@ func applyMediaResourceChanges(from: RichTextMessageAttribute, to: RichTextMessa
+     applyMediaResourceChanges(from: from.instantPage.blocks, fromMedia: from.instantPage.rawMedia, to: to.instantPage.blocks, toMedia: to.instantPage.rawMedia, postbox: postbox, force: force, skipPreviews: skipPreviews)
+ }
+ 
+-func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, message: Message, cacheReferenceKey: CachedSentMediaReferenceKey?, result: Api.Updates, accountPeerId: PeerId, pendingMessageEvent: @escaping (PeerPendingMessageDelivered) -> Void) -> Signal<Void, NoError> {
++func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, message: Message, cacheReferenceKey: CachedSentMediaReferenceKey?, result: Api.Updates, accountPeerId: PeerId, ghostScheduleTime: Int32? = nil, pendingMessageEvent: @escaping (PeerPendingMessageDelivered) -> Void) -> Signal<Void, NoError> {
+     return postbox.transaction { transaction -> Void in
+         let messageId: Int32?
+         var apiMessage: Api.Message?
+@@ -338,6 +338,13 @@ func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, mes
+                         if message.scheduleTime != nil && message.scheduleTime == updatedTimestamp {
+                             namespace = Namespaces.Message.ScheduledCloud
+                         }
++                        // Starkgram Ghost scheduling: store the ack under
++                        // its scheduled identity so the message the server
++                        // sends at the schedule date replaces it instead
++                        // of duplicating a Cloud copy.
++                        if let ghostScheduleTime, ghostScheduleTime == updatedTimestamp {
++                            namespace = Namespaces.Message.ScheduledCloud
++                        }
+                     }
+                 } else if Namespaces.Message.allScheduled.contains(message.id.namespace) {
+                     namespace = Namespaces.Message.ScheduledCloud
+@@ -513,7 +520,7 @@ func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, mes
+     }
+ }
+ 
+-func applyUpdateGroupMessages(postbox: Postbox, stateManager: AccountStateManager, messages: [Message], result: Api.Updates, pendingMessageEvents: @escaping ([PeerPendingMessageDelivered]) -> Void) -> Signal<Void, NoError> {
++func applyUpdateGroupMessages(postbox: Postbox, stateManager: AccountStateManager, messages: [Message], result: Api.Updates, ghostScheduleTime: Int32? = nil, pendingMessageEvents: @escaping ([PeerPendingMessageDelivered]) -> Void) -> Signal<Void, NoError> {
+     guard !messages.isEmpty else {
+         return .single(Void())
+     }
+@@ -527,6 +534,8 @@ func applyUpdateGroupMessages(postbox: Postbox, stateManager: AccountStateManage
+         } else if let message = messages.first, let apiMessage = result.messages.first {
+             if message.scheduleTime != nil && message.scheduleTime == apiMessage.timestamp {
+                 namespace = Namespaces.Message.ScheduledCloud
++            } else if let ghostScheduleTime, ghostScheduleTime == apiMessage.timestamp {
++                namespace = Namespaces.Message.ScheduledCloud
+             } else if let apiMessage = result.messages.first, case let .message(messageData) = apiMessage, (messageData.flags2 & (1 << 4)) != 0 {
+                 namespace = Namespaces.Message.ScheduledCloud
+             }
+diff --git a/submodules/TelegramCore/Sources/State/Core/SyncCoreCounterExecutors.swift b/submodules/TelegramCore/Sources/State/Core/SyncCoreCounterExecutors.swift
+index 861c302..aed8a22 100644
+--- a/submodules/TelegramCore/Sources/State/Core/SyncCoreCounterExecutors.swift
++++ b/submodules/TelegramCore/Sources/State/Core/SyncCoreCounterExecutors.swift
+@@ -123,7 +123,7 @@ extension AccountStateManager.Impl {
+             }
+         case let .readAll(key, _):
+             let counterKey = MessageCounterKey(key)
+-            host.countersInFlight(token).set(requestMessageCounterReadAll(postbox: self.postbox, network: self.network, key: counterKey).start(next: { [weak host] request in
++            host.countersInFlight(token).set(requestMessageCounterReadAll(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, key: counterKey).start(next: { [weak host] request in
+                 queue.async {
+                     guard let host else {
+                         return
+diff --git a/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift b/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift
+index 9157bce..fd39c23 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedLocalInputActivities.swift
+@@ -142,7 +142,13 @@ private func actionFromActivity(_ activity: PeerInputActivity?) -> Api.SendMessa
+ }
+ 
+ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64?, activity: PeerInputActivity?) -> Signal<Void, NoError> {
+-    // Starkgram Ghost Mode: suppress typing/recording and upload-progress activity.
++    // Starkgram Ghost Mode: suppress typing/recording and upload-progress
++    // activity, including the cancel action (`activity == nil`), which is
++    // still a `messages.setTyping` that reveals presence when Ghost was
++    // turned on mid-typing.
++    if activity == nil, StarkgramSettings.suppressTypingActivity(accountPeerId: accountPeerId, peerId: peerId) {
++        return .complete()
++    }
+     if let activity = activity {
+         switch activity {
+         case .uploadingFile, .uploadingPhoto, .uploadingVideo, .uploadingInstantVideo:
+diff --git a/submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift b/submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift
+index 8709b8c..38a965d 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedSynchronizeConsumeMessageContentsOperations.swift
+@@ -130,6 +130,13 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
+ }
+ 
+ private func synchronizeConsumeMessageContents(transaction: Transaction, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeConsumeMessageContentsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
++    // Starkgram Ghost Mode: `readMessageContents` is the listened/watched
++    // receipt for voice and video messages. Settle locally and send
++    // nothing; the queued operation is dropped by the caller, so it is
++    // not flushed later when Ghost turns off.
++    if StarkgramSettings.suppressReadMessages(accountPeerId: stateManager.accountPeerId, peerId: peerId) {
++        return .complete()
++    }
+     if peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup {
+         return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: operation.messageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "messages.readMessageContents" })
+         |> map(Optional.init)
+diff --git a/submodules/TelegramCore/Sources/State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift b/submodules/TelegramCore/Sources/State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift
+index ff27fc7..18f8ecf 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift
+@@ -145,7 +145,7 @@ private func syncCoreStoredReadAlls(postbox: Postbox, stateManager: AccountState
+ /// no mentions, and the request has no saved peer), repeated while the server reports more (`applyMarkAllUnseenAnswer`).
+ private func synchronizeMarkAllUnseen(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenPersonalMessagesOperation) -> Signal<Void, NoError> {
+     let key = MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .mention)
+-    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: key) else {
++    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, accountPeerId: stateManager.accountPeerId, key: key) else {
+         return .complete()
+     }
+ 
+@@ -238,7 +238,7 @@ func managedSynchronizeMarkAllUnseenReactionsOperations(postbox: Postbox, networ
+ }
+ 
+ private func synchronizeMarkAllUnseenReactions(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenReactionsOperation) -> Signal<Void, NoError> {
+-    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .reaction)) else {
++    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, accountPeerId: stateManager.accountPeerId, key: MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .reaction)) else {
+         return .complete()
+     }
+ 
+@@ -306,7 +306,7 @@ func managedSynchronizeMarkAllUnseenPollVotesOperations(postbox: Postbox, networ
+ }
+ 
+ private func synchronizeMarkAllUnseenPollVotes(transaction: Transaction, postbox: Postbox, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeMarkAllUnseenReactionsOperation) -> Signal<Void, NoError> {
+-    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, key: MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .pollVote)) else {
++    guard let request = messageCounterReadAllRequest(transaction: transaction, network: network, accountPeerId: stateManager.accountPeerId, key: MessageCounterKey(peerId: peerId, threadId: operation.threadId, kind: .pollVote)) else {
+         return .complete()
+     }
+ 
+diff --git a/submodules/TelegramCore/Sources/State/MessageCounterExecutors.swift b/submodules/TelegramCore/Sources/State/MessageCounterExecutors.swift
+index 4a36064..ce17124 100644
+--- a/submodules/TelegramCore/Sources/State/MessageCounterExecutors.swift
++++ b/submodules/TelegramCore/Sources/State/MessageCounterExecutors.swift
+@@ -535,7 +535,15 @@ func messageCounterStoredReadAll(transaction: Transaction, key: MessageCounterKe
+ /// The read-all request of `key`: `messages.readMentions` / `readReactions` / `readPollVotes` of the chat or of its
+ /// thread (a topic's `top_msg_id`; a monoforum thread's saved peer, which only the reactions' request carries). Nil when
+ /// the chat cannot be addressed, or for a monoforum thread's mentions (it keeps none).
+-func messageCounterReadAllRequest(transaction: Transaction, network: Network, key: MessageCounterKey) -> Signal<Api.messages.AffectedHistory, MTRpcError>? {
++func messageCounterReadAllRequest(transaction: Transaction, network: Network, accountPeerId: PeerId, key: MessageCounterKey) -> Signal<Api.messages.AffectedHistory, MTRpcError>? {
++    // Starkgram Ghost Mode: mentions/reactions/poll-votes read-alls are
++    // read receipts too (`messages.readMentions` / `readReactions` /
++    // `readPollVotes`); settle locally, send nothing. Returning nil ends
++    // the stored read-all on both sync paths, as an unaddressable chat's
++    // does, so it is not retried or flushed later when Ghost turns off.
++    if StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId, peerId: key.peerId) {
++        return nil
++    }
+     guard let peer = transaction.getPeer(key.peerId), let inputPeer = apiInputPeer(peer) else {
+         return nil
+     }
+@@ -583,12 +591,12 @@ enum MessageCounterReadAllRequest {
+     case unsent(MessageCounterStoredReadAll?)
+ }
+ 
+-func requestMessageCounterReadAll(postbox: Postbox, network: Network, key: MessageCounterKey) -> Signal<MessageCounterReadAllRequest, NoError> {
++func requestMessageCounterReadAll(postbox: Postbox, network: Network, accountPeerId: PeerId, key: MessageCounterKey) -> Signal<MessageCounterReadAllRequest, NoError> {
+     return postbox.transaction { transaction -> (MessageCounterStoredReadAll?, Signal<Api.messages.AffectedHistory, MTRpcError>?) in
+         guard let stored = messageCounterStoredReadAll(transaction: transaction, key: key) else {
+             return (nil, nil)
+         }
+-        return (stored, messageCounterReadAllRequest(transaction: transaction, network: network, key: key))
++        return (stored, messageCounterReadAllRequest(transaction: transaction, network: network, accountPeerId: accountPeerId, key: key))
+     }
+     |> mapToSignal { stored, request -> Signal<MessageCounterReadAllRequest, NoError> in
+         guard let stored, let request else {
+diff --git a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+index 5aca5d0..350b29d 100644
+--- a/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
++++ b/submodules/TelegramCore/Sources/State/PendingMessageManager.swift
+@@ -1313,12 +1313,21 @@ public final class PendingMessageManager {
+                 }
+                                 
+                 // Starkgram: send without sound / Ghost scheduled sending.
++                // The schedule date is computed here, after the upload has
++                // completed, from server time (not the device clock), and
++                // never for Saved Messages, quick replies or suggested
++                // posts, which must not be turned into scheduled messages.
+                 if StarkgramSettings.shouldSendSilent(accountPeerId: accountPeerId) {
+                     flags |= Int32(1 << 5)
+                 }
+-                if scheduleTime == nil, let starkDelay = StarkgramSettings.ghostScheduledDelay(accountPeerId: accountPeerId) {
++                var ghostScheduleTime: Int32?
++                if scheduleTime == nil, quickReply == nil, suggestedPost == nil,
++                   !Namespaces.Message.allScheduled.contains(messages[0].0.id.namespace),
++                   !Namespaces.Message.allQuickReply.contains(messages[0].0.id.namespace),
++                   let ghostDate = StarkgramSettings.ghostScheduleDate(accountPeerId: accountPeerId, peerId: peerId, serverTime: network.globalTime) {
+                     flags |= Int32(1 << 10)
+-                    scheduleTime = Int32(Date().timeIntervalSince1970) + starkDelay
++                    scheduleTime = ghostDate
++                    ghostScheduleTime = ghostDate
+                 }
+                 let sendMessageRequest: Signal<Api.Updates, MTRpcError>
+                 if isForward {
+@@ -1552,7 +1561,7 @@ public final class PendingMessageManager {
+                 |> deliverOn(queue)
+                 |> mapToSignal { result -> Signal<Void, MTRpcError> in
+                     if let strongSelf = self {
+-                        return strongSelf.applySentGroupMessages(postbox: postbox, stateManager: stateManager, messages: messages.map { $0.0 }, result: result)
++                        return strongSelf.applySentGroupMessages(postbox: postbox, stateManager: stateManager, messages: messages.map { $0.0 }, result: result, ghostScheduleTime: ghostScheduleTime)
+                         |> mapError { _ -> MTRpcError in
+                         }
+                     } else {
+@@ -1828,12 +1837,28 @@ public final class PendingMessageManager {
+                 }
+                 
+                 // Starkgram: send without sound / Ghost scheduled sending.
++                // Computed after the upload completed, from server time;
++                // never for Saved Messages, quick replies, suggested
++                // posts, or the screenshot/secret-media contents, which
++                // have no schedule_date.
+                 if StarkgramSettings.shouldSendSilent(accountPeerId: accountPeerId) {
+                     flags |= Int32(1 << 5)
+                 }
+-                if scheduleTime == nil, let starkDelay = StarkgramSettings.ghostScheduledDelay(accountPeerId: accountPeerId) {
++                var ghostScheduleTime: Int32?
++                let ghostSchedulableContent: Bool
++                switch content.content {
++                case .text, .media, .forward, .chatContextResult, .richMessage:
++                    ghostSchedulableContent = true
++                case .secretMedia, .messageScreenshot:
++                    ghostSchedulableContent = false
++                }
++                if scheduleTime == nil, quickReply == nil, suggestedPost == nil, ghostSchedulableContent,
++                   !Namespaces.Message.allScheduled.contains(messageId.namespace),
++                   !Namespaces.Message.allQuickReply.contains(messageId.namespace),
++                   let ghostDate = StarkgramSettings.ghostScheduleDate(accountPeerId: accountPeerId, peerId: messageId.peerId, serverTime: network.globalTime) {
+                     flags |= Int32(1 << 10)
+-                    scheduleTime = Int32(Date().timeIntervalSince1970) + starkDelay
++                    scheduleTime = ghostDate
++                    ghostScheduleTime = ghostDate
+                 }
+                 if case .forward = content.content {
+                 } else {
+@@ -2167,7 +2192,7 @@ public final class PendingMessageManager {
+                             |> mapError { _ -> MTRpcError in
+                             }
+                         case let .result(result):
+-                            return strongSelf.applySentMessage(postbox: postbox, stateManager: stateManager, message: message, content: content, result: result)
++                            return strongSelf.applySentMessage(postbox: postbox, stateManager: stateManager, message: message, content: content, result: result, ghostScheduleTime: ghostScheduleTime)
+                             |> mapError { _ -> MTRpcError in
+                             }
+                     }
+@@ -2222,7 +2247,7 @@ public final class PendingMessageManager {
+         }
+     }
+     
+-    private func applySentMessage(postbox: Postbox, stateManager: AccountStateManager, message: Message, content: PendingMessageUploadedContentAndReuploadInfo, result: Api.Updates) -> Signal<Void, NoError> {
++    private func applySentMessage(postbox: Postbox, stateManager: AccountStateManager, message: Message, content: PendingMessageUploadedContentAndReuploadInfo, result: Api.Updates, ghostScheduleTime: Int32? = nil) -> Signal<Void, NoError> {
+         stateManager.subtractPaidMessageStars(attributes: message.attributes)
+         
+         var apiMessage: Api.Message?
+@@ -2250,6 +2275,13 @@ public final class PendingMessageManager {
+             if message.scheduleTime != nil && message.scheduleTime == apiMessage.timestamp {
+                 isScheduled = true
+             }
++            // Starkgram Ghost scheduling: the local message carries no
++            // schedule attribute, so match the date we sent. Without
++            // this the ack was stored in the Cloud namespace under the
++            // scheduled id and the real message duplicated it at +12s.
++            if let ghostScheduleTime, ghostScheduleTime == apiMessage.timestamp {
++                isScheduled = true
++            }
+             if case let .message(messageData) = apiMessage {
+                 let flags2 = messageData.flags2
+                 if (flags2 & (1 << 4)) != 0 {
+@@ -2266,7 +2298,7 @@ public final class PendingMessageManager {
+         }
+         
+         let queue = self.queue
+-        return applyUpdateMessage(postbox: postbox, stateManager: stateManager, message: message, cacheReferenceKey: content.cacheReferenceKey, result: result, accountPeerId: self.accountPeerId, pendingMessageEvent: { [weak self] pendingMessageDelivered in
++        return applyUpdateMessage(postbox: postbox, stateManager: stateManager, message: message, cacheReferenceKey: content.cacheReferenceKey, result: result, accountPeerId: self.accountPeerId, ghostScheduleTime: ghostScheduleTime, pendingMessageEvent: { [weak self] pendingMessageDelivered in
+             queue.async {
+                 if let strongSelf = self {
+                     if let context = strongSelf.peerSummaryContexts[message.id.peerId] {
+@@ -2279,7 +2311,7 @@ public final class PendingMessageManager {
+         })
+     }
+     
+-    private func applySentGroupMessages(postbox: Postbox, stateManager: AccountStateManager, messages: [Message], result: Api.Updates) -> Signal<Void, NoError> {
++    private func applySentGroupMessages(postbox: Postbox, stateManager: AccountStateManager, messages: [Message], result: Api.Updates, ghostScheduleTime: Int32? = nil) -> Signal<Void, NoError> {
+         var namespace = Namespaces.Message.Cloud
+         // The price is per message: the request allowed `stars * messages.count`.
+         for message in messages {
+@@ -2290,6 +2322,9 @@ public final class PendingMessageManager {
+                 namespace = Namespaces.Message.QuickReplyCloud
+             } else if let apiMessage = result.messages.first, message.scheduleTime != nil && message.scheduleTime == apiMessage.timestamp {
+                 namespace = Namespaces.Message.ScheduledCloud
++            } else if let apiMessage = result.messages.first, let ghostScheduleTime, ghostScheduleTime == apiMessage.timestamp {
++                // Starkgram Ghost scheduling, as in applySentMessage.
++                namespace = Namespaces.Message.ScheduledCloud
+             } else if let apiMessage = result.messages.first, case let .message(messageData) = apiMessage, (messageData.flags2 & (1 << 4)) != 0 {
+                 namespace = Namespaces.Message.ScheduledCloud
+             }
+@@ -2310,7 +2345,7 @@ public final class PendingMessageManager {
+         }
+         let queue = self.queue
+         
+-        return applyUpdateGroupMessages(postbox: postbox, stateManager: stateManager, messages: messages, result: result, pendingMessageEvents: { [weak self] pendingMessagesDelivered in
++        return applyUpdateGroupMessages(postbox: postbox, stateManager: stateManager, messages: messages, result: result, ghostScheduleTime: ghostScheduleTime, pendingMessageEvents: { [weak self] pendingMessagesDelivered in
+             queue.async {
+                 if let strongSelf = self {
+                     if let message = messages.first, let context = strongSelf.peerSummaryContexts[message.id.peerId], !pendingMessagesDelivered.isEmpty {
+diff --git a/submodules/TelegramCore/Sources/State/TypingDraftStop.swift b/submodules/TelegramCore/Sources/State/TypingDraftStop.swift
+index 93099d2..c28de82 100644
+--- a/submodules/TelegramCore/Sources/State/TypingDraftStop.swift
++++ b/submodules/TelegramCore/Sources/State/TypingDraftStop.swift
+@@ -89,7 +89,7 @@ func stoppedTypingDraft(_ value: (id: Int64, namespace: MessageId.Namespace, thr
+     return (value.id, value.namespace, value.threadId, value.authorId, value.timestamp, value.text, attributes, true)
+ }
+ 
+-func _internal_stopIncomingTypingDraft(postbox: Postbox, network: Network, peerId: PeerId, threadId: Int64?) -> Signal<Never, NoError> {
++func _internal_stopIncomingTypingDraft(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64?) -> Signal<Never, NoError> {
+     return postbox.transaction { transaction -> (Api.InputPeer, Int64)? in
+         let peerAndThreadId = PeerAndThreadId(peerId: peerId, threadId: threadId)
+         guard let current = transaction.getCurrentTypingDraft(location: peerAndThreadId) else {
+@@ -122,6 +122,12 @@ func _internal_stopIncomingTypingDraft(postbox: Postbox, network: Network, peerI
+         guard let (inputPeer, randomId) = result else {
+             return .complete()
+         }
++        // Starkgram Ghost Mode: the stop is a `messages.setTyping`
++        // (sendMessageStopDraftAction). The local stop above already
++        // applied; do not tell the bot/server while typing is suppressed.
++        if StarkgramSettings.suppressTypingActivity(accountPeerId: accountPeerId, peerId: peerId) {
++            return .complete()
++        }
+         var flags: Int32 = 0
+         let topMessageId = threadId.flatMap { Int32(clamping: $0) }
+         if topMessageId != nil {
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift
+index 9a03eab..5dd6cb6 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift
+@@ -207,6 +207,57 @@ func applySecretOutgoingMessageReadActions(transaction: Transaction, id: Message
+     }
+ }
+ 
++/// Starkgram Ghost Mode manual "Segna come letto": sends this chat's read
++/// receipt now, on the user's explicit request, even though Ghost
++/// suppresses the automatic push. The local read state is applied first
++/// (counters clear), a short peer-scoped allowance lets any queued push
++/// for this chat through, and the receipt itself is requested directly
++/// because a chat already read locally queues no push to allow.
++func _internal_sendReadReceiptManually(account: Account, peerId: PeerId) -> Signal<Never, NoError> {
++    StarkgramSettings.allowManualMarkRead(accountPeerId: account.peerId, peerId: peerId)
++    return account.postbox.transaction { transaction -> Signal<Void, NoError> in
++        guard let peer = transaction.getPeer(peerId) else {
++            return .complete()
++        }
++        _internal_togglePeerUnreadMarkInteractively(transaction: transaction, network: account.network, viewTracker: account.viewTracker, peerId: peerId, setToValue: false)
++        if peerId.namespace == Namespaces.Peer.SecretChat {
++            guard case let .indexBased(maxIncomingReadIndex, _, _, _)? = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == Namespaces.Message.SecretIncoming })?.1,
++                  maxIncomingReadIndex.timestamp > 0,
++                  let inputPeer = apiInputSecretChat(peer) else {
++                return .complete()
++            }
++            return account.network.request(Api.functions.messages.readEncryptedHistory(peer: inputPeer, maxDate: maxIncomingReadIndex.timestamp))
++            |> `catch` { _ -> Signal<Api.Bool, NoError> in return .single(.boolFalse) }
++            |> mapToSignal { _ -> Signal<Void, NoError> in return .complete() }
++        }
++        guard peerKeepsReadState(peer),
++              case let .idBased(maxIncomingReadId, _, _, _, _)? = transaction.getPeerReadStates(peerId)?.first(where: { $0.0 == Namespaces.Message.Cloud })?.1,
++              let inputPeer = apiInputPeer(peer) else {
++            return .complete()
++        }
++        switch inputPeer {
++        case let .inputPeerChannel(inputPeerChannelData):
++            return account.network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: inputPeerChannelData.channelId, accessHash: inputPeerChannelData.accessHash)), maxId: maxIncomingReadId))
++            |> `catch` { _ -> Signal<Api.Bool, NoError> in return .single(.boolFalse) }
++            |> mapToSignal { _ -> Signal<Void, NoError> in return .complete() }
++        default:
++            return account.network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId))
++            |> `catch` { _ -> Signal<Api.messages.AffectedMessages, NoError> in
++                return .complete()
++            }
++            |> mapToSignal { result -> Signal<Void, NoError> in
++                switch result {
++                case let .affectedMessages(affectedMessagesData):
++                    account.stateManager.addUpdateGroups([.updatePts(pts: affectedMessagesData.pts, ptsCount: affectedMessagesData.ptsCount)])
++                }
++                return .complete()
++            }
++        }
++    }
++    |> switchToLatest
++    |> ignoreValues
++}
++
+ func _internal_togglePeerUnreadMarkInteractively(postbox: Postbox, network: Network, viewTracker: AccountViewTracker, peerId: PeerId, setToValue: Bool? = nil) -> Signal<Void, NoError> {
+     return postbox.transaction { transaction -> Void in
+         _internal_togglePeerUnreadMarkInteractively(transaction: transaction, network: network, viewTracker: viewTracker, peerId: peerId, setToValue: setToValue)
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ForwardGame.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ForwardGame.swift
+index 4279e8e..1b23e51 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/ForwardGame.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/ForwardGame.swift
+@@ -22,7 +22,16 @@ func _internal_sendBotGame(account: Account, botPeerId: PeerId, game: String, to
+             replyTo = .inputReplyToMessage(.init(flags: replyFlags, replyToMsgId: threadMessageId, topMsgId: threadMessageId, replyToPeerId: nil, quoteText: nil, quoteEntities: nil, quoteOffset: nil, monoforumPeerId: nil, todoItemId: nil, pollOption: nil, quoteRich: nil))
+         }
+ 
+-        return account.network.request(Api.functions.messages.sendMedia(flags: flags, peer: inputPeer, replyTo: replyTo, media: .inputMediaGame(.init(id: .inputGameShortName(.init(botId: inputBot, shortName: game)))), message: "", randomId: Int64.random(in: Int64.min ... Int64.max), replyMarkup: nil, entities: nil, scheduleDate: nil, scheduleRepeatPeriod: nil, sendAs: nil, quickReplyShortcut: nil, effect: nil, allowPaidStars: nil, suggestedPost: nil))
++        // Starkgram Ghost scheduling, as in PendingMessageManager.
++        var scheduleDate: Int32?
++        if let ghostDate = StarkgramSettings.ghostScheduleDate(accountPeerId: account.peerId, peerId: peerId, serverTime: account.network.globalTime) {
++            flags |= Int32(1 << 10)
++            scheduleDate = ghostDate
++        }
++        if StarkgramSettings.shouldSendSilent(accountPeerId: account.peerId) {
++            flags |= Int32(1 << 5)
++        }
++        return account.network.request(Api.functions.messages.sendMedia(flags: flags, peer: inputPeer, replyTo: replyTo, media: .inputMediaGame(.init(id: .inputGameShortName(.init(botId: inputBot, shortName: game)))), message: "", randomId: Int64.random(in: Int64.min ... Int64.max), replyMarkup: nil, entities: nil, scheduleDate: scheduleDate, scheduleRepeatPeriod: nil, sendAs: nil, quickReplyShortcut: nil, effect: nil, allowPaidStars: nil, suggestedPost: nil))
+         |> mapError { _ -> SendBotGameError in
+             return .generic
+         }
+@@ -46,7 +55,16 @@ func _internal_forwardGameWithScore(account: Account, messageId: MessageId, to p
+                 flags |= (1 << 13)
+             }
+             
+-            return account.network.request(Api.functions.messages.forwardMessages(flags: flags, fromPeer: fromInputPeer, id: [messageId.id], randomId: [Int64.random(in: Int64.min ... Int64.max)], toPeer: toInputPeer, topMsgId: threadId.flatMap { Int32(clamping: $0) }, replyTo: nil, scheduleDate: nil, scheduleRepeatPeriod: nil, sendAs: sendAsInputPeer, quickReplyShortcut: nil, effect: nil, videoTimestamp: nil, allowPaidStars: nil, suggestedPost: nil))
++            // Starkgram Ghost scheduling, as in PendingMessageManager.
++            var scheduleDate: Int32?
++            if let ghostDate = StarkgramSettings.ghostScheduleDate(accountPeerId: account.peerId, peerId: peerId, serverTime: account.network.globalTime) {
++                flags |= Int32(1 << 10)
++                scheduleDate = ghostDate
++            }
++            if StarkgramSettings.shouldSendSilent(accountPeerId: account.peerId) {
++                flags |= Int32(1 << 5)
++            }
++            return account.network.request(Api.functions.messages.forwardMessages(flags: flags, fromPeer: fromInputPeer, id: [messageId.id], randomId: [Int64.random(in: Int64.min ... Int64.max)], toPeer: toInputPeer, topMsgId: threadId.flatMap { Int32(clamping: $0) }, replyTo: nil, scheduleDate: scheduleDate, scheduleRepeatPeriod: nil, sendAs: sendAsInputPeer, quickReplyShortcut: nil, effect: nil, videoTimestamp: nil, allowPaidStars: nil, suggestedPost: nil))
+             |> map(Optional.init)
+             |> `catch` { _ -> Signal<Api.Updates?, NoError> in
+                 return .single(nil)
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
+index c9f9601..60ffa6f 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
+@@ -3752,6 +3752,13 @@ private func _internal_finishStoryReaction(account: Account, request: StoryReact
+ }
+ 
+ func _internal_setStoryReaction(account: Account, peerId: EnginePeer.Id, id: Int32, reaction: MessageReaction.Reaction?, knownPreviousReaction: MessageReaction.Reaction?? = nil) -> Signal<Never, NoError> {
++    // Starkgram Ghost Mode / anonymous stories: a story reaction reveals
++    // the viewer, so reactions are disabled while viewing is anonymous.
++    // No local optimistic state is applied either, so nothing is queued
++    // or flushed later when Ghost turns off.
++    if StarkgramSettings.suppressStoryReactions(accountPeerId: account.peerId) {
++        return .complete()
++    }
+     guard id > 0, reaction != .stars else { return .complete() }
+     return Signal { [account] subscriber in
+         let lifecycle = Atomic<(ended: Bool, accepted: Bool)>(value: (false, false))
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+index 8247292..30f4e46 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/TelegramEngineMessages.swift
+@@ -241,7 +241,7 @@ public extension TelegramEngine {
+         }
+ 
+         public func stopIncomingTypingDraft(peerId: EnginePeer.Id, threadId: Int64?) -> Signal<Never, NoError> {
+-            return _internal_stopIncomingTypingDraft(postbox: self.account.postbox, network: self.account.network, peerId: peerId, threadId: threadId)
++            return _internal_stopIncomingTypingDraft(postbox: self.account.postbox, network: self.account.network, accountPeerId: self.account.peerId, peerId: peerId, threadId: threadId)
+         }
+ 
+         public func applyMaxReadIndexInteractively(index: MessageIndex) -> Signal<Void, NoError> {
+@@ -1323,6 +1323,12 @@ public extension TelegramEngine {
+             |> ignoreValues
+         }
+         
++        /// Starkgram Ghost Mode: explicit manual read receipt for one
++        /// chat ("Segna come letto"), sent despite Ghost suppression.
++        public func sendReadReceiptManually(peerId: EnginePeer.Id) -> Signal<Never, NoError> {
++            return _internal_sendReadReceiptManually(account: self.account, peerId: peerId)
++        }
++
+         public func togglePeerUnreadMarkInteractively(peerId: EnginePeer.Id, threadId: Int64, setToValue: Bool?) -> Signal<Never, NoError> {
+             return self.account.postbox.transaction { transaction -> Void in
+                 _internal_toggleForumThreadUnreadMarkInteractively(transaction: transaction, network: self.account.network, viewTracker: self.account.viewTracker, peerId: peerId, threadId: threadId, setToValue: setToValue)
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+index 13b2d72..2a00ecb 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+@@ -998,6 +998,15 @@ extension ChatControllerImpl {
+             let _ = context.engine.messages.togglePeersUnreadMarkInteractively(peerIds: [peerId], setToValue: false).startStandalone()
+             showMessage(strings.t("chatmenu.markedRead"))
+         }
++        // Starkgram Ghost Mode: manual read receipt. Only shown while
++        // read receipts for this chat are actually suppressed, so it
++        // never duplicates the normal behaviour when Ghost is off.
++        if StarkgramSettings.suppressReadMessages(accountPeerId: accountPeerId, peerId: peerId) {
++            items.append(StarkgramChatMenuItem(icon: "checkmark.circle.fill", title: strings.t("chatmenu.markReadManual"), isOn: false, isDestructive: false, isSeparatorBefore: false, action: {
++                let _ = context.engine.messages.sendReadReceiptManually(peerId: peerId).startStandalone()
++                showMessage(strings.t("chatmenu.markedReadSent"))
++            }))
++        }
+         add("stark.trackOnline", icon: "dot.radiowaves.left.and.right", isOn: StarkgramSettings.isTrackedOnline(accountPeerId: accountPeerId, peerId: peerId)) {
+             let enabled = !StarkgramSettings.isTrackedOnline(accountPeerId: accountPeerId, peerId: peerId)
+             StarkgramSettings.setTrackedOnline(accountPeerId: accountPeerId, peerId: peerId, enabled: enabled)

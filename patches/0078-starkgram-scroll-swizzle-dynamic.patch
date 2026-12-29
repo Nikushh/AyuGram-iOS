@@ -1,0 +1,17 @@
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+index 1511d21..2cbee34 100644
+--- a/submodules/TelegramUI/Sources/StarkgramManagers.swift
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -46,7 +46,11 @@ public final class StarkgramOnlineTracker {
+ // Starkgram screens. Hide the native indicators everywhere (scrolling
+ // itself is unchanged); installed once, existing scroll views included.
+ extension UIScrollView {
+-    @objc func starkgram_didMoveToWindow() {
++    // dynamic: the self-call below must go through objc_msgSend so,
++    // after the 0076 install, it reaches the inherited UIView
++    // implementation now registered under this selector instead of
++    // being devirtualized into infinite recursion in optimized builds.
++    @objc dynamic func starkgram_didMoveToWindow() {
+         self.starkgram_didMoveToWindow()
+         self.showsVerticalScrollIndicator = false
+         self.showsHorizontalScrollIndicator = false

@@ -1,0 +1,12 @@
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -478,7 +478,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         self.qrCardNode.cornerRadius = 24.0
+         self.qrCardNode.clipsToBounds = true
+         self.qrCardNode.borderWidth = 1.0
+-        self.qrCardNode.borderColor = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 0.55)
++        self.qrCardNode.borderColor = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 0.55).cgColor
+         self.qrTitleNode.attributedText = NSAttributedString(string: starkgramStrings.t("signIn.qrTitle"), font: Font.bold(22.0), textColor: theme.list.itemPrimaryTextColor, paragraphAlignment: .center)
+         self.qrTitleNode.maximumNumberOfLines = 2
+         self.qrInstructionsNode.attributedText = NSAttributedString(string: starkgramStrings.t("signIn.qrInstructions"), font: Font.regular(15.0), textColor: theme.list.itemPrimaryTextColor, paragraphAlignment: .center)

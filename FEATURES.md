@@ -484,3 +484,23 @@ tra parentesi. Obiettivo: completare TUTTA la checklist, blocco per blocco.
       autodistruzione, neve); scheda serie fiamma con livelli/record;
       riga profilo unica serie+ID+badge Starkgram; via emoji generiche
       tipo cuffie come icone (marker bio riconosciuto, non mostrato).
+
+- [~] Patch 0064 — fix bug build 2 (2026-12-29, da compilare/provare):
+      indicatori scroll nativi nascosti ovunque; anteprime
+      personalizzazione live (colore durante scelta, sfondo selezionato
+      subito, reset stato, slider dettaglio/opacità, footer aggiornato);
+      badge notch pillola piena rotonda 164x32 con foto aspect-fill e
+      anteprima coerente; emblema login animato anche splash primo
+      accesso, più piccolo e mai nascosto su telefono/codice/password
+      (aggiungi account incluso); menu header 272pt righe 44pt font
+      15.5; pulsante miniapp/menu riallineato alla riga composer con
+      toolbar formato; foto/video a tempo: registro visto globale,
+      risorse protette da eviction automatica, Distruggi e segna vista
+      segna vista ma conserva messaggio/cache in chat sempre
+      riapribile, viewer non secret per capture (niente nero/report
+      screenshot nel percorso gallery); profili utente/bot/canale/
+      gruppo su Profile v2 (cover, musica, card, azioni) con pill
+      streak+ID. Limiti: media mai scaricato o già sostituito dal
+      server con contenuto scaduto non recuperabile; screenshot in
+      chat segrete/paid restano bloccati; GUI v2 e allineamento
+      miniapp da verificare su iPhone.

@@ -1,0 +1,589 @@
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+--- a/submodules/TelegramUI/Sources/StarkgramManagers.swift
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -44,2 +44,40 @@
++// Patch 0064: iOS scroll indicators were staying visible/fixed on
++// Starkgram screens. Hide the native indicators everywhere (scrolling
++// itself is unchanged); installed once, existing scroll views included.
++extension UIScrollView {
++    @objc func starkgram_didMoveToWindow() {
++        self.starkgram_didMoveToWindow()
++        self.showsVerticalScrollIndicator = false
++        self.showsHorizontalScrollIndicator = false
++    }
++}
++
++public enum StarkgramScrollIndicatorFix {
++    private static var installed = false
++    public static func install() {
++        guard !installed else { return }
++        installed = true
++        if let original = class_getInstanceMethod(UIScrollView.self, #selector(UIView.didMoveToWindow)),
++           let replacement = class_getInstanceMethod(UIScrollView.self, #selector(UIScrollView.starkgram_didMoveToWindow)) {
++            method_exchangeImplementations(original, replacement)
++        }
++        for scene in UIApplication.shared.connectedScenes {
++            guard let windowScene = scene as? UIWindowScene else { continue }
++            for window in windowScene.windows {
++                hideIndicators(in: window)
++            }
++        }
++    }
++    private static func hideIndicators(in view: UIView) {
++        if let scrollView = view as? UIScrollView {
++            scrollView.showsVerticalScrollIndicator = false
++            scrollView.showsHorizontalScrollIndicator = false
++        }
++        for subview in view.subviews {
++            hideIndicators(in: subview)
++        }
++    }
++}
++
+ public final class StarkgramNotchBadgeManager {
+     public static let shared = StarkgramNotchBadgeManager()
+@@ -55,1 +55,2 @@
+     public func refresh() {
++        StarkgramScrollIndicatorFix.install()
+@@ -102,3 +102,3 @@
+-        let width: CGFloat = 150.0
+-        let height: CGFloat = 30.0
+-        let frame = CGRect(x: (window.bounds.width - width) / 2.0, y: 0.0, width: width, height: height)
++        let width: CGFloat = 164.0
++        let height: CGFloat = 32.0
++        let frame = CGRect(x: (window.bounds.width - width) / 2.0, y: 3.0, width: width, height: height)
+@@ -142,1 +142,2 @@
+-        let path = UIBezierPath(roundedRect: rect, byRoundingCorners: [.bottomLeft, .bottomRight], cornerRadii: CGSize(width: 16.0, height: 16.0))
++        let pillRect = rect.insetBy(dx: 0.75, dy: 0.75)
++        let path = UIBezierPath(roundedRect: pillRect, cornerRadius: pillRect.height / 2.0)
+@@ -172,2 +172,4 @@
+             if let image = self.cachedPhoto {
+-                image.draw(in: rect)
++                let scale = max(rect.width / max(1.0, image.size.width), rect.height / max(1.0, image.size.height))
++                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
++                image.draw(in: CGRect(x: rect.midX - size.width / 2.0, y: rect.midY - size.height / 2.0, width: size.width, height: size.height))
+@@ -210,2 +210,2 @@
+-        let cx: CGFloat = 22.0
+-        let cy = rect.height / 2.0 + 3.0
++        let cx: CGFloat = 24.0
++        let cy = rect.height / 2.0
+@@ -225,1 +225,1 @@
+-        text.draw(at: CGPoint(x: 38.0, y: (rect.height - textSize.height) / 2.0 + 2.0), withAttributes: attributes)
++        text.draw(at: CGPoint(x: 40.0, y: (rect.height - textSize.height) / 2.0), withAttributes: attributes)
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -440,1 +440,1 @@
+-                starkgramPickBackgroundImage(presenter: weakController, completion: { bump() })
++                starkgramPickBackgroundImage(presenter: weakController, accountId: accountId, completion: { bump() })
+@@ -537,4 +537,7 @@
++    func colorPickerViewControllerDidSelectColor(_ viewController: UIColorPickerViewController) {
++        completion(starkgramHex(from: viewController.selectedColor))
++    }
+     func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
+         completion(starkgramHex(from: viewController.selectedColor))
+         retainedSelf = nil
+     }
+@@ -598,10 +598,16 @@
+-private func starkgramPickBackgroundImage(presenter: UIViewController?, completion: @escaping () -> Void) {
++private func starkgramPickBackgroundImage(presenter: UIViewController?, accountId: Int64, completion: @escaping () -> Void) {
+     guard let dir = StarkgramSettings.backgroundsDirectory else { completion(); return }
+     let existing = StarkgramSettings.backgroundFiles()
+     if existing.count >= 12 {
+         completion()
+         return
+     }
+     let name = "bg-\(Int(Date().timeIntervalSince1970)).jpg"
+-    starkgramPickImage(presenter: presenter, destination: dir.appendingPathComponent(name), maxDimension: 1600, completion: completion)
++    let destination = dir.appendingPathComponent(name)
++    starkgramPickImage(presenter: presenter, destination: destination, maxDimension: 1600, completion: {
++        if FileManager.default.fileExists(atPath: destination.path) {
++            StarkgramSettings.setSelectedBackground(accountId: accountId, value: name)
++        }
++        completion()
++    })
+ }
+@@ -600,2 +600,9 @@
+         self.view.backgroundColor = item.presentationData.theme.list.itemBlocksBackgroundColor
++        self.view.layer.contents = nil
++        self.incoming.alpha = 1.0
++        self.outgoing.alpha = 1.0
++        self.incoming.layer.borderWidth = 0.0
++        self.outgoing.layer.borderWidth = 0.0
++        self.badge.layer.contents = nil
++        self.badge.alpha = 1.0
+         self.incoming.font = UIFont.systemFont(ofSize: 15.0)
+@@ -545,1 +545,2 @@
+-            self.badge.layer.cornerRadius = 16.0
++            self.badge.layer.cornerRadius = 17.0
++            self.badge.clipsToBounds = true
+@@ -670,1 +670,1 @@
+-        self.badge.frame = CGRect(x: (width - 170.0) / 2.0, y: 44.0, width: 170.0, height: 40.0)
++        self.badge.frame = CGRect(x: (width - 170.0) / 2.0, y: 47.0, width: 170.0, height: 34.0)
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -385,1 +385,1 @@
+-            return StarkgramOpacitySliderItem(presentationData: presentationData, title: title, preview: preview, percent: value, outline: false, colorIndex: 1, sectionId: self.section, minValue: minValue, maxValue: maxValue, updated: { value in arguments.detailSlider(code, value) })
++            return StarkgramOpacitySliderItem(presentationData: presentationData, title: title, preview: preview, percent: value, outline: false, colorIndex: 1, sectionId: self.section, minValue: minValue, maxValue: maxValue, isOpacityPreview: false, updated: { value in arguments.detailSlider(code, value) })
+@@ -545,3 +545,4 @@
+     let minValue: Int
+     let maxValue: Int
++    let isOpacityPreview: Bool
+     let updated: (Int) -> Void
+@@ -550,3 +550,4 @@
+-    init(presentationData: ItemListPresentationData, title: String, preview: String, percent: Int, outline: Bool, colorIndex: Int, sectionId: ItemListSectionId, minValue: Int = 10, maxValue: Int = 100, updated: @escaping (Int) -> Void) {
++    init(presentationData: ItemListPresentationData, title: String, preview: String, percent: Int, outline: Bool, colorIndex: Int, sectionId: ItemListSectionId, minValue: Int = 10, maxValue: Int = 100, isOpacityPreview: Bool = true, updated: @escaping (Int) -> Void) {
+         self.minValue = minValue
+         self.maxValue = maxValue
++        self.isOpacityPreview = isOpacityPreview
+@@ -805,1 +805,1 @@
+-            self.previewLabel.alpha = CGFloat(item.percent) / 100.0
++            self.previewLabel.alpha = item.isOpacityPreview ? CGFloat(item.percent) / 100.0 : 1.0
+@@ -833,3 +833,4 @@
+         self.valueLabel.text = "\(value)"
+-        self.previewLabel.alpha = 1.0
++        self.previewLabel.alpha = (self.pendingItem?.isOpacityPreview ?? true) ? CGFloat(value) / 100.0 : 1.0
+         self.updated?(value)
++        StarkgramSettings.bumpUIVersion()
+@@ -925,5 +925,5 @@
+         default:
+             break
+         }
+-        onChange()
++        bump()
+     })
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerNavigationButtonAction.swift
+@@ -760,1 +760,1 @@
+-        self.cardView.layer.cornerRadius = 26.0
++        self.cardView.layer.cornerRadius = 20.0
+@@ -790,2 +790,2 @@
+-                separator.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 20.0).isActive = true
+-                separator.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -20.0).isActive = true
++                separator.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: 16.0).isActive = true
++                separator.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -16.0).isActive = true
+@@ -795,1 +795,1 @@
+-                wrapper.heightAnchor.constraint(equalToConstant: 13.0).isActive = true
++                wrapper.heightAnchor.constraint(equalToConstant: 9.0).isActive = true
+@@ -800,3 +800,3 @@
+-            configuration.image = UIImage(systemName: item.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20.0, weight: .regular))
+-            configuration.imagePadding = 16.0
+-            configuration.contentInsets = NSDirectionalEdgeInsets(top: 8.0, leading: 20.0, bottom: 8.0, trailing: 16.0)
++            configuration.image = UIImage(systemName: item.icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .regular))
++            configuration.imagePadding = 12.0
++            configuration.contentInsets = NSDirectionalEdgeInsets(top: 5.0, leading: 16.0, bottom: 5.0, trailing: 14.0)
+@@ -805,1 +805,1 @@
+-            title.font = .systemFont(ofSize: 17.0)
++            title.font = .systemFont(ofSize: 15.5)
+@@ -812,3 +812,3 @@
+-            button.titleLabel?.numberOfLines = 2
+-            button.titleLabel?.lineBreakMode = .byWordWrapping
+-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 52.0).isActive = true
++            button.titleLabel?.numberOfLines = 1
++            button.titleLabel?.lineBreakMode = .byTruncatingTail
++            button.heightAnchor.constraint(equalToConstant: 44.0).isActive = true
+@@ -875,4 +875,4 @@
+-        let width = min(330.0, self.bounds.width - 24.0)
+-        let rowHeight: CGFloat = 52.0
++        let width = min(272.0, self.bounds.width - 24.0)
++        let rowHeight: CGFloat = 44.0
+         let separatorCount = self.items.dropFirst().filter { $0.isSeparatorBefore }.count
+-        let contentHeight = CGFloat(self.items.count) * rowHeight + CGFloat(separatorCount) * 13.0 + 16.0
++        let contentHeight = CGFloat(self.items.count) * rowHeight + CGFloat(separatorCount) * 9.0 + 12.0
+@@ -882,1 +882,1 @@
+-        self.stackView.frame = CGRect(x: 0.0, y: 8.0, width: width, height: contentHeight - 16.0)
++        self.stackView.frame = CGRect(x: 0.0, y: 6.0, width: width, height: contentHeight - 12.0)
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequenceCodeEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequenceCodeEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequenceCodeEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequenceCodeEntryControllerNode.swift
+@@ -813,3 +813,6 @@
+         // Starkgram animated login emblem replaces the stock animation.
++        // Patch 0064: never drop it when the form is tight (first login
++        // and add-account both lost it); layout compresses spacing.
+         self.animationNode.isHidden = true
+-        self.starkgramLoginNode.isHidden = items.first?.node !== self.starkgramLoginNode
++        self.starkgramLoginNode.isHidden = false
++        self.starkgramLoginNode.setAnimating(true)
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
+@@ -239,3 +239,6 @@
+         // Starkgram animated login emblem replaces the stock animation.
++        // Patch 0064: never drop it when the form is tight (first login
++        // and add-account both lost it); layout compresses spacing.
+         self.animationNode.isHidden = true
+-        self.starkgramLoginNode.isHidden = items.first?.node !== self.starkgramLoginNode
++        self.starkgramLoginNode.isHidden = false
++        self.starkgramLoginNode.setAnimating(true)
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -670,4 +670,7 @@
+         // Starkgram animated login emblem replaces the stock animation.
++        // Patch 0064: never drop it when the form is tight (first login
++        // and add-account both lost it); layout compresses spacing.
+         self.animationNode.isHidden = true
+         self.managedAnimationNode.isHidden = true
+-        self.starkgramLoginNode.isHidden = items.first?.node !== self.starkgramLoginNode
++        self.starkgramLoginNode.isHidden = false
++        self.starkgramLoginNode.setAnimating(true)
+diff --git a/submodules/AuthorizationUI/Sources/StarkgramLoginAnimationNode.swift b/submodules/AuthorizationUI/Sources/StarkgramLoginAnimationNode.swift
+--- a/submodules/AuthorizationUI/Sources/StarkgramLoginAnimationNode.swift
++++ b/submodules/AuthorizationUI/Sources/StarkgramLoginAnimationNode.swift
+@@ -23,4 +23,10 @@
+     override func layout() {
+         super.layout()
+         self.emblemView.frame = self.bounds
+     }
++
++    func setAnimating(_ animating: Bool) {
++        if self.isNodeLoaded {
++            self.emblemView.setAnimating(animating && !self.isHidden)
++        }
++    }
+@@ -30,3 +30,6 @@
+     override func didLoad() {
+         super.didLoad()
+         self.view.addSubview(self.emblemView)
++        if self.view.window != nil && !self.isHidden {
++            self.emblemView.setAnimating(true)
++        }
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift
+@@ -71,2 +71,12 @@
++        // Patch 0064: animated Starkgram emblem over the first-login
++        // tour too (it only existed on phone/code/password before).
++        let starkgramEmblem = StarkgramLoginAnimationNode()
++        starkgramEmblem.frame = CGRect(x: (UIScreen.main.bounds.width - 104.0) / 2.0, y: 56.0, width: 104.0, height: 104.0)
++        starkgramEmblem.view.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
++        self.view.addSubview(starkgramEmblem.view)
++        DispatchQueue.main.async {
++            starkgramEmblem.view.superview?.bringSubviewToFront(starkgramEmblem.view)
++            starkgramEmblem.setAnimating(true)
++        }
+         // The tour is shown in English (it reads the en bundle); the page indicator's VoiceOver label follows it.
+         self.controller.pageAccessibilityLabel = defaultPresentationStrings.VoiceOver_Common_Page
+diff --git a/submodules/TelegramUI/Sources/SharedAccountContext.swift b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+--- a/submodules/TelegramUI/Sources/SharedAccountContext.swift
++++ b/submodules/TelegramUI/Sources/SharedAccountContext.swift
+@@ -5616,8 +5616,8 @@
+-    // Starkgram (patch 0057): the account's own profile always opens on
+-    // Profile v2 (expandable cover photo collapsing to the round avatar,
+-    // back / post-story / Edit bar, info card, Posts and story albums),
+-    // without needing the debug flag. Other profiles keep the upstream
+-    // routing. The server killswitch still applies.
+-    if peer.id == context.account.peerId, !ProfileV2Killswitch.isActive(appConfigurationValue: appConfigurationValue) {
++    // Starkgram (patch 0057, extended 0064): every profile (own, user,
++    // bot, channel, group) opens on Profile v2: expandable cover photo
++    // collapsing to the round avatar, name/status, music pill, info
++    // cards and labelled action buttons, without the debug flag.
++    // The server killswitch still applies.
++    if !ProfileV2Killswitch.isActive(appConfigurationValue: appConfigurationValue) {
+         return .v2
+     }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileHeaderView.swift
+@@ -1300,9 +1300,16 @@
+-    static func starkgramIdContent(id: Int64, color: UIColor) -> ProfileHeaderPillView.Content {
++    static func starkgramIdContent(id: Int64, streak: Int = 0, color: UIColor) -> ProfileHeaderPillView.Content {
+         var items: [ProfileHeaderPillView.Content.Item] = []
++        if streak > 0 {
++            if let flame = UIImage(systemName: "flame.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold)) {
++                items.append(.tintedImage(flame, color: UIColor(red: 0.96, green: 0.45, blue: 0.15, alpha: 1.0), overlay: nil))
++            }
++            items.append(.text(NSAttributedString(string: "\(streak)", attributes: [.font: Font.semibold(13.0), .foregroundColor: color])))
++            items.append(.text(NSAttributedString(string: "|", attributes: [.font: Font.regular(12.0), .foregroundColor: color.withAlphaComponent(0.45)])))
++        }
+         if let icon = UIImage(systemName: "paperplane.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold)) {
+             items.append(.tintedImage(icon, color: UIColor(red: 0.96, green: 0.74, blue: 0.25, alpha: 1.0), overlay: nil))
+         }
+         items.append(.text(NSAttributedString(string: "|", attributes: [.font: Font.regular(12.0), .foregroundColor: color.withAlphaComponent(0.45)])))
+         items.append(.text(NSAttributedString(string: "#\(id)", attributes: [.font: Font.semibold(13.0), .foregroundColor: color])))
+         return ProfileHeaderPillView.Content(items: items, spacing: 7.0)
+     }
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/PageCore/ProfilePageCore+Layout.swift
+@@ -105,8 +105,16 @@
+-        // Starkgram (patch 0057): My Profile shows the ID pill under the
+-        // status (tap copies the ID). Other profiles are unchanged.
++        // Starkgram (patch 0064): every profile shows the streak+ID pill
++        // under the status, beside the music pill (tap copies the ID).
++        // Streak only for people/bots and only when the toggles allow it.
+         var starkgramId: Int64?
+-        if snapshot.isMyProfile {
+-            let id = StarkgramSettings.botApiId(peerId: self.peerId ?? context.account.peerId)
+-            starkgramId = id
+-            input.starkgramIdPillSize = ProfileHeaderPillView.measure(ProfileHeaderView.starkgramIdContent(id: id, color: .white), style: ProfileHeaderPillView.balanceStyle)
++        var starkgramStreak = 0
++        if let peerId = self.peerId {
++            let accountPeerId = context.account.peerId
++            if StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .showPeerIdInProfile) || snapshot.isMyProfile {
++                let id = StarkgramSettings.botApiId(peerId: peerId)
++                starkgramId = id
++                if peerId.namespace == Namespaces.Peer.CloudUser && !snapshot.isMyProfile && StarkgramSettings.bool(accountPeerId: accountPeerId, setting: .streakShowInProfile) {
++                    starkgramStreak = StarkgramStreaks.length(accountPeerId: accountPeerId, peerId: peerId)
++                }
++                input.starkgramIdPillSize = ProfileHeaderPillView.measure(ProfileHeaderView.starkgramIdContent(id: id, streak: starkgramStreak, color: .white), style: ProfileHeaderPillView.balanceStyle)
++            }
+         }
+@@ -163,3 +163,3 @@
+         let starkgramIdPill = starkgramId.map { id in
+-            (id: id, content: ProfileHeaderView.starkgramIdContent(id: id, color: colors.pillText), accessibilityLabel: StarkgramStrings(languageCode: strings.baseLanguageCode).t("profile.copyId"))
++            (id: id, content: ProfileHeaderView.starkgramIdContent(id: id, streak: starkgramStreak, color: colors.pillText), accessibilityLabel: StarkgramStrings(languageCode: strings.baseLanguageCode).t("profile.copyId"))
+         }
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequenceCodeEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequenceCodeEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequenceCodeEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequenceCodeEntryControllerNode.swift
+@@ -650,1 +650,1 @@
+-            items.append(AuthorizationLayoutItem(node: self.starkgramLoginNode, size: animationSize, spacingBefore: AuthorizationLayoutItemSpacing(weight: 10.0, maxValue: 10.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
++            items.append(AuthorizationLayoutItem(node: self.starkgramLoginNode, size: CGSize(width: min(animationSize.width, 104.0), height: min(animationSize.height, 104.0)), spacingBefore: AuthorizationLayoutItemSpacing(weight: 6.0, maxValue: 6.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePasswordEntryControllerNode.swift
+@@ -650,1 +650,1 @@
+-            items.insert(AuthorizationLayoutItem(node: self.starkgramLoginNode, size: animationSize, spacingBefore: AuthorizationLayoutItemSpacing(weight: 10.0, maxValue: 10.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)), at: 0)
++            items.insert(AuthorizationLayoutItem(node: self.starkgramLoginNode, size: CGSize(width: min(animationSize.width, 104.0), height: min(animationSize.height, 104.0)), spacingBefore: AuthorizationLayoutItemSpacing(weight: 6.0, maxValue: 6.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)), at: 0)
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -650,1 +650,1 @@
+-            items.insert(AuthorizationLayoutItem(node: self.starkgramLoginNode, size: animationSize, spacingBefore: AuthorizationLayoutItemSpacing(weight: 10.0, maxValue: 10.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)), at: 0)
++            items.insert(AuthorizationLayoutItem(node: self.starkgramLoginNode, size: CGSize(width: min(animationSize.width, 104.0), height: min(animationSize.height, 104.0)), spacingBefore: AuthorizationLayoutItemSpacing(weight: 6.0, maxValue: 6.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)), at: 0)
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -791,12 +791,26 @@
+     public static func markReusableTimedMediaViewed(accountPeerId: PeerId, messageId: MessageId) {
+         let key = messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id)
+         var keys = reusableTimedMediaViewedKeys(accountPeerId: accountPeerId)
+         if !keys.contains(key) {
+             keys.append(key)
+-            if keys.count > 5000 {
+-                keys.removeFirst(keys.count - 5000)
+-            }
+             defaults.set(keys, forKey: "starkgram.\(accountPeerId.toInt64()).reusableTimedMediaViewedIds")
+             bumpUIVersion()
+         }
+     }
++
++    /// MediaBox resources of reusable timed media: automatic cache
++    /// eviction must never delete them (patch 0064), so the content
++    /// stays reopenable in chat forever on this device.
++    public static func protectedTimedMediaResourceIds(accountPeerId: PeerId) -> Set<String> {
++        return Set(defaults.stringArray(forKey: "starkgram.\(accountPeerId.toInt64()).reusableTimedMediaResourceIds") ?? [])
++    }
++
++    public static func protectTimedMediaResources(accountPeerId: PeerId, resourceIds: [String]) {
++        guard !resourceIds.isEmpty else { return }
++        var ids = protectedTimedMediaResourceIds(accountPeerId: accountPeerId)
++        let before = ids.count
++        ids.formUnion(resourceIds)
++        if ids.count != before {
++            defaults.set(Array(ids), forKey: "starkgram.\(accountPeerId.toInt64()).reusableTimedMediaResourceIds")
++        }
++    }
+diff --git a/submodules/TelegramCore/Sources/Utils/AutomaticCacheEviction.swift b/submodules/TelegramCore/Sources/Utils/AutomaticCacheEviction.swift
+--- a/submodules/TelegramCore/Sources/Utils/AutomaticCacheEviction.swift
++++ b/submodules/TelegramCore/Sources/Utils/AutomaticCacheEviction.swift
+@@ -84,1 +84,1 @@
+-            let starkProtectedResourceIds = StarkgramHistoryStore.protectedMediaResourceIds(accountId: self.accountPeerId.toInt64())
++            let starkProtectedResourceIds = StarkgramHistoryStore.protectedMediaResourceIds(accountId: self.accountPeerId.toInt64()).union(StarkgramSettings.protectedTimedMediaResourceIds(accountPeerId: self.accountPeerId))
+diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift b/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
+--- a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
++++ b/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
+@@ -491,5 +491,5 @@
+     var starkgramIsReusableTimedMedia: Bool {
+         return StarkgramSettings.globalBool(setting: .reusableViewOnceMedia)
+-            && self.hasMediaViewTimer
+             && self.starkgramHasBurnablePhotoOrVideo
++            && (self.hasMediaViewTimer || StarkgramSettings.isReusableTimedMediaViewedGlobally(messageId: self.id))
+     }
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -820,1 +820,6 @@
++    public static func isReusableTimedMediaViewedGlobally(messageId: MessageId) -> Bool {
++        let key = messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id)
++        return (defaults.stringArray(forKey: "starkgram.global.reusableTimedMediaViewedIds") ?? []).contains(key)
++    }
++
+     public static func removeReusableTimedMediaViewed(accountPeerId: PeerId, messageId: MessageId) {
+diff --git a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift b/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
+--- a/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
++++ b/submodules/TelegramCore/Sources/SyncCore/SyncCore_AutoremoveTimeoutMessageAttribute.swift
+@@ -510,1 +510,33 @@
++    var starkgramMediaResourceIds: [String] {
++        var result: [String] = []
++        func collect(_ media: Media) {
++            if let image = media as? TelegramMediaImage {
++                for representation in image.representations {
++                    result.append(representation.resource.id.stringRepresentation)
++                }
++                if let video = image.video {
++                    collect(video)
++                }
++            } else if let file = media as? TelegramMediaFile {
++                for representation in file.previewRepresentations {
++                    result.append(representation.resource.id.stringRepresentation)
++                }
++                for thumbnail in file.videoThumbnails {
++                    result.append(thumbnail.resource.id.stringRepresentation)
++                }
++                if let cover = file.videoCover {
++                    collect(cover)
++                }
++                result.append(file.resource.id.stringRepresentation)
++                for alternative in file.alternativeRepresentations {
++                    collect(alternative)
++                }
++            }
++        }
++        for media in self.effectiveMedia {
++            collect(media)
++        }
++        return Array(Set(result))
++    }
++
+     /// Attributes with the media view timer (and the consumable marker)
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
+@@ -20,2 +20,3 @@
+             if message.starkgramIsReusableTimedMedia {
+                 StarkgramSettings.markReusableTimedMediaViewed(accountPeerId: accountPeerId, messageId: message.id)
++                StarkgramSettings.protectTimedMediaResources(accountPeerId: accountPeerId, resourceIds: message.starkgramMediaResourceIds)
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift
+@@ -305,6 +305,4 @@
+-/// Patch 0046 Burn, extended in 0053: destroy a viewed reusable
+-/// timed photo/video on this device and mark it viewed for the
+-/// sender (consume operation queued before the local deletion).
+-/// No delete-for-everyone is queued: the local message, its cached
+-/// media resources and Starkgram's saved history/records for it are
+-/// removed. Copies the user already saved to Photos/Files remain.
++/// Patch 0046 Burn, changed in 0064 at the user's request: mark a
++/// viewed reusable timed photo/video as viewed for the sender, but
++/// KEEP the message, its cached media and history in chat so it stays
++/// reopenable forever on this device. Only the view timer is stripped.
+@@ -340,20 +340,20 @@
+-        // Patch 0053: destroying must also tell the sender it was
+-        // viewed. Queue the normal Telegram consume operation first
+-        // (messages.readMessageContents via the sync operation log,
+-        // so it survives the local deletion and sends when online);
+-        // reusable mode had suppressed it on open, which is why the
+-        // sender never saw the view. Local copy is then destroyed.
++        _ = resourceIds
++        // Patch 0064: tell the sender it was viewed (normal consume
++        // operation), then keep everything locally: message stays in
++        // chat, media cache is protected from eviction, history kept.
+         if message.flags.contains(.Incoming), messageId.peerId.namespace != Namespaces.Peer.SecretChat {
+             addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [messageId])
+         }
+-        _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [messageId], deleteMedia: true)
+-        if !resourceIds.isEmpty {
+-            // _internal_deleteMessages only purges cached resources for
+-            // secret chats; Burn must purge cloud media cache too.
+-            let _ = postbox.mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
++        StarkgramSettings.markReusableTimedMediaViewed(accountPeerId: accountPeerId, messageId: messageId)
++        StarkgramSettings.protectTimedMediaResources(accountPeerId: accountPeerId, resourceIds: message.starkgramMediaResourceIds)
++        let updatedAttributes = message.starkgramAttributesWithoutViewTimer
++        if updatedAttributes.count != message.attributes.count {
++            transaction.updateMessage(message.id, update: { currentMessage in
++                var storeForwardInfo: StoreMessageForwardInfo?
++                if let forwardInfo = currentMessage.forwardInfo {
++                    storeForwardInfo = StoreMessageForwardInfo(authorId: forwardInfo.author?.id, sourceId: forwardInfo.source?.id, sourceMessageId: forwardInfo.sourceMessageId, date: forwardInfo.date, authorSignature: forwardInfo.authorSignature, psaType: forwardInfo.psaType, flags: forwardInfo.flags)
++                }
++                return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: updatedAttributes, media: currentMessage.media))
++            })
+         }
+-        StarkgramHistoryStore.remove(accountPeerId: accountPeerId, messageId: messageId)
+-        StarkgramSettings.removeRecordedHistoryKey(accountPeerId: accountPeerId, messageKey: StarkgramSettings.messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id))
+-        StarkgramSettings.setMessageHidden(accountPeerId: accountPeerId, messageKey: StarkgramSettings.messageKey(peerId: messageId.peerId, namespace: messageId.namespace, id: messageId.id), hidden: false)
+-        StarkgramSettings.removeReusableTimedMediaViewed(accountPeerId: accountPeerId, messageId: messageId)
+         return true
+diff --git a/submodules/GalleryUI/Sources/GalleryController.swift b/submodules/GalleryUI/Sources/GalleryController.swift
+--- a/submodules/GalleryUI/Sources/GalleryController.swift
++++ b/submodules/GalleryUI/Sources/GalleryController.swift
+@@ -320,1 +320,1 @@
+-                content = NativeVideoContent(id: .message(message.stableId, webpageContent.file?.id ?? webpage.webpageId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: webpageContent.file!), imageReference: webpageContent.image.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, enableSound: true, captureProtected: message.containsSecretMedia || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected)), storeAfterDownload: nil)
++                content = NativeVideoContent(id: .message(message.stableId, webpageContent.file?.id ?? webpage.webpageId), userLocation: .peer(message.id.peerId), fileReference: .message(message: MessageReference(message), media: webpageContent.file!), imageReference: webpageContent.image.flatMap({ ImageMediaReference.message(message: MessageReference(message), media: $0) }), streamVideo: .conservative, enableSound: true, captureProtected: (message.containsSecretMedia && !starkgramCanBurn(context: context, message: message)) || message.paidContent != nil || (!StarkgramSettings.bool(accountPeerId: context.account.peerId, setting: .liftScreenshotRestrictions) && (message.isCopyProtected() || peerIsCopyProtected)), storeAfterDownload: nil)
+diff --git a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
+--- a/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
++++ b/submodules/GalleryUI/Sources/SecretMediaPreviewController.swift
+@@ -540,1 +540,4 @@
+-                guard let item = galleryItemForEntry(context: self.context, presentationData: self.presentationData, entry: entry, streamVideos: false, hideControls: true, isSecret: true, playbackRate: { nil }, peerIsCopyProtected: starkgramCanBurn(context: self.context, message: message) ? message.isCopyProtected() : true, tempFilePath: tempFilePath, playbackCompleted: { [weak self] in
++                // Patch 0064: reusable timed media is not secret for
++                // capture purposes: no black screenshot/recording and
++                // no screenshot report/toast from the gallery item.
++                guard let item = galleryItemForEntry(context: self.context, presentationData: self.presentationData, entry: entry, streamVideos: false, hideControls: true, isSecret: !starkgramCanBurn(context: self.context, message: message), playbackRate: { nil }, peerIsCopyProtected: starkgramCanBurn(context: self.context, message: message) ? message.isCopyProtected() : true, tempFilePath: tempFilePath, playbackCompleted: { [weak self] in
+diff --git a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
+--- a/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
++++ b/submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift
+@@ -464,1 +464,1 @@
+-        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || message.isCopyProtected() || peerIsCopyProtected || (isSecret && !starkgramCanBurn(context: self.context, message: message)) || message.paidContent != nil
++        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || ((message.isCopyProtected() || peerIsCopyProtected) && !starkgramCanBurn(context: self.context, message: message)) || (isSecret && !starkgramCanBurn(context: self.context, message: message)) || message.paidContent != nil
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+@@ -3712,9 +3712,34 @@
+         // Starkgram format toolbar row above the text field.
+         if self.starkToolbarEnabled {
+             self.starkToolbarView.isHidden = false
+             // Same colors as the composer field below it.
+             self.starkToolbarView.updateTheme(textColor: interfaceState.theme.chat.inputPanel.primaryTextColor, accentColor: interfaceState.theme.chat.inputPanel.panelControlAccentColor)
+             self.starkToolbarView.refreshProgress()
+             let starkToolbarFrame = CGRect(x: 0.0, y: contentHeight, width: textInputWidth, height: self.starkToolbarHeight)
+             transition.updateFrame(view: self.starkToolbarView, frame: starkToolbarFrame)
+             contentHeight += self.starkToolbarHeight
++            // Patch 0064: the bot mini-app/menu button is anchored to
++            // the top of the taller panel, ending up beside the format
++            // toolbar instead of beside attach/message. Bottom-align
++            // the leftmost round composer button with the input row.
++            var starkCandidates: [UIView] = []
++            func starkCollect(_ view: UIView) {
++                for subview in view.subviews {
++                    if subview !== self.starkToolbarView {
++                        starkCandidates.append(subview)
++                        starkCollect(subview)
++                    }
++                }
++            }
++            starkCollect(self.view)
++            let starkLeftButtons = starkCandidates.filter { candidate in
++                let frame = candidate.convert(candidate.bounds, to: self.view)
++                return frame.minX < 24.0 && frame.width >= 36.0 && frame.width <= 64.0 && frame.height >= 36.0 && frame.height <= 64.0 && candidate.isUserInteractionEnabled && !candidate.isHidden && candidate.alpha > 0.01
++            }
++            if let starkMenuButton = starkLeftButtons.min(by: { $0.convert($0.bounds, to: self.view).minY < $1.convert($1.bounds, to: self.view).minY }) {
++                let frameInPanel = starkMenuButton.convert(starkMenuButton.bounds, to: self.view)
++                let targetMinY = self.bounds.height - frameInPanel.height - 10.0
++                if targetMinY > frameInPanel.minY + 4.0 {
++                    starkMenuButton.frame.origin.y += targetMinY - frameInPanel.minY
++                }
++            }
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -1279,4 +1279,4 @@
+         "menu.burn": "Distruggi e segna vista",
+         "burn.confirmTitle": "Distruggere e segnare vista?",
+-        "burn.confirmText": "Chi l’ha inviata vedrà che l’hai vista, come con le foto a tempo normali. Su questo iPhone verranno distrutti messaggio, file in cache e cronologia Starkgram di questo media, e non potrai riaprirla. Copie già salvate in Foto/File restano.",
++        "burn.confirmText": "Chi l’ha inviata vedrà che l’hai vista, come con le foto a tempo normali. Su questo iPhone il messaggio resta in chat e il contenuto resta in cache, sempre riapribile.",
+         "burn.confirmAction": "Distruggi e segna vista",
+@@ -1337,4 +1337,4 @@
+         "menu.burn": "Destroy and mark viewed",
+         "burn.confirmTitle": "Destroy and mark viewed?",
+-        "burn.confirmText": "The sender will see that you viewed it, like normal timed media. On this iPhone the message, cached files and Starkgram history for this media will be destroyed and it cannot be reopened. Copies already saved to Photos/Files remain.",
++        "burn.confirmText": "The sender will see that you viewed it, like normal timed media. On this iPhone the message stays in chat and the content stays cached, always reopenable.",
+         "burn.confirmAction": "Destroy and mark viewed",
+@@ -1395,4 +1395,4 @@
+         "menu.burn": "Уничтожить и отметить просмотренным",
+         "burn.confirmTitle": "Уничтожить и отметить просмотренным?",
+-        "burn.confirmText": "Отправитель увидит, что вы посмотрели, как с обычными медиа с таймером. На этом iPhone сообщение, кэш и история Starkgram этого медиа будут уничтожены, открыть снова нельзя. Копии, уже сохранённые в Фото/Файлы, останутся.",
++        "burn.confirmText": "Отправитель увидит, что вы посмотрели, как с обычными медиа с таймером. На этом iPhone сообщение останется в чате, а содержимое останется в кэше и будет всегда доступно.",
+         "burn.confirmAction": "Уничтожить и отметить просмотренным",

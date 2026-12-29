@@ -1,0 +1,35 @@
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/StarkgramFormatToolbarView.swift
+@@ -395,20 +395,23 @@ public final class StarkgramFormatToolbarView: UIView {
+         self.refreshChipStates(animated: false)
+     }
++
++    /// UIView already implements gestureRecognizerShouldBegin, so the
++    /// delegate hook must live in the class as an override: Swift does
++    /// not allow overriding declarations in extensions (patch 0062).
++    public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
++        guard gestureRecognizer === self.horizontalPan else {
++            return true
++        }
++        let velocity = self.horizontalPan.velocity(in: self)
++        return abs(velocity.x) > abs(velocity.y)
++    }
+ }
+ 
+ 
+ extension StarkgramFormatToolbarView: UIGestureRecognizerDelegate {
+-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+-        guard gestureRecognizer === self.horizontalPan else {
+-            return true
+-        }
+-        let velocity = self.horizontalPan.velocity(in: self)
+-        return abs(velocity.x) > abs(velocity.y)
+-    }
+-
+     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+         // The bar pan only guards against swipe-back; scrolling and
+         // chip touches keep working alongside it.
+         return otherGestureRecognizer === self.scrollView.panGestureRecognizer
+     }
+ }

@@ -1,0 +1,140 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index fffbf4a..73b6525 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -98,6 +98,7 @@ private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
+ }
+ 
+ // Action indices (subpage-local): 0..7 deleted icon presets,
++// 106 delete all saved history (deleted subpage),
+ // 10 tint color picker, 11 border color cycle, 12 menu reset,
+ // 20..29 font presets, 30 import font, 40..43 glass styles,
+ // 50 add background, 51..62 select background, 70..81 delete background,
+@@ -163,6 +164,7 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+         }
+         append(3, .slider("deletedBorderWidth", strings.t("custom.borderWidth"), StarkgramSettings.deletedBorderWidthTenths(accountId: accountId), 5, 40), identity: "deletedBorderWidth")
+         exclusions(section: 4)
++        append(5, .disclosure(strings.t("action.deleteAllHistory"), "\(StarkgramHistoryStore.savedMessageCount(accountPeerId: accountPeerId))", 106), identity: "action:106")
+         append(5, .disclosure(strings.t("detail.reset"), "", 100), identity: "action:100")
+         append(5, .footer(strings.t("custom.deletedFooter")))
+     case .edited:
+@@ -292,6 +294,9 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+                 return
+             } else if index >= 110 && index <= 114 {
+                 StarkgramSettings.setDeletedOutlineColorIndex(accountId: accountId, value: index - 110)
++            } else if index == 106 {
++                starkgramClearSavedHistory(context: context, accountPeerId: accountPeerId, presenter: weakController, completion: bump)
++                return
+             } else if index == 100 {
+                 StarkgramSettings.setDeletedIconPreset(accountId: accountId, value: -1)
+                 StarkgramSettings.setDeletedMarkText(accountId: accountId, value: "")
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+index fec3d37..d88f32e 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+@@ -294,6 +294,7 @@ enum StarkgramSearchIndex {
+         StarkgramSearchEntry(titleKey: "detail.streaks", sectionKeys: ["category.chat"], keywords: "streak serie configura fiamma Imposta le serie", destination: .detail(.streaks, "")),
+         StarkgramSearchEntry(titleKey: "detail.selfDestruct", sectionKeys: ["category.chat"], keywords: "autodistruzione elimina miei messaggi timer self destruct Autodistruzione dei miei messaggi", destination: .detail(.selfDestruct, "")),
+         StarkgramSearchEntry(titleKey: "action.savedHistoryByChat", sectionKeys: ["category.chat"], keywords: "cronologia salvata chat eliminati modificati history Cronologia salvata per chat", destination: .savedHistory),
++        StarkgramSearchEntry(titleKey: "action.deleteAllHistory", sectionKeys: ["category.chat", "custom.deletedTitle"], keywords: "elimina cancella svuota tutta cronologia salvata eliminati modificati delete all history Elimina tutta la cronologia salvata", destination: .subpage(.deleted, "action:106")),
+         StarkgramSearchEntry(titleKey: "detail.gestures", sectionKeys: ["category.chat", "subgroup.gestures"], keywords: "gesti swipe soglia Imposta gli swipe", destination: .detail(.gestures, "")),
+         StarkgramSearchEntry(titleKey: "detail.appearanceTools", sectionKeys: ["category.chat", "subgroup.messages"], keywords: "dimensioni bolle avatar larghezza canale message shot Dimensioni e pulsante canale", destination: .detail(.appearanceTools, "")),
+         StarkgramSearchEntry(titleKey: "detail.filters", sectionKeys: ["category.chat", "subgroup.filters"], keywords: "filtri regex configura Imposta i filtri", destination: .detail(.filters, "")),
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index bfd3071..3853845 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -649,19 +649,33 @@ private func starkgramCheckForUpdates(context: AccountContext, presenter: ViewCo
+     task.resume()
+ }
+ 
+-private func starkgramClearSavedHistory(context: AccountContext, accountPeerId: PeerId, presenter: ViewController?, completion: @escaping () -> Void) {
++/// "Elimina tutta la cronologia salvata": destructive confirmation,
++/// then every locally saved deleted message and previous edited
++/// version of this account is erased (store file + legacy defaults +
++/// recorded keys via `clearAll`), and Postbox markers are removed:
++/// kept deleted messages disappear from their chat, edited-only
++/// messages only lose the Starkgram mark. The marker pass covers the
++/// union of store keys and recorded deleted/edited keys, so a marker
++/// whose store entry is already gone is cleaned too. Nothing is sent
++/// to the server. Shared by the settings action and the deleted
++/// messages subpage row.
++func starkgramClearSavedHistory(context: AccountContext, accountPeerId: PeerId, presenter: ViewController?, completion: @escaping () -> Void) {
+     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+     let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-    presenter?.present(textAlertController(context: context, title: nil, text: strings.t("action.deleteAllHistory") + "?", actions: [
++    var keys = Set(StarkgramHistoryStore.savedMessageKeys(accountPeerId: accountPeerId))
++    keys.formUnion(StarkgramSettings.deletedMessageKeys(accountPeerId: accountPeerId))
++    keys.formUnion(StarkgramSettings.editedMessageKeys(accountPeerId: accountPeerId))
++    var messageIds: [MessageId] = []
++    for key in keys {
++        let parts = key.split(separator: ":")
++        if parts.count == 3, let peerIdValue = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) {
++            messageIds.append(MessageId(peerId: PeerId(peerIdValue), namespace: namespace, id: id))
++        }
++    }
++    let count = StarkgramHistoryStore.savedMessageCount(accountPeerId: accountPeerId)
++    presenter?.present(textAlertController(context: context, title: nil, text: String(format: strings.t("action.deleteAllHistoryConfirm"), count), actions: [
+         TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+         TextAlertAction(type: .defaultDestructiveAction, title: presentationData.strings.Common_Delete, action: {
+-            var messageIds: [MessageId] = []
+-            for key in StarkgramHistoryStore.savedMessageKeys(accountPeerId: accountPeerId) {
+-                let parts = key.split(separator: ":")
+-                if parts.count == 3, let peerIdValue = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) {
+-                    messageIds.append(MessageId(peerId: PeerId(peerIdValue), namespace: namespace, id: id))
+-                }
+-            }
+             starkgramRemoveSavedHistoryMarkers(context: context, messageIds: messageIds)
+             StarkgramHistoryStore.clearAll(accountPeerId: accountPeerId)
+             completion()
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramHistory.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramHistory.swift
+index 6d266d3..ca643ed 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramHistory.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramHistory.swift
+@@ -274,11 +274,17 @@ public enum StarkgramHistoryStore {
+         StarkgramSettings.removeRecordedHistoryKeys(accountPeerId: accountPeerId, messageKeys: keys)
+     }
+ 
+-    /// Manual deletion only: removes every saved history entry.
++    /// Manual deletion only: removes every saved history entry
++    /// (deleted messages and previous edited versions): the JSON file,
++    /// the legacy UserDefaults copy, the recorded deleted/edited keys
++    /// and the in-memory cache. Clearing the cache is essential:
++    /// without it `load` kept serving the erased entries in this
++    /// process and the next `record` wrote them all back to disk.
+     public static func clearAll(accountPeerId: PeerId) {
+         lock.lock()
+         defer { lock.unlock() }
+         let accountId = accountPeerId.toInt64()
++        cache[accountId] = [:]
+         if let url = fileURL(accountId: accountId) {
+             try? FileManager.default.removeItem(at: url)
+         }
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index be7c85a..8850670 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -246,6 +246,7 @@ public struct StarkgramStrings {
+         "action.none": "Nessuno",
+         "action.default": "Predefinito",
+         "action.deleteAllHistory": "Elimina tutta la cronologia salvata",
++        "action.deleteAllHistoryConfirm": "Eliminare definitivamente tutta la cronologia salvata su questo iPhone? Messaggi salvati: %d (eliminati e versioni precedenti dei modificati). I messaggi eliminati conservati spariscono anche dalle chat; ai modificati viene tolto solo il marchio Starkgram. Non si può annullare.",
+         "action.newFilter": "Nuovo filtro regex",
+         "action.deleteFilter": "Elimina filtro",
+         "action.clearShadowBan": "Svuota shadow ban locale",
+@@ -876,6 +877,7 @@ public struct StarkgramStrings {
+         "action.none": "None",
+         "action.default": "Default",
+         "action.deleteAllHistory": "Delete all saved history",
++        "action.deleteAllHistoryConfirm": "Permanently delete all saved history on this iPhone? Saved messages: %d (deleted messages and previous versions of edited ones). Kept deleted messages also disappear from their chats; edited ones only lose the Starkgram mark. This cannot be undone.",
+         "action.newFilter": "New regex filter",
+         "action.deleteFilter": "Delete filter",
+         "action.clearShadowBan": "Clear local shadow ban",
+@@ -1480,6 +1482,7 @@ public struct StarkgramStrings {
+         "action.none": "Нет",
+         "action.default": "По умолчанию",
+         "action.deleteAllHistory": "Удалить всю сохранённую историю",
++        "action.deleteAllHistoryConfirm": "Навсегда удалить всю сохранённую историю на этом iPhone? Сохранённых сообщений: %d (удалённые и предыдущие версии изменённых). Сохранённые удалённые сообщения исчезнут и из чатов; у изменённых снимется только метка Starkgram. Отменить нельзя.",
+         "action.newFilter": "Новый regex-фильтр",
+         "action.deleteFilter": "Удалить фильтр",
+         "action.clearShadowBan": "Очистить локальный shadow ban",

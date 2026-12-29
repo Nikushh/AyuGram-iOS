@@ -1,0 +1,222 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index b7d7e8d4..7c077189 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -60,7 +60,7 @@ private enum StarkgramCategory: Int32, CaseIterable {
+             StarkgramSubgroup(key: "subgroup.composer", settings: [.hideComposerAttachButton, .hideComposerEmojiButton, .hideComposerMicButton, .hideComposerCommandsButton, .hideComposerGiftButton, .hideComposerAIButton, .hideComposerAutodeleteButton, .disableAttachmentPopup, .disableEmojiPopup, .hideBotCommandsMenuButton, .hideMenuReply, .hideMenuCopy, .hideMenuTranslate, .hideMenuPin, .hideMenuForward, .hideMenuReport, .hideMenuSelect])
+         ]
+         case .privacy: return [
+-            StarkgramSubgroup(key: "subgroup.ghost", settings: [.ghostModeEnabled, .useGlobalGhostMode, .sendReadMessages, .sendReadStories, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory, .lockGhostOptions]),
++            StarkgramSubgroup(key: "subgroup.ghost", settings: [.ghostModeEnabled, .useGlobalGhostMode, .sendReadMessages, .sendReadStories, .anonymousStoryViewing, .anonymousStorySaving, .anonymousStoryScreenshot, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory, .lockGhostOptions]),
+             StarkgramSubgroup(key: "subgroup.streamer", settings: [.streamerMode]),
+             StarkgramSubgroup(key: "subgroup.identity", settings: [.showPeerIdInProfile, .profileBadgeEnabled, .profileBadgeOthersEnabled, .badgeBioMarkerEnabled]),
+             StarkgramSubgroup(key: "subgroup.links", settings: [.disableLinkWarning])
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 90afa9a6..67990715 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -171,6 +171,9 @@ public struct StarkgramStrings {
+         "saveHistoryOwnMessages": "Salva i miei messaggi",
+         "saveHistoryPrivateChats": "Salva da chat private",
+         "saveHistorySupergroups": "Salva da supergruppi",
++        "anonymousStorySaving": "Salva storie in anonimo",
++        "anonymousStoryScreenshot": "Screenshot storie senza notifica",
++        "anonymousStoryViewing": "Visualizza storie in anonimo",
+         "sendOnlinePackets": "Invia stato online",
+         "sendReadMessages": "Invia \"letto\" messaggi",
+         "sendReadStories": "Invia \"visto\" storie",
+@@ -767,6 +770,9 @@ public struct StarkgramStrings {
+         "saveHistoryOwnMessages": "Save my own messages",
+         "saveHistoryPrivateChats": "Save from private chats",
+         "saveHistorySupergroups": "Save from supergroups",
++        "anonymousStorySaving": "Save stories anonymously",
++        "anonymousStoryScreenshot": "Story screenshots with no notification",
++        "anonymousStoryViewing": "View stories anonymously",
+         "sendOnlinePackets": "Send online status",
+         "sendReadMessages": "Send message read receipts",
+         "sendReadStories": "Send story seen receipts",
+@@ -1363,6 +1369,9 @@ public struct StarkgramStrings {
+         "saveHistoryOwnMessages": "Сохранять мои сообщения",
+         "saveHistoryPrivateChats": "Сохранять из личных чатов",
+         "saveHistorySupergroups": "Сохранять из супергрупп",
++        "anonymousStorySaving": "Сохранять истории анонимно",
++        "anonymousStoryScreenshot": "Скриншоты историй без уведомления",
++        "anonymousStoryViewing": "Смотреть истории анонимно",
+         "sendOnlinePackets": "Отправлять статус «в сети»",
+         "sendReadMessages": "Отправлять отметку о прочтении",
+         "sendReadStories": "Отправлять просмотр историй",
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index b0f418ef..fbf1af69 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -247,6 +247,10 @@ public enum StarkgramSetting: String, CaseIterable {
+     case unlimitedChatFolders
+     // Patch 0046: reusable view-once/TTL photo/video (cloud only).
+     case reusableViewOnceMedia
++    // Patch 0067: anonymous stories (view / save / screenshot).
++    case anonymousStoryViewing
++    case anonymousStorySaving
++    case anonymousStoryScreenshot
+ 
+     public var defaultValue: Bool {
+         switch self {
+@@ -282,6 +286,7 @@ public enum StarkgramSetting: String, CaseIterable {
+              .gifSeekControls, .filtersOutsideChats,
+              .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages,
+              .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory,
++             .anonymousStoryViewing, .anonymousStorySaving, .anonymousStoryScreenshot,
+              .lockGhostOptions, .hideAllChatsFolder, .hideInternalBadges,
+              .disableCrashReporting, .recentStickers100, .hideOthersPremium,
+              .hideComposerAttachButton, .hideComposerEmojiButton,
+@@ -325,7 +330,8 @@ public enum StarkgramSetting: String, CaseIterable {
+              .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress,
+              .markReadAfterAction, .ghostSendOfflineAfterOnline,
+              .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways,
+-             .suggestGhostBeforeStory, .lockGhostOptions:
++             .suggestGhostBeforeStory, .lockGhostOptions,
++             .anonymousStoryViewing, .anonymousStorySaving, .anonymousStoryScreenshot:
+             return true
+         default:
+             return false
+@@ -384,7 +390,7 @@ public enum StarkgramSettings {
+             // Copy the current effective Ghost values to the new storage
+             // location first: switching global on/off must never silently
+             // turn Ghost Mode off (values lived under the other key).
+-            let ghostSettings: [StarkgramSetting] = [.ghostModeEnabled, .sendReadMessages, .sendReadStories, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory, .lockGhostOptions]
++            let ghostSettings: [StarkgramSetting] = [.ghostModeEnabled, .sendReadMessages, .sendReadStories, .sendOnlinePackets, .sendTypingActivity, .sendUploadProgress, .markReadAfterAction, .ghostSendOfflineAfterOnline, .ghostUseScheduledMessages, .silentInGhostMode, .silentAlways, .suggestGhostBeforeStory, .lockGhostOptions, .anonymousStoryViewing, .anonymousStorySaving, .anonymousStoryScreenshot]
+             var snapshot: [(StarkgramSetting, Bool)] = []
+             for ghostSetting in ghostSettings {
+                 snapshot.append((ghostSetting, bool(accountId: accountId, setting: ghostSetting)))
+@@ -477,8 +483,33 @@ public enum StarkgramSettings {
+         return suppresses(accountPeerId: accountPeerId, sendSetting: .sendReadMessages)
+     }
+ 
++    /// Patch 0067: anonymous story viewing. Effective when the dedicated
++    /// toggle is on, when anonymous saving is on (saving must not mark the
++    /// story seen first), or under Ghost Mode with story receipts off.
++    public static func anonymousStoryViewingEnabled(accountPeerId: PeerId) -> Bool {
++        return bool(accountPeerId: accountPeerId, setting: .anonymousStoryViewing)
++            || bool(accountPeerId: accountPeerId, setting: .anonymousStorySaving)
++            || suppresses(accountPeerId: accountPeerId, sendSetting: .sendReadStories)
++    }
++
++    /// Patch 0067: save story media to the gallery anonymously, without
++    /// Premium and even when forwarding is disabled, with no seen receipt.
++    public static func anonymousStorySavingEnabled(accountPeerId: PeerId) -> Bool {
++        return bool(accountPeerId: accountPeerId, setting: .anonymousStorySaving)
++            || bool(accountPeerId: accountPeerId, setting: .ghostModeEnabled)
++    }
++
++    /// Patch 0067: screenshot / screen-record stories without capture
++    /// protection (no black frame) and with no notification to the author.
++    /// Stock Telegram sends no story screenshot notification; the only
++    /// barrier was capture protection on forwarding-disabled stories.
++    public static func anonymousStoryScreenshotEnabled(accountPeerId: PeerId) -> Bool {
++        return bool(accountPeerId: accountPeerId, setting: .anonymousStoryScreenshot)
++            || bool(accountPeerId: accountPeerId, setting: .ghostModeEnabled)
++    }
++
+     public static func suppressReadStories(accountPeerId: PeerId) -> Bool {
+-        return suppresses(accountPeerId: accountPeerId, sendSetting: .sendReadStories)
++        return anonymousStoryViewingEnabled(accountPeerId: accountPeerId)
+     }
+ 
+     public static func suppressOnlinePackets(accountPeerId: PeerId) -> Bool {
+diff --git a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
+index 5aa6573d..c9f96019 100644
+--- a/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
++++ b/submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift
+@@ -2108,7 +2108,8 @@ func _internal_deleteStories(account: Account, peerId: PeerId, ids: [Int32]) ->
+ }
+ 
+ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
+-    // Starkgram Ghost Mode: pinned story views are not reported either.
++    // Starkgram Ghost Mode / anonymous stories: pinned story views are
++    // not reported either (no incrementStoryViews).
+     if asPinned && StarkgramSettings.suppressReadStories(accountPeerId: account.peerId) {
+         return .complete()
+     }
+@@ -2143,7 +2144,12 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
+             
+             #if DEBUG && false
+             #else
+-            _internal_addSynchronizeViewStoriesOperation(peerId: peerId, storyId: id, transaction: transaction)
++            // Starkgram anonymous stories: keep the local read mark above,
++            // but never queue the server sync operation. Queuing it would
++            // flush the seen receipt later if Ghost/anonymous is turned off.
++            if !StarkgramSettings.suppressReadStories(accountPeerId: account.peerId) {
++                _internal_addSynchronizeViewStoriesOperation(peerId: peerId, storyId: id, transaction: transaction)
++            }
+             #endif
+             
+             return transaction.getPeer(peerId).flatMap(apiInputUser)
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemContentComponent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemContentComponent.swift
+index 7df6e3d5..03d20625 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemContentComponent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemContentComponent.swift
+@@ -356,7 +356,7 @@ final class StoryItemContentComponent: Component {
+                             useLargeThumbnail: false,
+                             autoFetchFullSizeThumbnail: false,
+                             tempFilePath: nil,
+-                            captureProtected: component.item.isForwardingDisabled,
++                            captureProtected: component.item.isForwardingDisabled && !StarkgramSettings.anonymousStoryScreenshotEnabled(accountPeerId: component.context.account.peerId),
+                             hintDimensions: file.dimensions?.cgSize,
+                             storeAfterDownload: nil,
+                             displayImage: false,
+@@ -777,7 +777,7 @@ final class StoryItemContentComponent: Component {
+                 availableReactions: component.availableReactions,
+                 entityFiles: component.entityFiles,
+                 size: size,
+-                isCaptureProtected: component.item.isForwardingDisabled,
++                isCaptureProtected: component.item.isForwardingDisabled && !StarkgramSettings.anonymousStoryScreenshotEnabled(accountPeerId: component.context.account.peerId),
+                 attemptSynchronous: synchronousLoad,
+                 isActive: self.progressMode.mode == .play,
+                 transition: transition
+@@ -972,7 +972,7 @@ final class StoryItemContentComponent: Component {
+                         storyId: component.item.id,
+                         media: messageMedia,
+                         size: availableSize,
+-                        isCaptureProtected: component.item.isForwardingDisabled,
++                        isCaptureProtected: component.item.isForwardingDisabled && !StarkgramSettings.anonymousStoryScreenshotEnabled(accountPeerId: component.context.account.peerId),
+                         attemptSynchronous: synchronousLoad,
+                         transition: transition
+                     )
+@@ -1151,7 +1151,7 @@ final class StoryItemContentComponent: Component {
+                         storyId: component.item.id,
+                         media: messageMedia,
+                         size: availableSize,
+-                        isCaptureProtected: component.item.isForwardingDisabled,
++                        isCaptureProtected: component.item.isForwardingDisabled && !StarkgramSettings.anonymousStoryScreenshotEnabled(accountPeerId: component.context.account.peerId),
+                         attemptSynchronous: synchronousLoad,
+                         transition: transition
+                     )
+diff --git a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
+index 55e255d3..3a0f00e0 100644
+--- a/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
++++ b/submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/StoryItemSetContainerComponent.swift
+@@ -7553,10 +7553,14 @@ public final class StoryItemSetContainerComponent: Component {
+                             }
+                             self.beginPictureInPicture()
+                         })))
+-                    } else if !component.slice.item.storyItem.isForwardingDisabled {
++                    } else if !component.slice.item.storyItem.isForwardingDisabled || StarkgramSettings.anonymousStorySavingEnabled(accountPeerId: component.context.account.peerId) {
++                        // Starkgram anonymous story saving: no Premium gate,
++                        // shown even when forwarding is disabled, and the
++                        // seen receipt is suppressed by anonymous viewing.
++                        let starkgramAnonymousSave = StarkgramSettings.anonymousStorySavingEnabled(accountPeerId: component.context.account.peerId)
+                         let saveText: String = component.strings.Story_Context_SaveToGallery
+                         items.append(.action(ContextMenuActionItem(text: saveText, icon: { theme in
+-                            return generateTintedImage(image: UIImage(bundleImageName: accountUser.isPremium ? "Chat/Context Menu/Download" : "Chat/Context Menu/DownloadLocked"), color: theme.contextMenu.primaryColor)
++                            return generateTintedImage(image: UIImage(bundleImageName: accountUser.isPremium || starkgramAnonymousSave ? "Chat/Context Menu/Download" : "Chat/Context Menu/DownloadLocked"), color: theme.contextMenu.primaryColor)
+                         }, action: { [weak self] _, a in
+                             a(.default)
+                             
+@@ -7564,7 +7568,7 @@ public final class StoryItemSetContainerComponent: Component {
+                                 return
+                             }
+                             
+-                            if accountUser.isPremium {
++                            if accountUser.isPremium || starkgramAnonymousSave {
+                                 self.requestSave()
+                             } else {
+                                 self.presentSaveUpgradeScreen()

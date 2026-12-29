@@ -1,0 +1,120 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index 1beed7a..bfd3071 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -276,6 +276,8 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 disclosure("creator.title", "♪", 51)
+                 disclosure("action.audioAlbums", "", 18)
+                 disclosure("detail.audio", strings.t("detail.configure"), 67)
++            case (.media, "subgroup.stickers"):
++                srow(.footer(strings.t("footer.recentStickers100")))
+             case (.media, "subgroup.avatars"):
+                 srow(.footer(strings.t("footer.animatedAvatars")))
+             case (.unlocks, "subgroup.viewOnce"):
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 4917bd8..be7c85a 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -160,6 +160,7 @@ public struct StarkgramStrings {
+         "onlyOwnEmojiStickers": "Solo emoji/sticker aggiunti da me",
+         "preventAccidentalSwipes": "Previeni swipe accidentali",
+         "recentStickers100": "Sticker recenti fino a 100",
++        "footer.recentStickers100": "Telegram sul server tiene circa 20 sticker recenti: Starkgram ne conserva fino a 100 solo su questo iPhone, man mano che li invii da qui. Accendere ora non recupera quelli già usciti dalla lista; gli altri dispositivi restano a circa 20.",
+         "reduceNetworkActivity": "Riduzione attività di rete",
+         "removeBubbleTails": "Rimuovi coda bolle messaggi",
+         "saveDeletedMessages": "Conserva messaggi eliminati",
+@@ -789,6 +790,7 @@ public struct StarkgramStrings {
+         "onlyOwnEmojiStickers": "Only emoji/stickers added by me",
+         "preventAccidentalSwipes": "Prevent accidental swipes",
+         "recentStickers100": "Recent stickers up to 100",
++        "footer.recentStickers100": "Telegram's server keeps about 20 recent stickers: Starkgram keeps up to 100 on this iPhone only, growing as you send stickers from here. Turning it on now cannot bring back ones already dropped; other devices stay at about 20.",
+         "reduceNetworkActivity": "Reduce network activity",
+         "removeBubbleTails": "Remove message bubble tails",
+         "saveDeletedMessages": "Keep deleted messages",
+@@ -1392,6 +1394,7 @@ public struct StarkgramStrings {
+         "onlyOwnEmojiStickers": "Только мои эмодзи/стикеры",
+         "preventAccidentalSwipes": "Предотвращать случайные свайпы",
+         "recentStickers100": "Недавние стикеры до 100",
++        "footer.recentStickers100": "Сервер Telegram хранит около 20 недавних стикеров: Starkgram сохраняет до 100 только на этом iPhone, список растёт по мере отправки стикеров отсюда. Включение сейчас не вернёт уже выпавшие; на других устройствах останется около 20.",
+         "reduceNetworkActivity": "Снизить сетевую активность",
+         "removeBubbleTails": "Убрать хвостики пузырей сообщений",
+         "saveDeletedMessages": "Сохранять удалённые сообщения",
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index 944441b..6a18ead 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -424,6 +424,17 @@ public enum StarkgramSettings {
+             let key = "starkgram.\(accountId).\(setting.rawValue)"
+             return storedBool(forKey: key) ?? setting.defaultValue
+         }
++        if setting == .recentStickers100 {
++            // Device-global (the recent-stickers list consumers have no
++            // account id): the global mirror is authoritative so every
++            // account's toggle shows the value the limit actually uses.
++            // Legacy fallback: a per-account value written before the
++            // mirror existed still counts until the toggle is touched.
++            if let global = storedBool(forKey: "starkgram.global.\(setting.rawValue)") {
++                return global
++            }
++            return storedBool(forKey: "starkgram.\(accountId).\(setting.rawValue)") ?? setting.defaultValue
++        }
+         let key = storageKey(accountId: accountId, setting: setting)
+         if storedBool(forKey: key) == nil {
+             // Migration: blocked-users category is the inverse of the
+@@ -724,9 +735,23 @@ public enum StarkgramSettings {
+         return defaults.bool(forKey: key)
+     }
+ 
+-    /// Starkgram recent stickers limit (local list; server sync may trim).
++    /// Starkgram recent stickers limit. The server list
++    /// (`messages.getRecentStickers`) only ever holds about 20; the
++    /// extra entries up to 100 live only in the local Postbox ordered
++    /// list (see ManagedRecentStickers merge) and grow as stickers are
++    /// sent from this device. Enabling the toggle cannot resurrect
++    /// stickers the server already dropped.
+     public static var recentStickersLimit: Int {
+-        return globalBool(setting: .recentStickers100) ? 100 : 20
++        if let global = storedBool(forKey: "starkgram.global.\(StarkgramSetting.recentStickers100.rawValue)") {
++            return global ? 100 : 20
++        }
++        // Legacy migration (OR, never loses an enabled setting): a
++        // per-account true written before the global mirror existed.
++        let ownIds = (defaults.array(forKey: "starkgram.global.ownAccountIds") as? [NSNumber] ?? []).map { $0.int64Value }
++        for accountId in ownIds where storedBool(forKey: "starkgram.\(accountId).\(StarkgramSetting.recentStickers100.rawValue)") == true {
++            return 100
++        }
++        return 20
+     }
+ 
+     public static var streamerModeEnabledGlobally: Bool {
+diff --git a/submodules/TelegramCore/Sources/State/ManagedRecentStickers.swift b/submodules/TelegramCore/Sources/State/ManagedRecentStickers.swift
+index e80141b..a8e06fb 100644
+--- a/submodules/TelegramCore/Sources/State/ManagedRecentStickers.swift
++++ b/submodules/TelegramCore/Sources/State/ManagedRecentStickers.swift
+@@ -44,11 +44,21 @@ private func managedRecentMedia(postbox: Postbox, network: Network, collectionId
+                         // order first, then local-only items, capped at the
+                         // Starkgram limit. Trade-off: the list hash then differs
+                         // from the server's, so syncs refetch the server list.
+-                        if collectionId == Namespaces.OrderedItemList.CloudRecentStickers && StarkgramSettings.recentStickersLimit > items.count {
+-                            let serverIds = Set(items.map { $0.id.makeData() })
+-                            let localExtras = transaction.getOrderedListItems(collectionId: collectionId).filter { !serverIds.contains($0.id.makeData()) }
+-                            let merged = Array((items + localExtras).prefix(StarkgramSettings.recentStickersLimit))
+-                            transaction.replaceOrderedItemListItems(collectionId: collectionId, items: merged)
++                        if collectionId == Namespaces.OrderedItemList.CloudRecentStickers {
++                            // Cap in both directions: with the toggle on,
++                            // local extras survive the ~20-item server
++                            // list up to 100; with it off, the local list
++                            // is trimmed back to 20 on the next sync
++                            // instead of keeping a stale longer list.
++                            let limit = StarkgramSettings.recentStickersLimit
++                            if limit > items.count {
++                                let serverIds = Set(items.map { $0.id.makeData() })
++                                let localExtras = transaction.getOrderedListItems(collectionId: collectionId).filter { !serverIds.contains($0.id.makeData()) }
++                                let merged = Array((items + localExtras).prefix(limit))
++                                transaction.replaceOrderedItemListItems(collectionId: collectionId, items: merged)
++                            } else {
++                                transaction.replaceOrderedItemListItems(collectionId: collectionId, items: Array(items.prefix(limit)))
++                            }
+                         } else {
+                             transaction.replaceOrderedItemListItems(collectionId: collectionId, items: items)
+                         }

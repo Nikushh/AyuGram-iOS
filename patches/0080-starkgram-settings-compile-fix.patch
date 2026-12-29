@@ -1,0 +1,21 @@
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -1183,9 +1183,6 @@
+         let bubble = StarkgramSettings.globalIntValue(key: "bubbleCornerRadius", defaultValue: 0)
+         let avatar = StarkgramSettings.avatarCornerRadiusPercent
+         let width = StarkgramSettings.chatWidthPercent
+-        let channelModes = ["channel.default", "channel.mute", "channel.discussion", "channel.hidden"]
+-        let channel = min(3, max(0, StarkgramSettings.intValue(accountId: accountId, key: "channelBottomButtonMode", defaultValue: 0)))
+-        let shot = min(2, max(0, StarkgramSettings.intValue(accountId: accountId, key: "messageShotTheme", defaultValue: 0)))
+         append(1, .footer("\(strings.t("detail.preview")): \(strings.t("action.bubbleRadius")) \(bubble) pt • \(strings.t("action.avatarRadius")) \(avatar < 0 ? strings.t("action.default") : "\(avatar)%") • \(strings.t("action.chatWidth")) \(width)%"))
+         append(2, .detailSlider(strings.t("action.bubbleRadius"), "\(bubble) pt", bubble, 0, 24, 2), identity: "slider:2")
+         append(2, .detailSlider(strings.t("action.avatarRadius"), avatar < 0 ? strings.t("action.default") : "\(avatar)%", max(0, avatar), 0, 100, 3), identity: "slider:3")
+@@ -1417,7 +1414,7 @@
+ /// section headers and switch tint (no green). The rest of Telegram
+ /// keeps the user's theme.
+ /// Scroll target for a row highlighted from search, if present.
+-func starkgramHighlightScrollItem(entries: [StarkgramEntry]) -> ListViewScrollToItem? {
++private func starkgramHighlightScrollItem(entries: [StarkgramEntry]) -> ListViewScrollToItem? {
+     guard let index = entries.firstIndex(where: { $0.highlighted }) else {
+         return nil
+     }

@@ -1,0 +1,591 @@
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+index 33af6ffa..84ffceb0 100644
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -732,8 +732,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+             self.contactSyncNode.isHidden = true
+         }
+ 
++        var starkgramShowsEmblem = layout.size.width > 320.0
+         if layout.size.width > 320.0, !authorizationLayoutItemsFit(height: layout.size.height - insets.top - insets.bottom - additionalBottomInset, items: items) {
+             items.removeFirst()
++            starkgramShowsEmblem = false
+             insets.top = navigationBarHeight
+         }
+         // Starkgram animated login emblem replaces the stock animation.
+@@ -741,8 +743,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
+         // and add-account both lost it); layout compresses spacing.
+         self.animationNode.isHidden = true
+         self.managedAnimationNode.isHidden = true
+-        self.starkgramLoginNode.isHidden = false
+-        self.starkgramLoginNode.setAnimating(true)
++        // Patch 0084: without room (keyboard open) the emblem is left out of
++        // the layout, so it must be hidden or it stays drawn over the text.
++        self.starkgramLoginNode.isHidden = !starkgramShowsEmblem
++        self.starkgramLoginNode.setAnimating(starkgramShowsEmblem)
+         
+         let buttonFrame: CGRect
+         if let forcedButtonFrame = self.forcedButtonFrame, (layout.inputHeight ?? 0.0).isZero {
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index b4d587af..8a74c3c0 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -84,9 +84,9 @@ private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
+         case let .preview(page, accountId):
+             return StarkgramPreviewItem(presentationData: presentationData, page: page, accountId: accountId, sectionId: self.section)
+         case let .toggle(setting, title, value, enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleSetting(setting, value) })
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: starkgramSplitTitle(title).title, text: starkgramSplitTitle(title).text, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleSetting(setting, value) })
+         case let .customToggle(key, title, value, enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleCustom(key, value) })
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: starkgramSplitTitle(title).title, text: starkgramSplitTitle(title).text, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleCustom(key, value) })
+         case let .disclosure(title, label, index):
+             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, attributedTitle: starkgramWrappingTitle(self.titlePrefix + title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
+         case let .slider(key, title, value, minValue, maxValue):
+@@ -879,7 +879,7 @@ private final class StarkgramCustomSliderItem: ListViewItem, ItemListItem {
+         self.minValue = minValue; self.maxValue = maxValue; self.sectionId = sectionId; self.updated = updated
+     }
+     func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
+-        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 88.0), insets: UIEdgeInsets())
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 122.0), insets: UIEdgeInsets())
+         Queue.mainQueue().async {
+             let node = StarkgramCustomSliderItemNode()
+             node.contentSize = layout.contentSize
+@@ -889,7 +889,7 @@ private final class StarkgramCustomSliderItem: ListViewItem, ItemListItem {
+         }
+     }
+     func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
+-        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 88.0), insets: UIEdgeInsets())
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 122.0), insets: UIEdgeInsets())
+         Queue.mainQueue().async {
+             if let nodeValue = node() as? StarkgramCustomSliderItemNode {
+                 nodeValue.apply(item: self)
+@@ -914,7 +914,7 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+     override func didLoad() {
+         super.didLoad()
+         self.titleLabel.font = UIFont.systemFont(ofSize: 17.0)
+-        self.titleLabel.numberOfLines = 2
++        self.titleLabel.numberOfLines = 0
+         self.titleLabel.lineBreakMode = .byWordWrapping
+         self.valueLabel.font = UIFont.systemFont(ofSize: 17.0)
+         self.valueLabel.textAlignment = .right
+@@ -942,8 +942,7 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+         self.updated = item.updated
+         self.isPercent = item.maxValue == 100
+         guard self.isNodeLoaded else { return }
+-        self.titleLabel.text = item.title
+-        self.titleLabel.textColor = item.presentationData.theme.list.itemPrimaryTextColor
++        self.titleLabel.attributedText = starkgramAttributedTitle(item.title, color: item.presentationData.theme.list.itemPrimaryTextColor, secondaryColor: item.presentationData.theme.list.itemSecondaryTextColor)
+         self.valueLabel.textColor = item.presentationData.theme.list.itemSecondaryTextColor
+         self.valueLabel.text = self.isPercent ? "\(item.value)%" : String(format: "%.1f", CGFloat(item.value) / 10.0)
+         self.slider.minimumValue = Float(item.minValue)
+@@ -967,9 +966,9 @@ private final class StarkgramCustomSliderItemNode: ListViewItemNode {
+     override func layout() {
+         super.layout()
+         let width = self.bounds.width
+-        self.titleLabel.frame = CGRect(x: 16.0, y: 6.0, width: width - 96.0, height: 44.0)
++        self.titleLabel.frame = CGRect(x: 16.0, y: 6.0, width: width - 96.0, height: 78.0)
+         self.valueLabel.frame = CGRect(x: width - 76.0, y: 6.0, width: 60.0, height: 22.0)
+-        self.slider.frame = CGRect(x: 16.0, y: 54.0, width: width - 32.0, height: 28.0)
++        self.slider.frame = CGRect(x: 16.0, y: 88.0, width: width - 32.0, height: 28.0)
+     }
+ }
+ 
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index 872606af..f01bd08a 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -186,7 +186,7 @@ private struct StarkgramEntry: ItemListNodeEntry, Equatable {
+         case let .header(text):
+             return ItemListSectionHeaderItem(presentationData: presentationData, text: text.uppercased(), sectionId: self.section)
+         case let .toggle(setting, title, value, enabled):
+-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.update(setting, value) })
++            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + starkgramSplitTitle(title).title, text: starkgramSplitTitle(title).text, value: value, enabled: enabled, displayLocked: !enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.update(setting, value) })
+         case let .disclosure(title, label, index):
+             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, attributedTitle: starkgramWrappingTitle(self.titlePrefix + title, presentationData: presentationData), label: label, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, action: { arguments.action(index) })
+         case let .categoryRow(category, title, label):
+@@ -246,12 +246,30 @@ private func starkgramWrapLines(_ text: String, limit: Int = 32) -> String {
+     }.joined(separator: "\n")
+ }
+ 
++/// Separates the name from its description inside one entry string (patch 0084).
++private let starkgramDescriptionSeparator: Character = "\u{1E}"
++
++func starkgramSplitTitle(_ combined: String) -> (title: String, text: String?) {
++    let parts = combined.split(separator: starkgramDescriptionSeparator, maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
++    return (parts[0], parts.count > 1 ? parts[1] : nil)
++}
++
++/// Same two styles for rows drawn with a UILabel (sliders).
++func starkgramAttributedTitle(_ combined: String, color: UIColor, secondaryColor: UIColor) -> NSAttributedString {
++    let parts = starkgramSplitTitle(combined)
++    let result = NSMutableAttributedString(string: parts.title, attributes: [.font: UIFont.systemFont(ofSize: 17.0), .foregroundColor: color])
++    if let text = parts.text {
++        result.append(NSAttributedString(string: "\n" + text, attributes: [.font: UIFont.systemFont(ofSize: 14.0), .foregroundColor: secondaryColor]))
++    }
++    return result
++}
++
+ func starkgramTitleWithDescription(_ strings: StarkgramStrings, key: String) -> String {
+     let description = strings.t("desc.\(key)")
+     if description == "desc.\(key)" || description.isEmpty {
+         return starkgramWrapLines(strings.t(key))
+     }
+-    return starkgramWrapLines(strings.t(key) + "\n" + description)
++    return starkgramWrapLines(strings.t(key)) + String(starkgramDescriptionSeparator) + starkgramWrapLines(description, limit: 36)
+ }
+ 
+ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, updateCheckInFlight: Bool, category onlyCategory: StarkgramCategory? = nil, highlight: String = "") -> [StarkgramEntry] {
+@@ -703,9 +721,9 @@ func starkgramSettingsController(context: AccountContext, category: StarkgramCat
+         }
+     })
+ 
+-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get(), StarkgramSettings.uiVersion)
+     |> deliverOnMainQueue
+-    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+@@ -976,7 +994,7 @@ private final class StarkgramOpacitySliderItem: ListViewItem, ItemListItem {
+     }
+ 
+     func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
+-        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 112.0), insets: UIEdgeInsets())
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 150.0), insets: UIEdgeInsets())
+         Queue.mainQueue().async {
+             let node = StarkgramOpacitySliderItemNode()
+             node.contentSize = layout.contentSize
+@@ -987,7 +1005,7 @@ private final class StarkgramOpacitySliderItem: ListViewItem, ItemListItem {
+     }
+ 
+     func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
+-        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 112.0), insets: UIEdgeInsets())
++        let layout = ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: 150.0), insets: UIEdgeInsets())
+         Queue.mainQueue().async {
+             if let nodeValue = node() as? StarkgramOpacitySliderItemNode {
+                 nodeValue.apply(item: self)
+@@ -1015,7 +1033,7 @@ private final class StarkgramOpacitySliderItemNode: ListViewItemNode {
+     override func didLoad() {
+         super.didLoad()
+         self.titleLabel.font = UIFont.systemFont(ofSize: 17.0)
+-        self.titleLabel.numberOfLines = 2
++        self.titleLabel.numberOfLines = 0
+         self.titleLabel.lineBreakMode = .byWordWrapping
+         self.valueLabel.font = UIFont.systemFont(ofSize: 17.0)
+         self.valueLabel.textAlignment = .right
+@@ -1048,8 +1066,7 @@ private final class StarkgramOpacitySliderItemNode: ListViewItemNode {
+             return
+         }
+         let applyValues = {
+-            self.titleLabel.text = item.title
+-            self.titleLabel.textColor = item.presentationData.theme.list.itemPrimaryTextColor
++            self.titleLabel.attributedText = starkgramAttributedTitle(item.title, color: item.presentationData.theme.list.itemPrimaryTextColor, secondaryColor: item.presentationData.theme.list.itemSecondaryTextColor)
+             self.valueLabel.text = "\(item.percent)"
+             self.slider.minimumValue = Float(item.minValue)
+             self.slider.maximumValue = Float(item.maxValue)
+@@ -1087,10 +1104,10 @@ private final class StarkgramOpacitySliderItemNode: ListViewItemNode {
+     override func layout() {
+         super.layout()
+         let width = self.bounds.width
+-        self.titleLabel.frame = CGRect(x: 16.0, y: 6.0, width: width - 96.0, height: 40.0)
++        self.titleLabel.frame = CGRect(x: 16.0, y: 6.0, width: width - 96.0, height: 78.0)
+         self.valueLabel.frame = CGRect(x: width - 76.0, y: 6.0, width: 60.0, height: 22.0)
+-        self.previewLabel.frame = CGRect(x: 16.0, y: 48.0, width: width - 32.0, height: 32.0)
+-        self.slider.frame = CGRect(x: 16.0, y: 82.0, width: width - 32.0, height: 28.0)
++        self.previewLabel.frame = CGRect(x: 16.0, y: 86.0, width: width - 32.0, height: 32.0)
++        self.slider.frame = CGRect(x: 16.0, y: 120.0, width: width - 32.0, height: 28.0)
+     }
+ }
+ 
+@@ -1420,9 +1437,9 @@ func starkgramDetailController(context: AccountContext, page: StarkgramDetailPag
+         }
+         bump()
+     })
+-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get(), StarkgramSettings.uiVersion)
+     |> deliverOnMainQueue
+-    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+         presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramStorageController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramStorageController.swift
+index 93f896c2..8e26ef0f 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramStorageController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramStorageController.swift
+@@ -11,11 +11,13 @@ private struct StarkgramStorageEntry: ItemListNodeEntry, Equatable {
+     let id: Int32
+     let title: String
+     let size: String
+-    var section: ItemListSectionId { return 0 }
++    var isClear: Bool = false
++    var section: ItemListSectionId { return self.isClear ? 1 : 0 }
+     var stableId: Int32 { return self.id }
+     static func <(lhs: StarkgramStorageEntry, rhs: StarkgramStorageEntry) -> Bool { return lhs.id < rhs.id }
+     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+-        return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: self.title, label: self.size, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {})
++        let open = arguments as! () -> Void
++        return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: self.title, label: self.size, sectionId: self.section, style: .blocks, disclosureStyle: self.isClear ? .arrow : .none, action: self.isClear ? open : nil)
+     }
+ }
+ 
+@@ -56,17 +58,25 @@ func starkgramStorageController(context: AccountContext) -> ViewController {
+     }
+     |> runOn(Queue.concurrentDefaultQueue())
+     let optionalSizes: Signal<[Int64]?, NoError> = Signal<[Int64]?, NoError>.single(nil) |> then(sizes |> map(Optional.init))
++    weak var weakController: ViewController?
++    // Telegram's own storage screen: it lists the cache and clears it.
++    let openCleanup: () -> Void = {
++        weakController?.push(context.sharedContext.makeStorageManagementController(context: context))
++    }
+     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, optionalSizes)
+     |> map { presentationData, sizes -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         let presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         let code = presentationData.strings.primaryComponent.languageCode
+         let titles = code.hasPrefix("it") ? ["Database", "Media e cache", "Altri account", "File Starkgram"] : ["Database", "Media and Cache", "Other Accounts", "Starkgram Files"]
+-        let entries = titles.enumerated().map { index, title in
++        var entries = titles.enumerated().map { index, title in
+             StarkgramStorageEntry(id: Int32(index), title: title, size: sizes.map { ByteCountFormatter.string(fromByteCount: $0[index], countStyle: .file) } ?? "…")
+         }
++        entries.append(StarkgramStorageEntry(id: 4, title: code.hasPrefix("it") ? "Svuota cache e media" : "Clear Cache and Media", size: "", isClear: true))
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(code.hasPrefix("it") ? "Memoria" : "Storage"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
+-        return (controllerState, (listState, ()))
++        return (controllerState, (listState, openCleanup))
+     }
+-    return ItemListController(context: context, state: signal)
++    let controller = ItemListController(context: context, state: signal)
++    weakController = controller
++    return controller
+ }
+diff --git a/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift b/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
+index c2daf984..973d4aa4 100644
+--- a/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
++++ b/submodules/TelegramUI/Components/TranslateHeaderPanelComponent/Sources/ChatTranslationPanelNode.swift
+@@ -245,7 +245,7 @@ final class ChatTranslationPanelNode: ASDisplayNode {
+     }
+     
+     @objc private func morePressed(node: ContextReferenceContentNode, gesture: ContextGesture?) {
+-        guard self.currentInfo != nil else {
++        guard let info = self.currentInfo else {
+             return
+         }
+         
+@@ -258,6 +258,17 @@ final class ChatTranslationPanelNode: ASDisplayNode {
+             languageCode = String(languageCode.dropLast(rawSuffix.count))
+         }
+        
++        let doNotTranslateTitle: String
++        let fromLang = info.fromLang
++        let key = "Translation.Language.\(fromLang)"
++        if let string = presentationData.strings.primaryComponent.dict[key] {
++            doNotTranslateTitle = presentationData.strings.Conversation_Translation_DoNotTranslate(string).string
++        } else {
++            let languageLocale = Locale(identifier: languageCode)
++            let fromLanguage = languageLocale.localizedString(forLanguageCode: fromLang) ?? ""
++            doNotTranslateTitle = presentationData.strings.Conversation_Translation_DoNotTranslateOther(fromLanguage).string
++        }
++        
+         let items: Signal<ContextController.Items, NoError> = context.sharedContext.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.translationSettings])
+         |> take(1)
+         |> map { [weak self] sharedData -> ContextController.Items in
+@@ -346,10 +357,27 @@ final class ChatTranslationPanelNode: ASDisplayNode {
+                 )))
+             })))
+             
+-            // Starkgram (patch 0066): no "Do not translate" and no
+-            // "Hide" here. Both made the bar disappear in some chats
+-            // and not others while the feature was on; visibility now
+-            // depends only on the translation toggle.
++            items.append(.separator)
++            
++            items.append(.action(ContextMenuActionItem(text: doNotTranslateTitle, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: theme.contextMenu.primaryColor)
++            }, action: { [weak self] c, _ in
++                c?.dismiss(completion: nil)
++                
++                guard let self, let info = self.currentInfo else {
++                    return
++                }
++                self.addDoNotTranslateLanguage(info.fromLang)
++            })))
++            
++            items.append(.action(ContextMenuActionItem(text: presentationData.strings.Conversation_Translation_Hide, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Clear"), color: theme.contextMenu.primaryColor)
++            }, action: { [weak self] c, _ in
++                c?.dismiss(completion: nil)
++                
++                self?.close()
++            })))
++            
+             items.append(.separator)
+             
+             let cocoonPath = getAppBundle().url(forResource: "Cocoon", withExtension: "tgs")?.path ?? ""
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 8aa0ef74..0761214b 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -657,17 +657,40 @@ extension ChatControllerImpl {
+         let initTimestamp = self.initTimestamp
+         #endif
+         
+-        self.ready.set(combineLatest(queue: .mainQueue(), [
++        // Patch 0084: if one of the three parts never reports ready, the
++        // push waits forever and tapping a chat does nothing. After 3s the
++        // chat opens anyway and an alert names the missing part.
++        var starkgramParts = [false, false, false]
++        let readySignal: Signal<Bool, NoError> = combineLatest(queue: .mainQueue(), [
+             self.contentDataReady.get(),
+             self.wallpaperReady.get(),
+             self.presentationReady.get()
+         ])
+-        |> map { values in
++        |> map { values -> Bool in
++            starkgramParts = values
+             return !values.contains(where: { !$0 })
+         }
+         |> filter { $0 }
+         |> take(1)
+-        |> distinctUntilChanged
++        let fallback: Signal<Bool, NoError> = Signal { subscriber in
++            let flags = starkgramParts.map { $0 ? "1" : "0" }
++            let message = "content=\(flags[0]) wallpaper=\(flags[1]) theme=\(flags[2])"
++            Logger.shared.log("Starkgram", "chat not ready after 3s: \(message)")
++            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
++            if var top = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController {
++                while let presented = top.presentedViewController {
++                    top = presented
++                }
++                let alert = UIAlertController(title: "Starkgram: chat", message: message, preferredStyle: .alert)
++                alert.addAction(UIAlertAction(title: "OK", style: .default))
++                top.present(alert, animated: true)
++            }
++            subscriber.putNext(true)
++            subscriber.putCompletion()
++            return EmptyDisposable
++        }
++        self.ready.set(readySignal
++        |> timeout(3.0, queue: .mainQueue(), alternate: fallback)
+         |> beforeNext { value in
+             if measure_isFirstTime {
+                 measure_isFirstTime = false
+diff --git a/submodules/TelegramUI/Sources/ChatControllerContentData.swift b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+index 1ce8a16f..b26cad05 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerContentData.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+@@ -2237,22 +2237,20 @@ extension ChatControllerImpl {
+                         // are why the button sometimes never appeared. A
+                         // hidden bar stays hidden only while translation is
+                         // off: explicitly enabling it brings the bar back.
+-                        _ = (isPremium, isHidden, hasAutoTranslate, counterAndTimestamp)
++                        _ = (isPremium, hasAutoTranslate, counterAndTimestamp)
+                         return chatTranslationState(context: context, peerId: peerId, threadId: chatLocation.threadId)
+                         |> map { translationState -> ChatPresentationTranslationState? in
+-                            // Starkgram (patch 0066): deterministic bar.
+-                            // chatTranslationState is non-nil exactly when
+-                            // the feature is on (global toggle, channel
+-                            // auto-translate or explicit per-chat enable),
+-                            // for private chats, bots, groups and
+-                            // channels alike. No further gate here: not
+-                            // the hidden flag (hiding once made the bar
+-                            // vanish for good), not an undetected or
+-                            // same-as-app language, not message content.
+                             guard let translationState else {
+                                 return nil
+                             }
+-                            return ChatPresentationTranslationState(isEnabled: translationState.isEnabled, fromLang: translationState.fromLang, toLang: translationState.toLang ?? baseLanguageCode)
++                            if isHidden && !translationState.isEnabled {
++                                return nil
++                            }
++                            if translationState.isEnabled || (!translationState.fromLang.isEmpty && translationState.fromLang != baseLanguageCode) {
++                                return ChatPresentationTranslationState(isEnabled: translationState.isEnabled, fromLang: translationState.fromLang, toLang: translationState.toLang ?? baseLanguageCode)
++                            } else {
++                                return nil
++                            }
+                         }
+                         |> distinctUntilChanged
+                     }
+diff --git a/submodules/TelegramUI/Sources/ChatControllerNode.swift b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+index 9bd7488c..6319f3ec 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerNode.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerNode.swift
+@@ -1914,10 +1914,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
+         }
+         
+         var hasTranslationPanel = false
+-        // Starkgram (patch 0066): the translation bar does not depend on
+-        // the chat having messages; an empty private/bot/group/channel
+-        // chat shows it too when the feature is on.
+-        if !hideTopPanels, let _ = self.chatPresentationInterfaceState.translationState {
++        if !hideTopPanels, let _ = self.chatPresentationInterfaceState.translationState, self.emptyType == nil {
+             if case .overlay = self.chatPresentationInterfaceState.mode {
+             } else if self.chatPresentationInterfaceState.renderedPeer?.peer?.restrictionText(platform: "ios", contentSettings: self.context.currentContentSettings.with { $0 }) != nil {
+             } else if self.chatPresentationInterfaceState.search != nil {
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+index 25a6a6bc..88b95b4e 100644
+--- a/submodules/TelegramUI/Sources/StarkgramManagers.swift
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -115,7 +115,8 @@ public final class StarkgramNotchBadgeManager {
+     private var lastFrame: CGRect = .zero
+ 
+     public func refresh() {
+-        StarkgramScrollIndicatorFix.install()
++        // Patch 0084: the global UIScrollView swizzle stays off (added after
++        // the last build in which chats opened).
+         // Event-driven (patch 0053): the old 2s timer redrew the
+         // badge and reloaded the photo from disk forever, even with
+         // the badge off. Now: settings changes + scene activation.
+@@ -160,6 +161,8 @@ public final class StarkgramNotchBadgeManager {
+             badge = StarkgramNotchBadgeView()
+             badge.isUserInteractionEnabled = false
+             window.addSubview(badge)
++            // A new view has no frame or variant yet: force both below.
++            self.lastVariant = nil
+             self.badgeView = badge
+             self.installedWindow = window
+         }
+diff --git a/submodules/TranslateUI/Sources/ChatTranslation.swift b/submodules/TranslateUI/Sources/ChatTranslation.swift
+index 69e39f05..68fc13af 100644
+--- a/submodules/TranslateUI/Sources/ChatTranslation.swift
++++ b/submodules/TranslateUI/Sources/ChatTranslation.swift
+@@ -147,9 +147,13 @@ public extension ChatTranslationState {
+ /// translate into it: it is shown untranslated, offering the base language, so its bar still lets the user translate it
+ /// or pick another language.
+ public func effectiveChatTranslationState(_ locationState: ChatTranslationState, peerChoice: ChatTranslationPeerChoice?) -> ChatTranslationState {
+-    // Starkgram (patch 0066): an explicit choice is never force-disabled
+-    // because the detected language matches the target. That upstream
+-    // rule made the bar flip off in some groups/topics and not others.
++    guard let peerChoice else {
++        return locationState
++    }
++    let toLang = normalizeTranslationLanguage(peerChoice.toLang ?? locationState.baseLang)
++    if toLang == normalizeTranslationLanguage(locationState.fromLang) {
++        return locationState.withToLang(nil).withIsEnabled(false)
++    }
+     return locationState.withPeerChoice(peerChoice)
+ }
+ 
+@@ -420,9 +424,10 @@ public func chatTranslationState(context: AccountContext, peerId: EnginePeer.Id,
+             // Starkgram (patch 0041): chosen target wins over cached toLang.
+             let starkTarget = StarkgramSettings.translationTargetLanguage(accountId: context.account.peerId.toInt64())
+             if !starkTarget.isEmpty {
+-                // Starkgram (patch 0066): chosen target only sets the
+-                // destination; it never disables an explicit enable.
+                 let effective = sharesPeerChoice ? effectiveChatTranslationState(state, peerChoice: peerChoice) : state
++                if normalizeTranslationLanguage(effective.fromLang) == normalizeTranslationLanguage(starkTarget) {
++                    return effective.withToLang(nil).withIsEnabled(false)
++                }
+                 return effective.withToLang(starkTarget)
+             }
+             guard sharesPeerChoice else {
+@@ -439,9 +444,10 @@ public func chatTranslationState(context: AccountContext, peerId: EnginePeer.Id,
+ }
+ 
+ private func chatTranslationLocationState(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?) -> Signal<ChatTranslationState?, NoError> {
+-    // Starkgram (patch 0066): no peer-type exclusion. Private chats,
+-    // bots (including the service chat), groups and channels all get
+-    // the bar when the feature is on.
++    if peerId.id == EnginePeer.Id.Id._internalFromInt64Value(777000) {
++        return .single(nil)
++    }
++    
+     guard canTranslateChats(context: context) else {
+         return .single(nil)
+     }
+@@ -480,9 +486,16 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+             // still shows and translates with the global toggle off.
+             let globalEnabled = settings.translateChats || autoTranslateEnabled
+             
+-            // Starkgram (patch 0066): "do not translate" languages no
+-            // longer hide the bar. Visibility depends only on the
+-            // toggle; language detection only fills in fromLang.
++            var dontTranslateLanguages = Set<String>()
++            if let ignoredLanguages = settings.ignoredLanguages {
++                dontTranslateLanguages = Set(ignoredLanguages)
++            } else {
++                dontTranslateLanguages.insert(baseLang)
++                for language in systemLanguageCodes() {
++                    dontTranslateLanguages.insert(language)
++                }
++            }
++            
+             return cachedChatTranslationState(engine: context.engine, peerId: peerId, threadId: threadId)
+             |> mapToSignal { cached in
+                 if !globalEnabled {
+@@ -490,20 +503,22 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+                 }
+                 let currentTime = Int32(CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970)
+                 if let cached, let timestamp = cached.timestamp, cached.baseLang == baseLang && currentTime - timestamp < 60 * 60 {
+-                    return .single(cached)
++                    // An explicit enable wins over "do not translate".
++                    if cached.isEnabled || !dontTranslateLanguages.contains(cached.fromLang) {
++                        return .single(cached)
++                    } else {
++                        return .single(nil)
++                    }
+                 } else {
+-                    // Starkgram (patch 0066): with the toggle on the bar
+-                    // is shown immediately and deterministically, before
+-                    // and regardless of language recognition (no/short/
+-                    // own/same-language messages included). Recognition
+-                    // below only fills in fromLang when it can.
+-                    let previous = cached ?? ChatTranslationState(
+-                        baseLang: baseLang,
+-                        fromLang: "",
+-                        timestamp: nil,
+-                        toLang: nil,
+-                        isEnabled: autoTranslateEnabled
+-                    )
++                    // Keep showing the previous state while re-recognizing:
++                    // emitting nil first made the bar vanish and sometimes
++                    // never come back.
++                    let previous: ChatTranslationState?
++                    if let cached, cached.isEnabled || !dontTranslateLanguages.contains(cached.fromLang) {
++                        previous = cached
++                    } else {
++                        previous = nil
++                    }
+                     return .single(previous)
+                     |> then(
+                         context.account.viewTracker.aroundMessageHistoryViewForLocation(.peer(peerId: peerId, threadId: threadId), index: .upperBound, anchorIndex: .upperBound, count: 32, fixedCombinedReadStates: nil)
+@@ -566,7 +581,7 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+                                         let filteredLanguages = hypotheses.filter { supportedTranslationLanguages.contains(normalizeTranslationLanguage($0.key.rawValue)) }.sorted(by: { $0.value > $1.value })
+                                         if let language = filteredLanguages.first {
+                                             let fromLang = normalizeTranslationLanguage(language.key.rawValue)
+-                                            if loggingEnabled && !["en", "ru"].contains(fromLang) {
++                                            if loggingEnabled && !["en", "ru"].contains(fromLang) && !dontTranslateLanguages.contains(fromLang) {
+                                                 Logger.shared.log("ChatTranslation", "\(text)")
+                                                 Logger.shared.log("ChatTranslation", "Recognized as: \(fromLang), other hypotheses: \(hypotheses.map { $0.key.rawValue }.joined(separator: ",")) ")
+                                             }
+@@ -611,21 +626,14 @@ private func chatTranslationLocationState(context: AccountContext, peerId: Engin
+                                 toLang: cached?.toLang,
+                                 isEnabled: isEnabled
+                             )
+-                            // Merge instead of overwriting: recognition
+-                            // captured `cached` earlier, and writing the
+-                            // whole state back would revert a toggle the
+-                            // user flipped while recognition was running.
+-                            let _ = updateChatTranslationStateInteractively(engine: context.engine, peerId: peerId, threadId: threadId, { current in
+-                                let base = current ?? state
+-                                return ChatTranslationState(
+-                                    baseLang: baseLang,
+-                                    fromLang: fromLang,
+-                                    timestamp: currentTime,
+-                                    toLang: base.toLang,
+-                                    isEnabled: base.isEnabled
+-                                )
+-                            }).start()
+-                            return state
++                            let _ = updateChatTranslationState(engine: context.engine, peerId: peerId, threadId: threadId, state: state).start()
++                            // An explicit enable wins over "do not
++                            // translate" and over an undetected language.
++                            if state.isEnabled || !dontTranslateLanguages.contains(fromLang) {
++                                return state
++                            } else {
++                                return nil
++                            }
+                         }
+                     )
+                 }

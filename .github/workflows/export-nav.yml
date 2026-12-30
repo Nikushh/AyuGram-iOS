@@ -1,0 +1,23 @@
+name: Esporta sorgenti navigazione
+on: workflow_dispatch
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scarica Telegram e applica le patch
+        run: bash scripts/fetch-upstream.sh
+      - name: Raccogli i file
+        working-directory: upstream/telegram-ios
+        run: |
+          zip "$GITHUB_WORKSPACE/nav.zip" \
+            submodules/Display/Source/Navigation/*.swift \
+            submodules/ChatListUI/Sources/ChatListController.swift \
+            submodules/TelegramUI/Sources/ChatController.swift \
+            submodules/TelegramUI/Sources/ChatControllerNode.swift \
+            submodules/TelegramUI/Sources/NavigateToChatController.swift \
+            submodules/AccountContext/Sources/AccountContext.swift
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nav
+          path: nav.zip

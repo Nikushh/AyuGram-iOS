@@ -16,7 +16,9 @@ jobs:
             submodules/TelegramUI/Sources/ChatController.swift \
             submodules/TelegramUI/Sources/ChatControllerNode.swift \
             submodules/TelegramUI/Sources/NavigateToChatController.swift \
-            submodules/AccountContext/Sources/AccountContext.swift
+            submodules/AccountContext/Sources/AccountContext.swift \
+            submodules/TelegramUI/Sources/ChatControllerContentData.swift \
+            submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
       - uses: actions/upload-artifact@v4
         with:
           name: nav

@@ -1,0 +1,426 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
+index 0119698..973cc69 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramAudioAlbumsController.swift
+@@ -193,7 +193,7 @@ public func starkgramAudioAlbumsController(context: AccountContext) -> ViewContr
+     |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         var entries: [StarkgramAlbumEntry] = []
+         let albums = StarkgramAudioStickerAlbums.albums(accountPeerId: accountPeerId)
+         if let selectedAlbumId, let album = albums.first(where: { $0.id == selectedAlbumId }) {
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index 45e26f2..baffe84 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -94,7 +94,7 @@ private struct StarkgramSubpageEntry: ItemListNodeEntry, Equatable {
+         case let .notchGrid(accountId):
+             return StarkgramNotchGridItem(presentationData: presentationData, accountId: accountId, sectionId: self.section, action: { index in arguments.action(index) })
+         case let .input(key, title, text, placeholder):
+-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: self.titlePrefix + title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.text(key, value) }, action: {})
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: self.titlePrefix + title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.text(key, value) }, action: {})
+         }
+     }
+ }
+@@ -241,6 +241,7 @@ private func starkgramSubpageEntries(context: AccountContext, page: StarkgramSub
+         append(2, .disclosure(strings.t("custom.tintPick"), StarkgramSettings.deletedTintHex(accountId: accountId), 10), identity: "action:10")
+         append(2, .input("deletedTintHex", strings.t("custom.tintHex"), StarkgramSettings.deletedTintHex(accountId: accountId), "#D92626"), identity: "deletedTintHex")
+         append(2, .footer(strings.t("desc.custom.tintColor")))
++        append(3, .disclosure(strings.t("custom.confirm"), "", 120), identity: "action:120")
+     }
+     return entries
+ }
+@@ -288,6 +289,7 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+             } else if index == 10 {
+                 starkgramPresentColorPicker(presenter: weakController, initialHex: StarkgramSettings.deletedTintHex(accountId: accountId), completion: { hex in
+                     StarkgramSettings.setDeletedTintHex(accountId: accountId, value: hex)
++                    StarkgramSettings.setBool(accountId: accountId, setting: .deletedTintEnabled, value: true)
+                     bump()
+                 })
+                 return
+@@ -310,7 +312,7 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+                     })
+                 }
+                 actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
+-                weakController?.present(textAlertController(context: context, title: strings.t("custom.borderColor"), text: strings.t("desc.custom.borderColor"), actions: actions), in: .window(.root))
++                weakController?.present(textAlertController(context: context, title: strings.t("custom.borderColor"), text: strings.t("desc.custom.borderColor"), actions: actions, actionLayout: .vertical), in: .window(.root))
+                 return
+             } else if index == 109 {
+                 let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+@@ -322,7 +324,7 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+                     })
+                 }
+                 actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
+-                weakController?.present(textAlertController(context: context, title: strings.t("custom.icon"), text: strings.t("desc.custom.icon"), actions: actions), in: .window(.root))
++                weakController?.present(textAlertController(context: context, title: strings.t("custom.icon"), text: strings.t("desc.custom.icon"), actions: actions, actionLayout: .vertical), in: .window(.root))
+                 return
+             } else if index == 100 {
+                 for setting in [StarkgramSetting.saveDeletedMessages, .saveHistoryForBots, .saveHistoryPrivateChats, .saveHistoryGroups, .saveHistorySupergroups, .saveHistoryChannels, .saveHistoryBlockedUsers, .saveHistoryOwnMessages] {
+@@ -416,9 +418,14 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+                 }
+             }
+         case .deletedColor:
+-            if index == 10 {
++            if index == 120 {
++                StarkgramSettings.setBool(accountId: accountId, setting: .deletedTintEnabled, value: true)
++                let _ = (weakController?.navigationController as? NavigationController)?.popViewController(animated: true)
++                return
++            } else if index == 10 {
+                 starkgramPresentColorPicker(presenter: weakController, initialHex: StarkgramSettings.deletedTintHex(accountId: accountId), completion: { hex in
+                     StarkgramSettings.setDeletedTintHex(accountId: accountId, value: hex)
++                    StarkgramSettings.setBool(accountId: accountId, setting: .deletedTintEnabled, value: true)
+                     bump()
+                 })
+                 return
+@@ -454,18 +461,19 @@ public func starkgramSubpageController(context: AccountContext, page: StarkgramS
+             let hex = value.trimmingCharacters(in: .whitespaces).uppercased()
+             if starkgramColor(fromHex: hex) != nil {
+                 StarkgramSettings.setDeletedTintHex(accountId: accountId, value: hex.hasPrefix("#") ? hex : "#\(hex)")
++                StarkgramSettings.setBool(accountId: accountId, setting: .deletedTintEnabled, value: true)
+             }
+         default: break
+         }
+     })
+ 
+-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get())
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, refresh.get(), StarkgramSettings.uiVersion)
+     |> deliverOnMainQueue
+-    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
++    |> map { presentationData, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t(page.titleKey)), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let entries = starkgramSubpageEntries(context: context, page: page, strings: strings, highlight: highlight)
+         let scrollItem = entries.firstIndex(where: { $0.highlighted }).map { ListViewScrollToItem(index: $0, position: .visible, animated: false, curve: .Default(duration: nil), directionHint: .Down) }
+@@ -495,6 +503,26 @@ public func starkgramCustomAccentTheme(_ theme: PresentationTheme) -> Presentati
+     return PresentationTheme(name: theme.name, index: theme.index, referenceTheme: theme.referenceTheme, overallDarkAppearance: theme.overallDarkAppearance, intro: theme.intro, passcode: theme.passcode, rootController: theme.rootController, list: list, chatList: theme.chatList, chat: theme.chat, actionSheet: theme.actionSheet, contextMenu: theme.contextMenu, inAppNotification: theme.inAppNotification, chart: theme.chart, preview: theme.preview)
+ }
+ 
++// ItemListController redraws the whole navigation bar (and the glass
++// search button flashes) whenever the theme is a new object, so the
++// themed copy is built once per base theme and reused.
++private let starkgramThemeCacheLock = NSLock()
++private var starkgramThemeCache: [(base: PresentationTheme, themed: PresentationTheme)] = []
++
++public func starkgramListTheme(_ base: PresentationTheme) -> PresentationTheme {
++    starkgramThemeCacheLock.lock()
++    defer { starkgramThemeCacheLock.unlock() }
++    if let cached = starkgramThemeCache.first(where: { $0.base === base }) {
++        return cached.themed
++    }
++    let themed = starkgramCustomAccentTheme(base.withModalBlocksBackground())
++    if starkgramThemeCache.count >= 4 {
++        starkgramThemeCache.removeFirst()
++    }
++    starkgramThemeCache.append((base: base, themed: themed))
++    return themed
++}
++
+ public func starkgramColor(fromHex hex: String) -> UIColor? {
+     var value = hex.trimmingCharacters(in: .whitespaces)
+     if value.hasPrefix("#") { value = String(value.dropFirst()) }
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
+index c5c0faf..c3cd7cf 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramFilterEditorController.swift
+@@ -115,7 +115,7 @@ public func starkgramFilterEditorController(context: AccountContext, initialPatt
+     |> deliverOnMainQueue
+     |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+-        let updatedTheme = starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground())
++        let updatedTheme = starkgramListTheme(presentationData.theme)
+         presentationData = presentationData.withUpdated(theme: updatedTheme)
+         let valid = !state.pattern.isEmpty && StarkgramMessageFilter.isValidPattern(state.pattern)
+         let entries: [StarkgramFilterEntry] = [
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
+index 79c3ae6..34ac178 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramHistoryController.swift
+@@ -134,7 +134,7 @@ public func starkgramHistoryController(context: AccountContext, messageId: Messa
+             entries.append(.deleteSaved(strings.t("history.deleteOne")))
+             entries.append(.footer(strings.t("history.footer")))
+         }
+-        let updatedTheme = starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground())
++        let updatedTheme = starkgramListTheme(presentationData.theme)
+         presentationData = presentationData.withUpdated(theme: updatedTheme)
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t("history.title")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
+@@ -338,7 +338,7 @@ public func starkgramSavedHistoryByChatController(context: AccountContext) -> Vi
+     |> map { presentationData, chats -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         var entries: [StarkgramSavedByChatEntry] = []
+         for kind in StarkgramSavedChatKind.allCases {
+             let kindChats = chats.filter { $0.kind == kind }
+@@ -516,7 +516,7 @@ private func starkgramSavedHistoryChatController(context: AccountContext, peerId
+                 onChange()
+             }),
+             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
+-        ]), in: .window(.root))
++        ], actionLayout: .vertical), in: .window(.root))
+     }, deleteAll: {
+         let messages = starkgramSavedMessagesInChat(accountPeerId: accountPeerId, peerId: peerId)
+         guard !messages.isEmpty else {
+@@ -554,7 +554,7 @@ private func starkgramSavedHistoryChatController(context: AccountContext, peerId
+     |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         let messages = starkgramSavedMessagesInChat(accountPeerId: accountPeerId, peerId: peerId)
+         var deletedCount = 0
+         var editedCount = 0
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
+index f90887d..df846f1 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageDetailsController.swift
+@@ -112,7 +112,7 @@ public func starkgramMessageDetailsController(context: AccountContext, message:
+     |> deliverOnMainQueue
+     |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+-        let updatedTheme = starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground())
++        let updatedTheme = starkgramListTheme(presentationData.theme)
+         presentationData = presentationData.withUpdated(theme: updatedTheme)
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Dettagli messaggio"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
+index a3b78c5..ae8cb8f 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramMessageShotController.swift
+@@ -210,7 +210,7 @@ public func starkgramMessageShotController(context: AccountContext, message: Eng
+     |> deliverOnMainQueue
+     |> map { presentationData -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+-        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text("Message Shot"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
+         return (controllerState, (listState, arguments))
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+index 0cab271..93aa7d6 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+@@ -511,7 +511,7 @@ func starkgramSearchController(context: AccountContext) -> ViewController {
+         var presentationData = presentationData
+         StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         // Magnifier on the search screen itself: resets the query and
+         // refocuses the field, so a new search can start immediately
+         // even after closing the keyboard.
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index b765aa5..cc96af2 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -198,9 +198,9 @@ private struct StarkgramEntry: ItemListNodeEntry, Equatable {
+         case let .outlineToggle(title, value, isDeleted):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: self.titlePrefix + title, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.updateOutline(value, isDeleted) })
+         case let .markInput(title, text, placeholder, isDeleted):
+-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.updateMark(value, isDeleted) }, action: {})
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { value in arguments.updateMark(value, isDeleted) }, action: {})
+         case let .flexInput(title, text, placeholder, code):
+-            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: text, placeholder: placeholder, type: code == 0 ? .number : (code == 1 ? .decimal : .regular(capitalization: false, autocorrection: false)), sectionId: self.section, textUpdated: { value in arguments.updateFlexInput(code, value) }, action: {})
++            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: text, placeholder: placeholder, type: code == 0 ? .number : (code == 1 ? .decimal : .regular(capitalization: false, autocorrection: false)), sectionId: self.section, textUpdated: { value in arguments.updateFlexInput(code, value) }, action: {})
+         case let .filterRow(index, pattern, enabled):
+             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: pattern, value: enabled, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { value in arguments.toggleFilter(index, value) })
+         case let .footer(text), let .empty(text):
+@@ -226,12 +226,32 @@ private struct StarkgramEntry: ItemListNodeEntry, Equatable {
+ // 100+ delete filter (filters page).
+ /// Short name plus its one-line description (patch 0074), when a
+ /// `desc.<key>` string exists; otherwise just the name.
++/// Hard-wraps each line so long texts never run under the switch.
++private func starkgramWrapLines(_ text: String, limit: Int = 32) -> String {
++    return text.components(separatedBy: "\n").map { paragraph -> String in
++        var lines: [String] = []
++        var line = ""
++        for word in paragraph.split(separator: " ") {
++            if line.isEmpty {
++                line = String(word)
++            } else if line.count + 1 + word.count <= limit {
++                line += " " + word
++            } else {
++                lines.append(line)
++                line = String(word)
++            }
++        }
++        lines.append(line)
++        return lines.joined(separator: "\n")
++    }.joined(separator: "\n")
++}
++
+ func starkgramTitleWithDescription(_ strings: StarkgramStrings, key: String) -> String {
+     let description = strings.t("desc.\(key)")
+     if description == "desc.\(key)" || description.isEmpty {
+-        return strings.t(key)
++        return starkgramWrapLines(strings.t(key))
+     }
+-    return strings.t(key) + "\n" + description
++    return starkgramWrapLines(strings.t(key) + "\n" + description)
+ }
+ 
+ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings, updateCheckInFlight: Bool, category onlyCategory: StarkgramCategory? = nil, highlight: String = "") -> [StarkgramEntry] {
+@@ -686,7 +706,7 @@ func starkgramSettingsController(context: AccountContext, category: StarkgramCat
+         var presentationData = presentationData
+         StarkgramSettings.setTelegramLanguageCode(presentationData.strings.primaryComponent.languageCode)
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-        presentationData = presentationData.withUpdated(theme: starkgramAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(category.map { strings.t($0.key) } ?? "Starkgram"), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let entries = starkgramEntries(accountPeerId: accountPeerId, strings: strings, updateCheckInFlight: updateCheckInFlight, category: category, highlight: highlight)
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, ensureVisibleItemTag: highlight.isEmpty ? nil : StarkgramHighlightTag(identity: highlight), initialScrollToItem: starkgramHighlightScrollItem(entries: entries), animateChanges: true)
+@@ -735,7 +755,7 @@ private func starkgramCheckForUpdates(context: AccountContext, presenter: ViewCo
+         guard !state.cancelled, let presenter = weakPresenter else {
+             return
+         }
+-        let resultAlert = textAlertController(context: context, title: title, text: text, actions: actions)
++        let resultAlert = textAlertController(context: context, title: title, text: text, actions: actions, actionLayout: .vertical)
+         if let checkingAlert = weakCheckingAlert {
+             checkingAlert.dismiss(completion: {
+                 // Let the dismissal animation finish before presenting,
+@@ -1399,7 +1419,7 @@ func starkgramDetailController(context: AccountContext, page: StarkgramDetailPag
+     |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-        presentationData = presentationData.withUpdated(theme: starkgramAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.t(page.titleKey)), leftNavigationButton: nil, rightNavigationButton: starkgramSearchNavigationButton(context: context, presenter: { weakController }), backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+         let entries = starkgramDetailEntries(context: context, page: page, strings: strings, highlight: highlight)
+         let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, ensureVisibleItemTag: highlight.isEmpty ? nil : StarkgramHighlightTag(identity: highlight), initialScrollToItem: starkgramHighlightScrollItem(entries: entries), animateChanges: true)
+@@ -1421,17 +1441,6 @@ private func starkgramHighlightScrollItem(entries: [StarkgramEntry]) -> ListView
+     return ListViewScrollToItem(index: index, position: .visible, animated: false, curve: .Default(duration: nil), directionHint: .Down)
+ }
+ 
+-private func starkgramAccentTheme(_ theme: PresentationTheme) -> PresentationTheme {
+-    let red = UIColor(red: 0.85, green: 0.15, blue: 0.15, alpha: 1.0)
+-    let gold = UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0)
+-    let list = theme.list.withUpdated(
+-        itemAccentColor: red,
+-        sectionHeaderTextColor: gold,
+-        itemSwitchColors: theme.list.itemSwitchColors.withUpdated(frameColor: gold, handleColor: UIColor(red: 1.0, green: 0.95, blue: 0.85, alpha: 1.0), contentColor: red, positiveColor: gold, negativeColor: gold)
+-    )
+-    return PresentationTheme(name: theme.name, index: theme.index, referenceTheme: theme.referenceTheme, overallDarkAppearance: theme.overallDarkAppearance, intro: theme.intro, passcode: theme.passcode, rootController: theme.rootController, list: list, chatList: theme.chatList, chat: theme.chat, actionSheet: theme.actionSheet, contextMenu: theme.contextMenu, inAppNotification: theme.inAppNotification, chart: theme.chart, preview: theme.preview)
+-}
+-
+ private func starkgramShowMessage(context: AccountContext, presenter: ViewController?, key: String) {
+     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+     let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+@@ -1504,7 +1513,7 @@ private func starkgramChoiceSheet(context: AccountContext, presenter: ViewContro
+         TextAlertAction(type: .defaultAction, title: strings.t(key), action: { completion(index) })
+     }
+     actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
+-    presenter?.present(textAlertController(context: context, title: strings.t(titleKey), text: strings.t("desc.\(titleKey)"), actions: actions), in: .window(.root))
++    presenter?.present(textAlertController(context: context, title: strings.t(titleKey), text: strings.t("desc.\(titleKey)"), actions: actions, actionLayout: .vertical), in: .window(.root))
+ }
+ 
+ /// Filters reset deletes every filter: confirm first, saying so.
+@@ -1564,7 +1573,7 @@ private func starkgramTranslationServiceSheet(context: AccountContext, accountId
+             completion()
+         }),
+         TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
+-    ]), in: .window(.root))
++    ], actionLayout: .vertical), in: .window(.root))
+ }
+ 
+ private func starkgramTranslationLanguageSheet(context: AccountContext, accountId: Int64, presenter: ViewController?, completion: @escaping () -> Void) {
+@@ -1581,7 +1590,7 @@ private func starkgramTranslationLanguageSheet(context: AccountContext, accountI
+         })
+     }
+     actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
+-    presenter?.present(textAlertController(context: context, title: strings.t("custom.translationLanguage"), text: strings.t("custom.translationFooter"), actions: actions), in: .window(.root))
++    presenter?.present(textAlertController(context: context, title: strings.t("custom.translationLanguage"), text: strings.t("custom.translationFooter"), actions: actions, actionLayout: .vertical), in: .window(.root))
+ }
+ 
+ private func starkgramReadAllSheet(context: AccountContext, presenter: ViewController?, completion: @escaping () -> Void) {
+@@ -1606,7 +1615,7 @@ private func starkgramReadAllSheet(context: AccountContext, presenter: ViewContr
+                 completion()
+             }),
+             TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {})
+-        ]), in: .window(.root))
++        ], actionLayout: .vertical), in: .window(.root))
+     })
+ }
+ 
+@@ -1620,5 +1629,5 @@ private func starkgramSelfDestructSheet(context: AccountContext, accountId: Int6
+         })
+     }
+     actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
+-    presenter?.present(textAlertController(context: context, title: strings.t("custom.selfDestructAfter"), text: strings.t("custom.selfDestructFooter"), actions: actions), in: .window(.root))
++    presenter?.present(textAlertController(context: context, title: strings.t("custom.selfDestructAfter"), text: strings.t("custom.selfDestructFooter"), actions: actions, actionLayout: .vertical), in: .window(.root))
+ }
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
+index 05e4d9b..fe13955 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramStreaksController.swift
+@@ -72,7 +72,7 @@ public func starkgramStreaksController(context: AccountContext) -> ViewControlle
+     |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+         var presentationData = presentationData
+         let strings = StarkgramStrings(languageCode: presentationData.strings.primaryComponent.languageCode)
+-        presentationData = presentationData.withUpdated(theme: starkgramCustomAccentTheme(presentationData.theme.withModalBlocksBackground()))
++        presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
+         let rows = StarkgramStreaks.rows(accountPeerId: accountPeerId)
+         var entries: [StarkgramStreakEntry] = [.header(strings.t("streaks.title"))]
+         for (index, row) in rows.enumerated() {
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index fc5e87e..3fc5cc5 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -667,6 +667,7 @@ public struct StarkgramStrings {
+         "subgroup.dataBackup": "Dati e backup",
+         "subgroup.updatesInfo": "Aggiornamenti e info",
+         "custom.saveCategories": "Salva da",
++        "custom.confirm": "✓ Conferma",
+         "custom.tintPick": "Scegli il colore",
+         "custom.backgroundsSaved": "Sfondi salvati ›",
+         "reset.deleted": "Reimposta opzioni di Messaggi eliminati",
+@@ -1569,6 +1570,7 @@ public struct StarkgramStrings {
+         "subgroup.dataBackup": "Data and backup",
+         "subgroup.updatesInfo": "Updates and info",
+         "custom.saveCategories": "Save from",
++        "custom.confirm": "✓ Confirm",
+         "custom.tintPick": "Pick the colour",
+         "custom.backgroundsSaved": "Saved backgrounds ›",
+         "flexEnabled": "Flex (look only, local only)",
+@@ -2489,6 +2491,7 @@ public struct StarkgramStrings {
+         "subgroup.dataBackup": "Данные и резервная копия",
+         "subgroup.updatesInfo": "Обновления и сведения",
+         "custom.saveCategories": "Сохранять из",
++        "custom.confirm": "✓ Подтвердить",
+         "custom.tintPick": "Выбрать цвет",
+         "custom.backgroundsSaved": "Сохранённые фоны ›",
+         "reset.deleted": "Сбросить параметры удалённых сообщений",
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -484,7 +484,11 @@
+             // between JSON session import and the QR flow; it stays
+             // available even if QR sign-in is disabled in settings,
+             // because JSON restore is the account-recovery path.
+-            let qrIcon = UIImage(systemName: "qrcode", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24.0, weight: .medium))?.withTintColor(UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0), renderingMode: .alwaysOriginal)
++            // Drawn into a bitmap: a tinted SF Symbol has no bitmap of its
++            // own, so the button node showed nothing while still being tappable.
++            let qrIcon = UIGraphicsImageRenderer(size: CGSize(width: 32.0, height: 32.0)).image { _ in
++                UIImage(systemName: "qrcode", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24.0, weight: .medium))?.withTintColor(UIColor(red: 0.85, green: 0.65, blue: 0.15, alpha: 1.0), renderingMode: .alwaysOriginal).draw(in: CGRect(x: 4.0, y: 4.0, width: 24.0, height: 24.0))
++            }
+             self.qrButtonNode.setImage(qrIcon, for: [])
+             self.qrButtonNode.accessibilityLabel = StarkgramStrings(languageCode: self.strings.primaryComponent.languageCode).t("signIn.options")
+             self.qrButtonNode.addTarget(self, action: #selector(self.signInOptionsTap(_:)), forControlEvents: .touchUpInside)
+diff --git a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+--- a/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
++++ b/submodules/TelegramUI/Components/ChatList/ChatListV2Screen/Sources/ChatListV2ScreenStories.swift
+@@ -944,7 +944,7 @@
+                     StarkgramSettings.storyGhostSuggestionBypass = false
+                 }),
+                 TextAlertAction(type: .genericAction, title: "Annulla", action: {})
+-            ]), in: .window(.root))
++            ], actionLayout: .vertical), in: .window(.root))
+             return
+         }
+         // Opened from the expanded strip, the strip keeps its order while the stories are viewed (CLC:4264-4268).

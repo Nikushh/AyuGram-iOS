@@ -1,0 +1,424 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index baffe84..b4d587a 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -523,6 +523,61 @@ public func starkgramListTheme(_ base: PresentationTheme) -> PresentationTheme {
+     return themed
+ }
+ 
++/// One renderer for the notch and the picker cards.
++public func starkgramNotchImage(variant: String, size: CGSize, photo: UIImage?) -> UIImage {
++    func rgb(_ v: UInt32) -> UIColor {
++        return UIColor(red: CGFloat((v >> 16) & 0xff) / 255.0, green: CGFloat((v >> 8) & 0xff) / 255.0, blue: CGFloat(v & 0xff) / 255.0, alpha: 1.0)
++    }
++    let styles: [String: (UInt32, UInt32, UInt32)] = [
++        "default": (0x1c1c1e, 0x000000, 0xeaad2e), "mono": (0xffffff, 0xffffff, 0x000000),
++        "silver": (0xffffff, 0xb9bcc2, 0x4a4d52), "carbon": (0x3a3a3c, 0x17171a, 0xffffff),
++        "sand": (0xfbefe2, 0xf1dfc8, 0x6b4a2f), "pixel": (0x2c2c2e, 0x1c1c1e, 0xffffff),
++        "sky": (0x5aa9f0, 0xf6c1d9, 0xffffff), "contour": (0xf7f7f7, 0xe6e6e6, 0x6e6e73),
++        "rose": (0xff9bb3, 0xff5c8a, 0xffffff), "photo": (0x2c2c2e, 0x1c1c1e, 0xffffff)
++    ]
++    let style = styles[variant] ?? styles["default"]!
++    return UIGraphicsImageRenderer(size: size).image { renderer in
++        let context = renderer.cgContext
++        let rect = CGRect(origin: CGPoint(), size: size)
++        UIBezierPath(roundedRect: rect, cornerRadius: size.height / 2.0).addClip()
++        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [rgb(style.0).cgColor, rgb(style.1).cgColor] as CFArray, locations: nil) {
++            context.drawLinearGradient(gradient, start: CGPoint(), end: CGPoint(x: size.width, y: size.height), options: [])
++        }
++        if variant == "photo", let photo {
++            let scale = max(size.width / max(1.0, photo.size.width), size.height / max(1.0, photo.size.height))
++            let fitted = CGSize(width: photo.size.width * scale, height: photo.size.height * scale)
++            photo.draw(in: CGRect(x: (size.width - fitted.width) / 2.0, y: (size.height - fitted.height) / 2.0, width: fitted.width, height: fitted.height))
++        }
++        if variant == "contour" || variant == "rose" {
++            (variant == "rose" ? UIColor.white : UIColor.gray).withAlphaComponent(0.3).setStroke()
++            for offset in stride(from: CGFloat(-6.0), to: size.height + 6.0, by: 6.0) {
++                let wave = UIBezierPath()
++                wave.move(to: CGPoint(x: 0.0, y: offset))
++                wave.addCurve(to: CGPoint(x: size.width, y: offset + 3.0), controlPoint1: CGPoint(x: size.width * 0.3, y: offset + 12.0), controlPoint2: CGPoint(x: size.width * 0.65, y: offset - 9.0))
++                wave.stroke()
++            }
++        }
++        let color = rgb(style.2)
++        let text = (variant == "default" ? "Starkgram" : "Stark") as NSString
++        let font = variant == "pixel" ? UIFont.monospacedSystemFont(ofSize: size.height * 0.62, weight: .bold) : UIFont.systemFont(ofSize: size.height * 0.58, weight: .bold)
++        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
++        let textSize = text.size(withAttributes: attributes)
++        let iconSide = size.height * 0.52
++        let x = (size.width - iconSide - 4.0 - textSize.width) / 2.0
++        UIImage(systemName: "paperplane.fill")?.withTintColor(color, renderingMode: .alwaysOriginal).draw(in: CGRect(x: x, y: (size.height - iconSide) / 2.0, width: iconSide, height: iconSide))
++        text.draw(at: CGPoint(x: x + iconSide + 4.0, y: (size.height - textSize.height) / 2.0), withAttributes: attributes)
++        if variant == "pixel" {
++            rgb(style.1).setFill()
++            for gx in stride(from: CGFloat(0.0), to: size.width, by: 2.0) {
++                context.fill(CGRect(x: gx, y: 0.0, width: 0.6, height: size.height))
++            }
++            for gy in stride(from: CGFloat(0.0), to: size.height, by: 2.0) {
++                context.fill(CGRect(x: 0.0, y: gy, width: size.width, height: 0.6))
++            }
++        }
++    }
++}
++
+ public func starkgramColor(fromHex hex: String) -> UIColor? {
+     var value = hex.trimmingCharacters(in: .whitespaces)
+     if value.hasPrefix("#") { value = String(value.dropFirst()) }
+@@ -1032,32 +1087,8 @@ private final class StarkgramNotchGridItemNode: ListViewItemNode {
+             card.layer.borderColor = (isSelected ? accent : UIColor.white.withAlphaComponent(0.14)).cgColor
+             // Rebuild card content: preview pill + name + check.
+             card.subviews.forEach { $0.removeFromSuperview() }
+-            let pill = UILabel()
+-            pill.textAlignment = .center
+-            pill.layer.cornerRadius = 15.0
+-            pill.clipsToBounds = true
+-            pill.isUserInteractionEnabled = false
+-            if variant == "photo" {
+-                pill.backgroundColor = UIColor(white: 0.16, alpha: 1.0)
+-                let icon = UIImageView(image: UIImage(systemName: "photo.on.rectangle.angled", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17.0, weight: .semibold)))
+-                icon.tintColor = .white
+-                icon.contentMode = .center
+-                icon.isUserInteractionEnabled = false
+-                pill.addSubview(icon)
+-                icon.frame = CGRect(x: 0.0, y: 0.0, width: 118.0, height: 30.0)
+-                if let url = StarkgramSettings.notchPhotoURL, let image = UIImage(contentsOfFile: url.path) {
+-                    pill.layer.contents = image.cgImage
+-                    pill.layer.contentsGravity = .resizeAspectFill
+-                }
+-            } else {
+-                let palette = starkgramNotchPalette(variant: variant)
+-                pill.text = "Starkgram"
+-                pill.font = UIFont.boldSystemFont(ofSize: 13.0)
+-                pill.textColor = palette.foreground
+-                pill.backgroundColor = palette.background
+-                pill.layer.borderWidth = 1.0
+-                pill.layer.borderColor = palette.accent.cgColor
+-            }
++            let photo = variant == "photo" ? StarkgramSettings.notchPhotoURL.flatMap({ UIImage(contentsOfFile: $0.path) }) : nil
++            let pill = UIImageView(image: starkgramNotchImage(variant: variant, size: CGSize(width: 118.0, height: 30.0), photo: photo))
+             pill.frame = CGRect(x: 12.0, y: 14.0, width: 118.0, height: 30.0)
+             pill.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
+             card.addSubview(pill)
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index cc96af2..872606a 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -417,6 +417,7 @@ private func starkgramEntries(accountPeerId: PeerId, strings: StarkgramStrings,
+                 describedDisclosure("action.exportSession", 82)
+                 describedDisclosure("action.importSession", 83)
+                 describedDisclosure("action.certExpiry", 84)
++                describedDisclosure("action.storage", 90)
+                 describedDisclosure("action.resetSettings", 30)
+             case (.other, "subgroup.updatesInfo"):
+                 disclosure("root.updates", updateCheckInFlight ? strings.t("update.checking") : String(format: strings.t("update.currentBuild"), starkgramCurrentBuildNumber()), 20)
+@@ -571,6 +572,8 @@ func starkgramSettingsController(context: AccountContext, category: StarkgramCat
+             starkgramImportSessionBackup(context: context, presenter: weakController)
+         case 84:
+             starkgramShowCertificateExpiry(context: context, presenter: weakController)
++        case 90:
++            weakController?.push(starkgramStorageController(context: context))
+         case 21:
+             StarkgramSettings.setDeletedOutlineColorIndex(accountId: accountId, value: (StarkgramSettings.deletedOutlineColorIndex(accountId: accountId) + 1) % 5); bump()
+         case 22:
+@@ -1247,6 +1250,7 @@ private func starkgramDetailEntries(context: AccountContext, page: StarkgramDeta
+         disclosure(3, "action.exportSession", "", 82)
+         disclosure(3, "action.importSession", "", 83)
+         disclosure(3, "action.certExpiry", "", 84)
++        disclosure(3, "action.storage", "", 90)
+         disclosure(3, "action.resetSettings", "", 30)
+     }
+     return entries
+@@ -1344,6 +1348,8 @@ func starkgramDetailController(context: AccountContext, page: StarkgramDetailPag
+             starkgramImportSessionBackup(context: context, presenter: weakController)
+         case 84:
+             starkgramShowCertificateExpiry(context: context, presenter: weakController)
++        case 90:
++            weakController?.push(starkgramStorageController(context: context))
+         case 51:
+             if let weakController {
+                 starkgramPresentAudioStickerCreator(context: context, presenter: weakController, albumId: nil, peerId: nil) { _ in
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramStorageController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramStorageController.swift
+new file mode 100644
+index 0000000..93f896c
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramStorageController.swift
+@@ -0,0 +1,72 @@
++import Foundation
++import UIKit
++import Display
++import SwiftSignalKit
++import TelegramCore
++import TelegramPresentationData
++import ItemListUI
++import AccountContext
++
++private struct StarkgramStorageEntry: ItemListNodeEntry, Equatable {
++    let id: Int32
++    let title: String
++    let size: String
++    var section: ItemListSectionId { return 0 }
++    var stableId: Int32 { return self.id }
++    static func <(lhs: StarkgramStorageEntry, rhs: StarkgramStorageEntry) -> Bool { return lhs.id < rhs.id }
++    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
++        return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: self.title, label: self.size, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: {})
++    }
++}
++
++private func starkgramFolderSize(_ url: URL) -> Int64 {
++    let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
++    var urls: [URL] = [url]
++    if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) {
++        urls += enumerator.compactMap { $0 as? URL }
++    }
++    return urls.reduce(Int64(0)) { total, file in
++        guard let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { return total }
++        return total + Int64(values.totalFileAllocatedSize ?? 0)
++    }
++}
++
++func starkgramStorageController(context: AccountContext) -> ViewController {
++    let accountPath = context.account.basePath
++    let rootPath = context.sharedContext.basePath
++    let sizes = Signal<[Int64], NoError> { subscriber in
++        let database = starkgramFolderSize(URL(fileURLWithPath: accountPath + "/postbox/db"))
++        let account = starkgramFolderSize(URL(fileURLWithPath: accountPath))
++        var others: Int64 = 0
++        for name in (try? FileManager.default.contentsOfDirectory(atPath: rootPath)) ?? [] where name.hasPrefix("account-") {
++            let path = rootPath + "/" + name
++            if URL(fileURLWithPath: path).lastPathComponent != URL(fileURLWithPath: accountPath).lastPathComponent {
++                others += starkgramFolderSize(URL(fileURLWithPath: path))
++            }
++        }
++        var files: Int64 = 0
++        if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
++            for name in (try? FileManager.default.contentsOfDirectory(atPath: documents.path)) ?? [] where name.hasPrefix("Starkgram") {
++                files += starkgramFolderSize(documents.appendingPathComponent(name))
++            }
++        }
++        subscriber.putNext([database, max(0, account - database), others, files])
++        subscriber.putCompletion()
++        return EmptyDisposable
++    }
++    |> runOn(Queue.concurrentDefaultQueue())
++    let optionalSizes: Signal<[Int64]?, NoError> = Signal<[Int64]?, NoError>.single(nil) |> then(sizes |> map(Optional.init))
++    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, optionalSizes)
++    |> map { presentationData, sizes -> (ItemListControllerState, (ItemListNodeState, Any)) in
++        let presentationData = presentationData.withUpdated(theme: starkgramListTheme(presentationData.theme))
++        let code = presentationData.strings.primaryComponent.languageCode
++        let titles = code.hasPrefix("it") ? ["Database", "Media e cache", "Altri account", "File Starkgram"] : ["Database", "Media and Cache", "Other Accounts", "Starkgram Files"]
++        let entries = titles.enumerated().map { index, title in
++            StarkgramStorageEntry(id: Int32(index), title: title, size: sizes.map { ByteCountFormatter.string(fromByteCount: $0[index], countStyle: .file) } ?? "…")
++        }
++        let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(code.hasPrefix("it") ? "Memoria" : "Storage"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
++        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: false)
++        return (controllerState, (listState, ()))
++    }
++    return ItemListController(context: context, state: signal)
++}
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+index 3fc5cc5..cf8d317 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramLocalization.swift
+@@ -859,6 +859,8 @@ public struct StarkgramStrings {
+         "desc.action.exportSession": "Salva gli account in un file JSON cifrato con password: serve se cancelli l'app o cambi certificato.",
+         "action.importSession": "Importa sessione JSON",
+         "desc.action.importSession": "Ripristina gli account da un file JSON di sessione, senza codice SMS.",
++        "action.storage": "Memoria utilizzata",
++        "desc.action.storage": "Quanto spazio occupa l’app.",
+         "action.certExpiry": "Scadenza certificato firma",
+         "desc.action.certExpiry": "Quando scade la firma di questa installazione (certificati gratuiti: 7 giorni).",
+         "vault.ok": "OK",
+@@ -1770,6 +1772,8 @@ public struct StarkgramStrings {
+         "desc.action.exportSession": "Save your accounts to a password-encrypted JSON file: needed if you delete the app or change certificate.",
+         "action.importSession": "Import JSON session",
+         "desc.action.importSession": "Restore accounts from a JSON session file, without an SMS code.",
++        "action.storage": "Storage used",
++        "desc.action.storage": "How much space the app takes.",
+         "action.certExpiry": "Signing certificate expiry",
+         "desc.action.certExpiry": "When this install's signature expires (free certificates: 7 days).",
+         "vault.ok": "OK",
+@@ -2683,6 +2687,8 @@ public struct StarkgramStrings {
+         "desc.action.exportSession": "Сохраняет аккаунты в JSON-файл, зашифрованный паролем: нужен при удалении приложения или смене сертификата.",
+         "action.importSession": "Импорт сессии JSON",
+         "desc.action.importSession": "Восстанавливает аккаунты из JSON-файла сессии без SMS-кода.",
++        "action.storage": "Память",
++        "desc.action.storage": "Сколько места занимает приложение.",
+         "action.certExpiry": "Срок действия сертификата подписи",
+         "desc.action.certExpiry": "Когда истекает подпись этой установки (бесплатные сертификаты: 7 дней).",
+         "vault.ok": "OK",
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index 6a18ead..b81793f 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -262,7 +262,7 @@ public enum StarkgramSetting: String, CaseIterable {
+ 
+     public var defaultValue: Bool {
+         switch self {
+-        case .saveDeletedMessages, .saveEditedHistory,
++        case .saveDeletedMessages, .saveEditedHistory, .notchBadgeEnabled,
+              .saveHistoryPrivateChats, .saveHistoryGroups,
+              .saveHistorySupergroups, .saveHistoryChannels,
+              .saveHistoryBlockedUsers,
+@@ -318,7 +318,7 @@ public enum StarkgramSetting: String, CaseIterable {
+              .formatToolbarEnabled, .audioStickersEnabled,
+              .profileBadgeEnabled, .profileBadgeOthersEnabled,
+              .badgeBioMarkerEnabled, .sendWithEnter, .deletedTintEnabled,
+-             .chatListBackgroundInChats, .notchBadgeEnabled,
++             .chatListBackgroundInChats, 
+              .flexEnabled, .flexHideOthersPremium:
+             return false
+         case .translucentDeletedMessages, .filtersEnabled,
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+index 2cbee34..25a6a6b 100644
+--- a/submodules/TelegramUI/Sources/StarkgramManagers.swift
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -4,6 +4,7 @@ import SwiftSignalKit
+ import TelegramCore
+ import AccountContext
+ import Display
++import SettingsUI
+ 
+ /// Patch 0041 managers: online tracking (local presence log), the
+ /// original red/gold Starkgram notch badge, and the local chat
+@@ -163,9 +164,9 @@ public final class StarkgramNotchBadgeManager {
+             self.installedWindow = window
+         }
+         window.bringSubviewToFront(badge)
+-        let width: CGFloat = 164.0
+-        let height: CGFloat = 32.0
+-        let frame = CGRect(x: (window.bounds.width - width) / 2.0, y: 3.0, width: width, height: height)
++        let width: CGFloat = 104.0
++        let height: CGFloat = 24.0
++        let frame = CGRect(x: (window.bounds.width - width) / 2.0, y: window.safeAreaInsets.top > 50.0 ? 11.0 : 3.0, width: width, height: height)
+         let variant = StarkgramSettings.globalStringValue(key: "notchBadgeVariant", defaultValue: "default")
+         // Redraw only when something actually changed.
+         if frame != self.lastFrame || variant != self.lastVariant {
+@@ -202,111 +203,12 @@ public final class StarkgramNotchBadgeView: UIView {
+         fatalError("init(coder:) has not been implemented")
+     }
+ 
+-    private func palette() -> (background: UIColor, foreground: UIColor, accent: UIColor) {
+-        let red = UIColor(red: 0.72, green: 0.08, blue: 0.08, alpha: 1.0)
+-        let gold = UIColor(red: 0.92, green: 0.68, blue: 0.18, alpha: 1.0)
+-        // Same palette as the grid picker cards (patch 0053): what
+-        // the user picks is exactly what sits in the notch.
+-        switch self.variant {
+-        case "mono":
+-            return (.white, .black, red)
+-        case "silver":
+-            return (UIColor(white: 0.82, alpha: 1.0), .black, red)
+-        case "carbon":
+-            return (UIColor(white: 0.12, alpha: 1.0), .white, gold)
+-        case "sand":
+-            return (UIColor(red: 0.87, green: 0.76, blue: 0.58, alpha: 1.0), UIColor(red: 0.35, green: 0.20, blue: 0.08, alpha: 1.0), red)
+-        case "pixel":
+-            return (UIColor(white: 0.16, alpha: 1.0), .white, gold)
+-        case "sky":
+-            return (UIColor(red: 0.45, green: 0.72, blue: 0.95, alpha: 1.0), .white, gold)
+-        case "contour":
+-            return (UIColor(white: 0.92, alpha: 1.0), .black, red)
+-        case "rose":
+-            return (UIColor(red: 0.96, green: 0.55, blue: 0.68, alpha: 1.0), .white, red)
+-        default:
+-            return (.black, gold, red)
+-        }
+-    }
+-
+     public override func draw(_ rect: CGRect) {
+-        guard let context = UIGraphicsGetCurrentContext() else { return }
+-        let palette = self.palette()
+-        let pillRect = rect.insetBy(dx: 0.75, dy: 0.75)
+-        let path = UIBezierPath(roundedRect: pillRect, cornerRadius: pillRect.height / 2.0)
+-        context.saveGState()
+-        path.addClip()
+-        if self.variant == "photo" {
+-            if !self.photoLoaded {
+-                self.photoLoaded = true
+-                if let url = StarkgramSettings.notchPhotoURL {
+-                    self.cachedPhoto = UIImage(contentsOfFile: url.path)
+-                }
+-            }
+-            if let image = self.cachedPhoto {
+-                let scale = max(rect.width / max(1.0, image.size.width), rect.height / max(1.0, image.size.height))
+-                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+-                image.draw(in: CGRect(x: rect.midX - size.width / 2.0, y: rect.midY - size.height / 2.0, width: size.width, height: size.height))
+-                UIColor.black.withAlphaComponent(0.35).setFill()
+-                context.fill(rect)
+-            } else {
+-                palette.background.setFill()
+-                context.fill(rect)
+-            }
+-        } else {
+-            palette.background.setFill()
+-            context.fill(rect)
+-            if self.variant == "pixel" {
+-                palette.accent.setFill()
+-                var x: CGFloat = 0.0
+-                while x < rect.width {
+-                    var y: CGFloat = 0.0
+-                    while y < rect.height {
+-                        if Int(x / 6.0 + y / 6.0) % 2 == 0 {
+-                            context.fill(CGRect(x: x, y: y, width: 3.0, height: 3.0))
+-                        }
+-                        y += 6.0
+-                    }
+-                    x += 6.0
+-                }
+-            } else if self.variant == "contour" {
+-                palette.accent.withAlphaComponent(0.5).setStroke()
+-                for inset in stride(from: 4.0, to: 24.0, by: 6.0) {
+-                    UIBezierPath(roundedRect: rect.insetBy(dx: inset, dy: inset / 2.0), cornerRadius: 12.0).stroke()
+-                }
+-            } else if self.variant == "carbon" {
+-                UIColor.white.withAlphaComponent(0.08).setFill()
+-                var x: CGFloat = 0.0
+-                while x < rect.width {
+-                    context.fill(CGRect(x: x, y: 0.0, width: 2.0, height: rect.height))
+-                    x += 6.0
+-                }
+-            }
++        if self.variant == "photo" && !self.photoLoaded {
++            self.photoLoaded = true
++            self.cachedPhoto = StarkgramSettings.notchPhotoURL.flatMap { UIImage(contentsOfFile: $0.path) }
+         }
+-        context.restoreGState()
+-        palette.accent.setStroke()
+-        path.lineWidth = 1.5
+-        path.stroke()
+-
+-        // Paper-plane mark (original simple geometry).
+-        let plane = UIBezierPath()
+-        let cx: CGFloat = 24.0
+-        let cy = rect.height / 2.0
+-        plane.move(to: CGPoint(x: cx - 9.0, y: cy))
+-        plane.addLine(to: CGPoint(x: cx + 10.0, y: cy - 8.0))
+-        plane.addLine(to: CGPoint(x: cx + 2.0, y: cy + 9.0))
+-        plane.addLine(to: CGPoint(x: cx - 1.0, y: cy + 1.0))
+-        plane.close()
+-        palette.accent.setFill()
+-        plane.fill()
+-
+-        let text = "Starkgram" as NSString
+-        let attributes: [NSAttributedString.Key: Any] = [
+-            .font: UIFont.boldSystemFont(ofSize: 13.0),
+-            .foregroundColor: palette.foreground
+-        ]
+-        let textSize = text.size(withAttributes: attributes)
+-        text.draw(at: CGPoint(x: 40.0, y: (rect.height - textSize.height) / 2.0), withAttributes: attributes)
++        starkgramNotchImage(variant: self.variant, size: rect.size, photo: self.cachedPhoto).draw(in: rect)
+     }
+ }
+ 
+diff --git a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+--- a/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
++++ b/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift
+@@ -759,7 +759,7 @@
+ 
+         if self.qrButtonNode.supernode != nil {
+-            let phoneFrame = self.phoneAndCountryNode.frame
+-            self.qrButtonNode.frame = CGRect(origin: CGPoint(x: phoneFrame.maxX - 52.0, y: phoneFrame.minY + 64.0), size: CGSize(width: 44.0, height: 44.0))
++            // Top-right corner of the screen, like the reference login.
++            self.qrButtonNode.frame = CGRect(origin: CGPoint(x: layout.size.width - 60.0, y: max(insets.top, 44.0) + 4.0), size: CGSize(width: 44.0, height: 44.0))
+         }
+         
+         transition.updateFrame(node: self.managedAnimationNode, frame: self.starkgramLoginNode.frame)

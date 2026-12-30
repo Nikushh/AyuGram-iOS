@@ -1,0 +1,193 @@
+diff --git a/submodules/Display/Source/WindowContent.swift b/submodules/Display/Source/WindowContent.swift
+index 5a57b41..762b116 100644
+--- a/submodules/Display/Source/WindowContent.swift
++++ b/submodules/Display/Source/WindowContent.swift
+@@ -640,10 +640,15 @@ public class Window1 {
+     
+     private var isInteractionBlocked = false
+     
++    // Patch 0089: Starkgram draws its style in Telegram's own notch badge.
++    public static let starkgramBadgeNotification = Notification.Name("StarkgramBadgeImage")
++    public static var starkgramBadgeImage: UIImage?
++    private var starkgramBadgeObserver: NSObjectProtocol?
++    
+     public init(hostView: WindowHostView, statusBarHost: StatusBarHost?) {
+         self.hostView = hostView
+         self.badgeView = UIImageView()
+-        self.badgeView.image = UIImage(bundleImageName: "Components/AppBadge")
++        self.badgeView.image = Window1.starkgramBadgeImage ?? UIImage(bundleImageName: "Components/AppBadge")
+         self.badgeView.isHidden = true
+         
+         self.systemUserInterfaceStyle = hostView.systemUserInterfaceStyle
+@@ -1079,6 +1084,9 @@ public class Window1 {
+         self.windowPanRecognizer = recognizer
+         self.hostView.containerView.addGestureRecognizer(recognizer)
+         self.hostView.containerView.addSubview(self.badgeView)
++        self.starkgramBadgeObserver = NotificationCenter.default.addObserver(forName: Window1.starkgramBadgeNotification, object: nil, queue: .main) { [weak self] _ in
++            self?.starkgramUpdateBadge()
++        }
+     }
+             
+     public required init(coder aDecoder: NSCoder) {
+@@ -1086,6 +1094,9 @@ public class Window1 {
+     }
+     
+     deinit {
++        if let starkgramBadgeObserver = self.starkgramBadgeObserver {
++            NotificationCenter.default.removeObserver(starkgramBadgeObserver)
++        }
+         if let statusBarChangeObserver = self.statusBarChangeObserver {
+             NotificationCenter.default.removeObserver(statusBarChangeObserver)
+         }
+@@ -1130,6 +1141,14 @@ public class Window1 {
+         self.deviceMetrics = DeviceMetrics(screenSize: UIScreen.main.bounds.size, scale: UIScreen.main.scale, statusBarHeight: self.statusBarHost?.statusBarFrame.height ?? 0.0, onScreenNavigationHeight: self.hostView.onScreenNavigationHeight)
+     }
+ 
++    private func starkgramUpdateBadge() {
++        self.badgeView.image = Window1.starkgramBadgeImage ?? UIImage(bundleImageName: "Components/AppBadge")
++        if let image = self.badgeView.image {
++            self.badgeView.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((self.windowLayout.size.width - image.size.width) / 2.0), y: 5.0), size: image.size)
++        }
++        self.updateBadgeVisibility()
++    }
++    
+     private var forceBadgeHidden = true
+     public func setForceBadgeHidden(_ hidden: Bool) {
+         guard hidden != self.forceBadgeHidden else {
+@@ -1154,10 +1173,10 @@ public class Window1 {
+     }
+     
+     private func updateBadgeVisibility() {
+-        let badgeIsHidden = !self.deviceMetrics.showAppBadge || self.forceBadgeHidden || self.windowLayout.size.width > self.windowLayout.size.height
++        let badgeIsHidden = !self.deviceMetrics.showAppBadge || (self.forceBadgeHidden && Window1.starkgramBadgeImage == nil) || self.windowLayout.size.width > self.windowLayout.size.height
+         if badgeIsHidden != self.badgeView.isHidden && !badgeIsHidden {
+             Queue.mainQueue().after(0.4) {
+-                let badgeShouldBeHidden = !self.deviceMetrics.showAppBadge || self.forceBadgeHidden || self.windowLayout.size.width > self.windowLayout.size.height
++                let badgeShouldBeHidden = !self.deviceMetrics.showAppBadge || (self.forceBadgeHidden && Window1.starkgramBadgeImage == nil) || self.windowLayout.size.width > self.windowLayout.size.height
+                 if badgeShouldBeHidden == badgeIsHidden {
+                     self.badgeView.isHidden = badgeIsHidden
+                 }
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+index 93aa7d6..c666837 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSearch.swift
+@@ -252,9 +252,6 @@ enum StarkgramSearchIndex {
+         StarkgramSearchEntry(titleKey: "formatToolbarEnabled", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "formattazione grassetto ripeti 999 toolbar Barra di formattazione e invio multiplo Barra formattazione + invio multiplo (fino a 999)", destination: .category(.chat, "formatToolbarEnabled")),
+         StarkgramSearchEntry(titleKey: "audioStickersEnabled", sectionKeys: ["category.media", "subgroup.audioStickers"], keywords: "sticker audio suono animati crea Sticker animati con audio Sticker animati con audio (creazione in app, max 3s)", destination: .category(.media, "audioStickersEnabled")),
+         StarkgramSearchEntry(titleKey: "audioStickerTapPlay", sectionKeys: ["category.media", "subgroup.audioStickers"], keywords: "sticker audio tocco riproduci suono Suona lo sticker al tocco Riproduci audio sticker Starkgram al tocco", destination: .category(.media, "audioStickerTapPlay")),
+-        StarkgramSearchEntry(titleKey: "profileBadgeEnabled", sectionKeys: ["category.privacy", "subgroup.identity"], keywords: "badge profilo mio starkgram Badge Starkgram sul mio profilo Badge Starkgram sul mio profilo", destination: .category(.privacy, "profileBadgeEnabled")),
+-        StarkgramSearchEntry(titleKey: "profileBadgeOthersEnabled", sectionKeys: ["category.privacy", "subgroup.identity"], keywords: "badge altri profili Badge Starkgram sugli altri Badge Starkgram sui profili degli altri", destination: .category(.privacy, "profileBadgeOthersEnabled")),
+-        StarkgramSearchEntry(titleKey: "badgeBioMarkerEnabled", sectionKeys: ["category.privacy", "subgroup.identity"], keywords: "badge bio marker segno Riconosci il segno Starkgram in bio Riconosci marker Starkgram in bio", destination: .category(.privacy, "badgeBioMarkerEnabled")),
+         StarkgramSearchEntry(titleKey: "sendWithEnter", sectionKeys: ["category.chat", "subgroup.composer"], keywords: "invio enter tastiera Invia con il tasto Invio Invia con Invio", destination: .category(.chat, "sendWithEnter")),
+         StarkgramSearchEntry(titleKey: "showStarkMenuButton", sectionKeys: ["category.chat", "subgroup.chatMenu"], keywords: "pulsante menu starkgram chat Pulsante menu Starkgram in chat Mostra pulsante menu Starkgram", destination: .category(.chat, "showStarkMenuButton")),
+         StarkgramSearchEntry(titleKey: "streakShowInChatList", sectionKeys: ["category.chat", "subgroup.streaks"], keywords: "streak elenco lista fiamma Serie nell'elenco chat Serie nell'elenco chat", destination: .category(.chat, "streakShowInChatList")),
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+index f01bd08..63d70d6 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramSettingsController.swift
+@@ -80,7 +80,7 @@ enum StarkgramCategory: Int32, CaseIterable {
+             StarkgramSubgroup(key: "subgroup.ghostStories", settings: [.sendReadStories, .suggestGhostBeforeStory, .anonymousStoryViewing, .anonymousStorySaving, .anonymousStoryScreenshot])
+         ]
+         case .privacy: return [
+-            StarkgramSubgroup(key: "subgroup.identity", settings: [.showPeerIdInProfile, .profileBadgeEnabled, .profileBadgeOthersEnabled, .badgeBioMarkerEnabled]),
++            StarkgramSubgroup(key: "subgroup.identity", settings: [.showPeerIdInProfile]),
+             StarkgramSubgroup(key: "subgroup.links", settings: [.disableLinkWarning]),
+             StarkgramSubgroup(key: "subgroup.streamer", settings: [.streamerMode])
+         ]
+diff --git a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+index b81793f..68f5ba7 100644
+--- a/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
++++ b/submodules/TelegramCore/Sources/Starkgram/StarkgramSettings.swift
+@@ -420,6 +420,10 @@ public enum StarkgramSettings {
+         if setting == .localPremium || setting == .hideOthersPremium {
+             return false
+         }
++        // Patch 0089: no "Starkgram user" badge on profiles.
++        if setting == .profileBadgeEnabled || setting == .profileBadgeOthersEnabled || setting == .badgeBioMarkerEnabled {
++            return false
++        }
+         if setting == .useGlobalGhostMode {
+             let key = "starkgram.\(accountId).\(setting.rawValue)"
+             return storedBool(forKey: key) ?? setting.defaultValue
+diff --git a/submodules/TelegramUI/Sources/StarkgramManagers.swift b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+index 88b95b4..4dd7585 100644
+--- a/submodules/TelegramUI/Sources/StarkgramManagers.swift
++++ b/submodules/TelegramUI/Sources/StarkgramManagers.swift
+@@ -107,12 +107,8 @@ public enum StarkgramScrollIndicatorFix {
+ 
+ public final class StarkgramNotchBadgeManager {
+     public static let shared = StarkgramNotchBadgeManager()
+-    private var badgeView: StarkgramNotchBadgeView?
+-    private weak var installedWindow: UIWindow?
+     private var uiVersionDisposable: Disposable?
+     private var sceneObserver: NSObjectProtocol?
+-    private var lastVariant: String?
+-    private var lastFrame: CGRect = .zero
+ 
+     public func refresh() {
+         // Patch 0084: the global UIScrollView swizzle stays off (added after
+@@ -131,55 +127,17 @@ public final class StarkgramNotchBadgeManager {
+         self.update()
+     }
+ 
++    // Patch 0089: hand the image to Telegram's notch badge instead of
++    // adding a view of our own on top of the window.
+     private func update() {
+-        let enabled = StarkgramSettings.globalBool(setting: .notchBadgeEnabled)
+-        guard enabled else {
+-            self.badgeView?.removeFromSuperview()
+-            self.badgeView = nil
+-            self.lastVariant = nil
+-            return
+-        }
+-        guard let window = UIApplication.shared.connectedScenes
+-            .compactMap({ $0 as? UIWindowScene })
+-            .flatMap({ $0.windows })
+-            .first(where: { $0.isKeyWindow }) ?? UIApplication.shared.connectedScenes
+-            .compactMap({ $0 as? UIWindowScene })
+-            .flatMap({ $0.windows }).first else {
+-            return
+-        }
+-        // Only where there is a notch / Dynamic Island to sit over.
+-        guard window.safeAreaInsets.top > 20.0 else {
+-            self.badgeView?.removeFromSuperview()
+-            self.badgeView = nil
+-            return
+-        }
+-        let badge: StarkgramNotchBadgeView
+-        if let existing = self.badgeView, self.installedWindow === window {
+-            badge = existing
+-        } else {
+-            self.badgeView?.removeFromSuperview()
+-            badge = StarkgramNotchBadgeView()
+-            badge.isUserInteractionEnabled = false
+-            window.addSubview(badge)
+-            // A new view has no frame or variant yet: force both below.
+-            self.lastVariant = nil
+-            self.badgeView = badge
+-            self.installedWindow = window
+-        }
+-        window.bringSubviewToFront(badge)
+-        let width: CGFloat = 104.0
+-        let height: CGFloat = 24.0
+-        let frame = CGRect(x: (window.bounds.width - width) / 2.0, y: window.safeAreaInsets.top > 50.0 ? 11.0 : 3.0, width: width, height: height)
+-        let variant = StarkgramSettings.globalStringValue(key: "notchBadgeVariant", defaultValue: "default")
+-        // Redraw only when something actually changed.
+-        if frame != self.lastFrame || variant != self.lastVariant {
+-            badge.frame = frame
+-            badge.variant = variant
+-            badge.invalidatePhotoCache()
+-            badge.setNeedsDisplay()
+-            self.lastFrame = frame
+-            self.lastVariant = variant
++        var image: UIImage?
++        if StarkgramSettings.globalBool(setting: .notchBadgeEnabled) {
++            let variant = StarkgramSettings.globalStringValue(key: "notchBadgeVariant", defaultValue: "default")
++            let photo = variant == "photo" ? StarkgramSettings.notchPhotoURL.flatMap { UIImage(contentsOfFile: $0.path) } : nil
++            image = starkgramNotchImage(variant: variant, size: CGSize(width: 93.0, height: 22.0), photo: photo)
+         }
++        Window1.starkgramBadgeImage = image
++        NotificationCenter.default.post(name: Window1.starkgramBadgeNotification, object: nil)
+     }
+ }
+ 

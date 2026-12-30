@@ -1,0 +1,52 @@
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index 0761214..fc45533 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -672,9 +672,13 @@ extension ChatControllerImpl {
+         }
+         |> filter { $0 }
+         |> take(1)
+-        let fallback: Signal<Bool, NoError> = Signal { subscriber in
++        let fallback: Signal<Bool, NoError> = Signal { [weak self] subscriber in
+             let flags = starkgramParts.map { $0 ? "1" : "0" }
+-            let message = "content=\(flags[0]) wallpaper=\(flags[1]) theme=\(flags[2])"
++            var message = "content=\(flags[0]) wallpaper=\(flags[1]) theme=\(flags[2])"
++            // Starkgram (patch 0087): name the content part that is missing.
++            if let gates = self?.pendingContentData?.contentData.starkgramGates {
++                message += "\n" + gates.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value ? 1 : 0)" }.joined(separator: " ")
++            }
+             Logger.shared.log("Starkgram", "chat not ready after 3s: \(message)")
+             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+             if var top = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController {
+diff --git a/submodules/TelegramUI/Sources/ChatControllerContentData.swift b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+index b26cad0..06b59a8 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerContentData.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+@@ -197,6 +197,8 @@ extension ChatControllerImpl {
+         }
+         
+         let isReady = Promise<Bool>()
++        // Starkgram (patch 0087): which parts of the content have reported ready.
++        var starkgramGates: [String: Bool] = ["peer": false, "chat": false, "cached": false, "history": false, "initial": false, "saved": false]
+         var onUpdated: ((State) -> Void)?
+         
+         let scrolledToMessageId = ValuePromise<ScrolledToMessageId?>(nil, ignoreRepeated: true)
+@@ -2099,12 +2101,12 @@ extension ChatControllerImpl {
+             |> map { _ -> Bool in true }
+             
+             self.isReady.set(combineLatest(queue: .mainQueue(), [
+-                self.isPeerInfoReady.get(),
+-                self.isChatLocationInfoReady.get(),
+-                self.isCachedDataReady.get(),
+-                historyNode.isReady,
+-                initialData |> map { _ -> Bool in true },
+-                initialPersistentPeerDataReady
++                self.isPeerInfoReady.get() |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["peer"] = true } },
++                self.isChatLocationInfoReady.get() |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["chat"] = true } },
++                self.isCachedDataReady.get() |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["cached"] = true } },
++                historyNode.isReady |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["history"] = true } },
++                initialData |> map { _ -> Bool in true } |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["initial"] = true } },
++                initialPersistentPeerDataReady |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["saved"] = true } }
+             ])
+             |> map { values in
+                 return !values.contains(where: { !$0 })

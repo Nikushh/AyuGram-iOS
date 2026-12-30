@@ -1,0 +1,125 @@
+diff --git a/submodules/Display/Source/Navigation/NavigationContainer.swift b/submodules/Display/Source/Navigation/NavigationContainer.swift
+index 662deea..01c9718 100644
+--- a/submodules/Display/Source/Navigation/NavigationContainer.swift
++++ b/submodules/Display/Source/Navigation/NavigationContainer.swift
+@@ -46,20 +46,9 @@ public final class NavigationContainer: ASDisplayNode, ASGestureRecognizerDelega
+             } else {
+                 localIsReady = false
+             }
+-            // Starkgram (patch 0086): a pushed screen whose `ready` signal
+-            // never fires would otherwise never appear (tapping a chat does
+-            // nothing). Show it anyway after 3 seconds and log it.
+-            if case .push = transitionType {
+-                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+-                    guard let self, !self.isReady else {
+-                        return
+-                    }
+-                    NSLog("Starkgram: push forced, controller not ready: %@", String(describing: type(of: self.value.value)))
+-                    self.disposable.dispose()
+-                    self.isReady = true
+-                    update(self)
+-                }
+-            }
++            // Starkgram (patch 0091): the 0086 forced push is removed. It
++            // showed a not-ready chat half-open with dead input; chat ready
++            // now fires promptly via the per-gate timeouts instead.
+         }
+         
+         deinit {
+diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+index fc45533..a1c1d7f 100644
+--- a/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
++++ b/submodules/TelegramUI/Sources/Chat/ChatControllerLoadDisplayNode.swift
+@@ -657,44 +657,26 @@ extension ChatControllerImpl {
+         let initTimestamp = self.initTimestamp
+         #endif
+         
+-        // Patch 0084: if one of the three parts never reports ready, the
+-        // push waits forever and tapping a chat does nothing. After 3s the
+-        // chat opens anyway and an alert names the missing part.
+-        var starkgramParts = [false, false, false]
++        // Starkgram (patch 0091): each part is a ValuePromise that emits
++        // false immediately, so a timeout on the combined signal (0084)
++        // never fired and the chat stayed not-ready: slow to open, then
++        // shown half-open by the forced push with dead input. Filter to
++        // true first, then time out each part after 0.5s: the chat opens
++        // promptly and the real data keeps updating the UI as it arrives.
++        func starkgramPart(_ signal: Signal<Bool, NoError>) -> Signal<Bool, NoError> {
++            return signal |> filter { $0 } |> take(1) |> timeout(0.5, queue: .mainQueue(), alternate: .single(true))
++        }
+         let readySignal: Signal<Bool, NoError> = combineLatest(queue: .mainQueue(), [
+-            self.contentDataReady.get(),
+-            self.wallpaperReady.get(),
+-            self.presentationReady.get()
++            starkgramPart(self.contentDataReady.get()),
++            starkgramPart(self.wallpaperReady.get()),
++            starkgramPart(self.presentationReady.get())
+         ])
+         |> map { values -> Bool in
+-            starkgramParts = values
+             return !values.contains(where: { !$0 })
+         }
+         |> filter { $0 }
+         |> take(1)
+-        let fallback: Signal<Bool, NoError> = Signal { [weak self] subscriber in
+-            let flags = starkgramParts.map { $0 ? "1" : "0" }
+-            var message = "content=\(flags[0]) wallpaper=\(flags[1]) theme=\(flags[2])"
+-            // Starkgram (patch 0087): name the content part that is missing.
+-            if let gates = self?.pendingContentData?.contentData.starkgramGates {
+-                message += "\n" + gates.sorted(by: { $0.key < $1.key }).map { "\($0.key)=\($0.value ? 1 : 0)" }.joined(separator: " ")
+-            }
+-            Logger.shared.log("Starkgram", "chat not ready after 3s: \(message)")
+-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+-            if var top = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController {
+-                while let presented = top.presentedViewController {
+-                    top = presented
+-                }
+-                let alert = UIAlertController(title: "Starkgram: chat", message: message, preferredStyle: .alert)
+-                alert.addAction(UIAlertAction(title: "OK", style: .default))
+-                top.present(alert, animated: true)
+-            }
+-            subscriber.putNext(true)
+-            subscriber.putCompletion()
+-            return EmptyDisposable
+-        }
+         self.ready.set(readySignal
+-        |> timeout(3.0, queue: .mainQueue(), alternate: fallback)
+         |> beforeNext { value in
+             if measure_isFirstTime {
+                 measure_isFirstTime = false
+diff --git a/submodules/TelegramUI/Sources/ChatControllerContentData.swift b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+index acf1979..c8c662d 100644
+--- a/submodules/TelegramUI/Sources/ChatControllerContentData.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+@@ -2100,18 +2100,21 @@ extension ChatControllerImpl {
+             }
+             |> map { _ -> Bool in true }
+             
+-            // Starkgram (patch 0090): the chat location info can stay unreported
+-            // (diagnostic chat=0), which left the whole chat not ready.
+-            let starkgramChatReady: Signal<Bool, NoError> = self.isChatLocationInfoReady.get()
+-            |> timeout(0.5, queue: .mainQueue(), alternate: .single(true))
++            // Starkgram (patch 0091): every gate below is a ValuePromise
++            // emitting false immediately, so the 0090 timeout never fired.
++            // Filter to true first, then time out each gate after 0.5s so
++            // one unreported part cannot keep the whole chat not-ready.
++            func starkgramGate(_ signal: Signal<Bool, NoError>, _ name: String) -> Signal<Bool, NoError> {
++                return signal |> filter { $0 } |> take(1) |> timeout(0.5, queue: .mainQueue(), alternate: .single(true)) |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates[name] = true } }
++            }
+             
+             self.isReady.set(combineLatest(queue: .mainQueue(), [
+-                self.isPeerInfoReady.get() |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["peer"] = true } },
+-                starkgramChatReady |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["chat"] = true } },
+-                self.isCachedDataReady.get() |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["cached"] = true } },
+-                historyNode.isReady |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["history"] = true } },
+-                initialData |> map { _ -> Bool in true } |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["initial"] = true } },
+-                initialPersistentPeerDataReady |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["saved"] = true } }
++                starkgramGate(self.isPeerInfoReady.get(), "peer"),
++                starkgramGate(self.isChatLocationInfoReady.get(), "chat"),
++                starkgramGate(self.isCachedDataReady.get(), "cached"),
++                starkgramGate(historyNode.isReady, "history"),
++                starkgramGate(initialData |> map { _ -> Bool in true }, "initial"),
++                starkgramGate(initialPersistentPeerDataReady, "saved")
+             ])
+             |> map { values in
+                 return !values.contains(where: { !$0 })

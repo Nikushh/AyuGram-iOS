@@ -1,0 +1,64 @@
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+index 8a74c3c..9d0e0e3 100644
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -1088,8 +1088,7 @@ private final class StarkgramNotchGridItemNode: ListViewItemNode {
+             card.subviews.forEach { $0.removeFromSuperview() }
+             let photo = variant == "photo" ? StarkgramSettings.notchPhotoURL.flatMap({ UIImage(contentsOfFile: $0.path) }) : nil
+             let pill = UIImageView(image: starkgramNotchImage(variant: variant, size: CGSize(width: 118.0, height: 30.0), photo: photo))
+-            pill.frame = CGRect(x: 12.0, y: 14.0, width: 118.0, height: 30.0)
+-            pill.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin]
++            pill.tag = 1
+             card.addSubview(pill)
+             let name = UILabel()
+             name.text = strings.t("notch.\(variant)")
+@@ -1097,8 +1096,7 @@ private final class StarkgramNotchGridItemNode: ListViewItemNode {
+             name.textColor = .white
+             name.textAlignment = .center
+             name.isUserInteractionEnabled = false
+-            name.frame = CGRect(x: 4.0, y: 56.0, width: 134.0, height: 20.0)
+-            name.autoresizingMask = [.flexibleWidth]
++            name.tag = 2
+             card.addSubview(name)
+             if isSelected {
+                 let check = UIImageView(image: UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .semibold)))
+@@ -1107,17 +1105,25 @@ private final class StarkgramNotchGridItemNode: ListViewItemNode {
+                 check.layer.cornerRadius = 9.5
+                 check.clipsToBounds = true
+                 check.isUserInteractionEnabled = false
+-                check.frame = CGRect(x: 112.0, y: 6.0, width: 19.0, height: 19.0)
+-                check.autoresizingMask = [.flexibleLeftMargin]
++                check.tag = 3
+                 card.addSubview(check)
+             }
+         }
++        // Patch 0088: position now too, the node may already have its size.
++        self.layoutCards()
+         self.setNeedsLayout()
+     }
+ 
+     override func layout() {
+         super.layout()
++        self.layoutCards()
++    }
++
++    // Patch 0088: card contents are placed from the card's real width, so
++    // they are centered without needing a tap.
++    private func layoutCards() {
+         let width = self.bounds.width
++        guard width > 0.0 else { return }
+         let margin: CGFloat = 16.0
+         let spacing: CGFloat = 12.0
+         let cardWidth = (width - margin * 2.0 - spacing) / 2.0
+@@ -1125,6 +1131,11 @@ private final class StarkgramNotchGridItemNode: ListViewItemNode {
+             let column = index % 2
+             let row = index / 2
+             card.frame = CGRect(x: margin + CGFloat(column) * (cardWidth + spacing), y: 8.0 + CGFloat(row) * 96.0, width: cardWidth, height: 88.0)
++            let pillWidth: CGFloat = 118.0
++            let pillX = floor((cardWidth - pillWidth) / 2.0)
++            card.viewWithTag(1)?.frame = CGRect(x: pillX, y: 14.0, width: pillWidth, height: 30.0)
++            card.viewWithTag(2)?.frame = CGRect(x: 4.0, y: 56.0, width: cardWidth - 8.0, height: 20.0)
++            card.viewWithTag(3)?.frame = CGRect(x: cardWidth - 25.0, y: 6.0, width: 19.0, height: 19.0)
+         }
+     }
+ }

@@ -1,0 +1,21 @@
+diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/TelegramUI/Sources/ChatController.swift
+index 49b7b9b..1189b53 100644
+--- a/submodules/TelegramUI/Sources/ChatController.swift
++++ b/submodules/TelegramUI/Sources/ChatController.swift
+@@ -7090,6 +7090,16 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
+         guard let navigationController = self.effectiveNavigationController else {
+             return
+         }
++        // Starkgram (patch 0085): when opened from a chat list preview, do not
++        // move the preview controller (and its view) into the navigation
++        // stack. Close the preview and push a normal chat instead.
++        if let dismissPreviewing = self.dismissPreviewing {
++            self.dismissPreviewing = nil
++            let controller = self.context.sharedContext.makeChatController(context: self.context, chatLocation: self.chatLocation, subject: self.subject, botStart: nil, mode: .standard(.default), params: nil)
++            let _ = dismissPreviewing(false)
++            navigationController.pushViewController(controller)
++            return
++        }
+         self.mode = .standard(.default)
+         self.updateRightNavigationButtons(presentationInterfaceState: self.presentationInterfaceState.updatedMode(self.mode), transition: .immediate)
+         let completion = self.dismissPreviewing?(true)

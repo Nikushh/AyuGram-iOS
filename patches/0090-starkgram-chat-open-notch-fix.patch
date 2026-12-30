@@ -1,0 +1,77 @@
+diff --git a/submodules/TelegramUI/Sources/ChatControllerContentData.swift b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+--- a/submodules/TelegramUI/Sources/ChatControllerContentData.swift
++++ b/submodules/TelegramUI/Sources/ChatControllerContentData.swift
+@@ -2101,8 +2101,13 @@
+             |> map { _ -> Bool in true }
++            
++            // Starkgram (patch 0090): the chat location info can stay unreported
++            // (diagnostic chat=0), which left the whole chat not ready.
++            let starkgramChatReady: Signal<Bool, NoError> = self.isChatLocationInfoReady.get()
++            |> timeout(0.5, queue: .mainQueue(), alternate: .single(true))
+             
+             self.isReady.set(combineLatest(queue: .mainQueue(), [
+                 self.isPeerInfoReady.get() |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["peer"] = true } },
+-                self.isChatLocationInfoReady.get() |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["chat"] = true } },
++                starkgramChatReady |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["chat"] = true } },
+                 self.isCachedDataReady.get() |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["cached"] = true } },
+                 historyNode.isReady |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["history"] = true } },
+                 initialData |> map { _ -> Bool in true } |> deliverOnMainQueue |> beforeNext { [weak self] value in if value { self?.starkgramGates["initial"] = true } },
+diff --git a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+--- a/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
++++ b/submodules/SettingsUI/Sources/Starkgram/StarkgramCustomization.swift
+@@ -1088,7 +1088,7 @@
+             card.subviews.forEach { $0.removeFromSuperview() }
+             let photo = variant == "photo" ? StarkgramSettings.notchPhotoURL.flatMap({ UIImage(contentsOfFile: $0.path) }) : nil
+             let pill = UIImageView(image: starkgramNotchImage(variant: variant, size: CGSize(width: 118.0, height: 30.0), photo: photo))
+-            pill.tag = 1
++            pill.tag = 101
+             card.addSubview(pill)
+             let name = UILabel()
+             name.text = strings.t("notch.\(variant)")
+@@ -1096,7 +1096,7 @@
+             name.textColor = .white
+             name.textAlignment = .center
+             name.isUserInteractionEnabled = false
+-            name.tag = 2
++            name.tag = 102
+             card.addSubview(name)
+             if isSelected {
+                 let check = UIImageView(image: UIImage(systemName: "checkmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .semibold)))
+@@ -1105,7 +1105,7 @@
+                 check.layer.cornerRadius = 9.5
+                 check.clipsToBounds = true
+                 check.isUserInteractionEnabled = false
+-                check.tag = 3
++                check.tag = 103
+                 card.addSubview(check)
+             }
+         }
+@@ -1133,9 +1133,9 @@
+             card.frame = CGRect(x: margin + CGFloat(column) * (cardWidth + spacing), y: 8.0 + CGFloat(row) * 96.0, width: cardWidth, height: 88.0)
+             let pillWidth: CGFloat = 118.0
+             let pillX = floor((cardWidth - pillWidth) / 2.0)
+-            card.viewWithTag(1)?.frame = CGRect(x: pillX, y: 14.0, width: pillWidth, height: 30.0)
+-            card.viewWithTag(2)?.frame = CGRect(x: 4.0, y: 56.0, width: cardWidth - 8.0, height: 20.0)
+-            card.viewWithTag(3)?.frame = CGRect(x: cardWidth - 25.0, y: 6.0, width: 19.0, height: 19.0)
++            card.viewWithTag(101)?.frame = CGRect(x: pillX, y: 14.0, width: pillWidth, height: 30.0)
++            card.viewWithTag(102)?.frame = CGRect(x: 4.0, y: 56.0, width: cardWidth - 8.0, height: 20.0)
++            card.viewWithTag(103)?.frame = CGRect(x: cardWidth - 25.0, y: 6.0, width: 19.0, height: 19.0)
+         }
+     }
+ }
+diff --git a/submodules/Display/Source/WindowContent.swift b/submodules/Display/Source/WindowContent.swift
+--- a/submodules/Display/Source/WindowContent.swift
++++ b/submodules/Display/Source/WindowContent.swift
+@@ -1173,10 +1173,10 @@
+     }
+     
+     private func updateBadgeVisibility() {
+-        let badgeIsHidden = !self.deviceMetrics.showAppBadge || (self.forceBadgeHidden && Window1.starkgramBadgeImage == nil) || self.windowLayout.size.width > self.windowLayout.size.height
++        let badgeIsHidden = !self.deviceMetrics.showAppBadge || self.forceBadgeHidden || self.windowLayout.size.width > self.windowLayout.size.height
+         if badgeIsHidden != self.badgeView.isHidden && !badgeIsHidden {
+             Queue.mainQueue().after(0.4) {
+-                let badgeShouldBeHidden = !self.deviceMetrics.showAppBadge || (self.forceBadgeHidden && Window1.starkgramBadgeImage == nil) || self.windowLayout.size.width > self.windowLayout.size.height
++                let badgeShouldBeHidden = !self.deviceMetrics.showAppBadge || self.forceBadgeHidden || self.windowLayout.size.width > self.windowLayout.size.height
+                 if badgeShouldBeHidden == badgeIsHidden {
+                     self.badgeView.isHidden = badgeIsHidden
+                 }
